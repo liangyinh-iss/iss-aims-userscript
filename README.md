@@ -1,9 +1,9 @@
 # ISS AIMS restyle (userscript)
 
-A Violentmonkey userscript that shows the AIMS **test site** (isstest.aimsapp.com) in the ISS Design System and arranges the Applications list and application record around the next step.
+A Violentmonkey userscript that shows the AIMS **test site** (isstest.aimsapp.com) in the ISS Design System: a side menu grouped by job, the same layout on every page, and summaries for Applications, Enrolments, family records, Places (intakes) and Contracts.
 
 - Restyles and rearranges only. Every button it adds clicks AIMS's own button; the script saves nothing itself and holds no data, passwords or tokens.
-- Delete, Archive and putting a contract back to Pending need a second click.
+- Delete, Archive, putting a contract back to Pending, rejecting a contract, cancelling an enrolment and generating contracts in a batch need a second click.
 - If AIMS changes its pages, the script steps aside and AIMS shows as normal.
 
 ## Install

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.1.2
+// @version      1.2.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -150,9 +150,10 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
     if (PAGE === 'contractApproval' && /^pending\b/i.test(label)) return 'pending';
     if (PAGE === 'contractApproval' && /^reject\b/i.test(label)) return 'reject';
     if (/frmEnrolACA\.aspx$/i.test(location.pathname) && /_CtrlEnrolACA1_BnCancel$/i.test(id)) return 'cancel';
+    if (/frmBatchGenStudContract\.aspx$/i.test(location.pathname) && /BnGenStudContract$/i.test(id)) return 'generate';
     return null;
   }
-  const ARMED_LABEL = { delete: 'Click again to delete', archive: 'Click again to archive', pending: 'Click again to set to pending', cancel: 'Click again to cancel the enrolment', reject: 'Click again to reject' };
+  const ARMED_LABEL = { delete: 'Click again to delete', archive: 'Click again to archive', pending: 'Click again to set to pending', cancel: 'Click again to cancel the enrolment', reject: 'Click again to reject', generate: 'Click again to generate' };
   function disarm(el) {
     if (!el.__irisArmed) return; clearTimeout(el.__irisArmed.timer);
     if (el.__irisArmed.note) el.__irisArmed.note.remove();
@@ -236,7 +237,21 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
 .iris-state.iris-done{background:var(--tint-navy)}
 .iris-changes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .iris-onlyno{display:inline-flex;gap:8px;align-items:center;font-size:14px;margin:8px 0}
-@media (max-width:700px){.iris-table thead{display:none}.iris-table tr{display:block;border-bottom:1px solid var(--border-subtle);padding:8px 0}.iris-table td{display:block;border:0;padding:4px 0}
+.iris-places{list-style:none;padding:0;margin:12px 0 0}
+.iris-place{display:grid;grid-template-columns:minmax(120px,160px) minmax(140px,1fr) 150px 150px auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-subtle);font-size:14px;color:var(--iss-charcoal)}
+.iris-place-top{display:flex;align-items:center;gap:8px}
+.iris-place strong{color:var(--iss-maroon);font-size:15px}
+.iris-place .iris-left{font-weight:700;color:var(--iss-navy)}
+.iris-place .iris-btn{min-height:36px;justify-self:end}
+@media (max-width:700px){.iris-place{grid-template-columns:1fr auto}.iris-place .iris-btn{grid-column:1/-1;justify-self:start}}
+.iris-state.iris-full{background:var(--iss-maroon);color:#fff}
+.iris-summary{font-family:var(--iss-font);margin:8px 0 12px;max-width:1280px}
+.iris-summary .iris-sumline{font-size:16px;font-weight:700;color:var(--iss-navy);margin:0 0 4px}
+.iris-summary p{margin:0;font-size:14px}
+.iris-wrap{overflow-wrap:anywhere}
+body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-box;max-width:min(1280px,calc(100vw - 32px))}
+@media (min-width:1100px){body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{max-width:min(1280px,calc(100vw - 300px))}}
+@media (max-width:700px){body.iris-has-nav .dxgvControl{display:block;max-width:calc(100vw - 24px);overflow-x:auto}.iris-table td[data-label]::before{content:attr(data-label) ': ';font-weight:600;color:var(--iss-navy)}.iris-table thead{display:none}.iris-table tr{display:block;border-bottom:1px solid var(--border-subtle);padding:8px 0}.iris-table td{display:block;border:0;padding:4px 0}
  .iris-lines li{grid-template-columns:1fr auto}.iris-panel{padding:16px}.iris-head h1{font-size:24px}}`;
   document.head.append(h('style', { id: 'iris-skin-r2', text: R2_CSS }));
 
@@ -375,6 +390,9 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
     if (/frmenrolsearch\.aspx$/.test(PATHNAME) && $('table[id$="_CtrlEnrolSearch1_GVResult"]')) return 'enrolList';
     const t = txt(titleTd()); const tabs = tabControl();
     if (/^Report\s*:/i.test(t)) return 'report';
+    if (/\/frm(cust|applicant)profile\.aspx$/.test(PATHNAME) && STRID && !tabs) return 'family';
+    if (/\/frmintakesearch\.aspx$/.test(PATHNAME) && titleTd()) return 'intake';
+    if (/\/contract\/v13\/frm(studcontractapprmgt|batchgenstudcontract|batchprtstudcontract)\.aspx$/.test(PATHNAME) && titleTd() && !tabs) return 'find';
     if (/frmenrolaca\.aspx$/.test(PATHNAME) && STRID && tabs && $('[id$="_CtrlEnrolACA1_txtFullname"]')) return 'enrolRecord';
     if (tabs && saveButtons().length) return 'record';
     if (titleTd() && $('.dxgvControl') && !tabs && !$('[id$="ReportViewer1"]')) return 'find';
@@ -433,7 +451,8 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
         if (v && !/^(all|--\s*select\s*--)$/i.test(v)) chips.push(label + ': ' + v);
       }); });
     const twins = newCtl ? ctls.filter(e => ctlLabel(e).trim() === ctlLabel(newCtl).trim()) : [];
-    return { title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchRow, filters: filters.length, chips,
+    const summary = PAGE === 'contractApproval' ? contractSummary() : null;
+    return { summary, title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchRow, filters: filters.length, chips,
       _td: td, _new: twins, _search: searchRow, _filters: filters };
   }
   function applyFind(m) {
@@ -457,6 +476,11 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
           if (!x) { const f = readFind(); chipsEl.replaceChildren(...(f.chips || []).map(c => h('span', { class: 'iris-chip' }, c))); } } }, 'More filters'));
       const chipsEl = h('span', { class: 'iris-filterbar', style: 'margin:0', hidden: on ? true : null }, m.chips.map(c => h('span', { class: 'iris-chip' }, c)));
       bar.append(chipsEl); const st = m._search.closest('table'); st.after(bar); els.push(bar);
+    }
+    if (m.summary) {
+      const el = h('div', { class: 'iris-gen iris-summary' }, h('p', { class: 'iris-sumline' }, m.summary),
+        h('p', { class: 'iris-muted' }, 'Tick contracts in the table, then choose Approve selected item(s). Pending and Reject need a second click.'));
+      afterSearch(m, els).after(el); els.push(el);
     }
     return els;
   }
@@ -610,7 +634,7 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
     let status = '';
     if (appA) { const td = appA.closest('td'); const spans = td ? $$('span', td).filter(s => !s.contains(appA) && !/Application ID/i.test(s.textContent) && s.textContent.trim()) : []; status = spans.length ? spans[spans.length - 1].textContent.trim() : ''; }
     const grid = (s) => $('table[id$="_' + s + '"]');
-    const rowsOf = (s) => { const g = grid(s); if (!g) return []; const c = gridCols(g); return $$('tr[id*="DXDataRow"]', g).map(tr => { const o = {}; for (const k in c) o[k] = txt(tr.cells[c[k]]); return o; }); };
+    const rowsOf = (s) => gridData(grid(s));
     const resident = selText(EA('cboResidentStatus')());
     const pass = rowsOf('GVResultStudPass'), contracts = rowsOf('GVResultStudContract'), subj = rowsOf('GVResultEnrolSubj');
     const oriented = !!(ET('RBLIsOriented_0')() || {}).checked;
@@ -676,10 +700,135 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
     anchor.before(panel); return [panel];
   }
 
+  // =====================================================================
+  // Release 3 (D88, proposals/aims-whole.md C1 to C10): the family record, Places on the intake search, and the
+  // Contracts pages (approval summary; Batch Generation's second click is in the guard above).
+  // =====================================================================
+  // Where a panel goes on a find page: after the filter bar, else after the search table, else after the heading
+  function afterSearch(m, els) { return els.find(e => e.isConnected && e.classList.contains('iris-filterbar')) || (m._search && m._search.closest('table')) || els[0]; }
+  function gridData(grid) {
+    if (!grid) return []; const c = gridCols(grid);
+    return $$('tr[id*="DXDataRow"]', grid).map((tr, i) => { const o = { _i: i }; for (const k in c) o[k] = tr.cells[c[k]] ? txt(tr.cells[c[k]]) : ''; return o; });
+  }
+  // The link in row i, column col of an AIMS grid, looked up at click time (partial updates replace the grid)
+  function gridLink(gid, i, col) {
+    const g = document.getElementById(gid); if (!g) return null; const c = gridCols(g)[col];
+    const tr = $$('tr[id*="DXDataRow"]', g)[i]; if (!tr) return null;
+    const inCol = c !== undefined && tr.cells[c] ? tr.cells[c].querySelector('a[href]') : null; if (inCol) return inCol;
+    const all = $$('a[href]', tr); return all.length === 1 ? all[0] : null;
+  }
+  function gridButton(gid, i, col, label) {
+    if (!gridLink(gid, i, col)) return h('span', { class: 'iris-name' }, label);
+    return link(label, () => { const a = gridLink(gid, i, col); if (a) a.click(); });
+  }
+  // Columns a panel cannot do without; a missing one means no panel and one warning (C10)
+  function lacks(grid, cols) { if (!grid) return []; const c = gridCols(grid); return cols.filter(k => !(k in c)); }
+  const statusLabel = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'No status');
+
+  // ---------- Contracts: approval summary (C7) ----------
+  function contractSummary() {
+    const g = $('table[id$="_GVResultStudContract"]');
+    if (!g) { warnText('ISS AIMS restyle: the contracts table is missing, so the approval summary is left out.'); return null; }
+    if (lacks(g, ['Approval Status']).length) { warnText('ISS AIMS restyle: the contracts table has no Approval Status column, so the approval summary is left out.'); return null; }
+    const f = $('select[id$="_cboApprStatus"]'); const all = !f || /^(all|--\s*select\s*--|)$/i.test(selText(f) || 'all');
+    const n = {}; if (all) ['Pending Approval', 'Approved', 'Rejected'].forEach(k => { n[k] = 0; }); // a filtered search shows only what it loaded
+    gridData(g).forEach(r => { const k = (r['Approval Status'] || '').trim(); const known = Object.keys(n).find(x => x.toLowerCase() === k.toLowerCase()); n[known || k] = (n[known || k] || 0) + 1; });
+    return Object.keys(n).map(k => statusLabel(k) + ' ' + n[k]).join(' · ');
+  }
+
+  // ---------- Places on the intake search (C5, C6) ----------
+  function readIntake() {
+    const m = readFind(); if (m.missing) return m;
+    const g = $('table[id$="_CtrlIntakeSearch1_GVResult"]');
+    if (!g) { warnText('ISS AIMS restyle: the intake table is missing, so the Places panel is left out.'); m.places = null; return m; }
+    const gone = lacks(g, ['Intake ID', 'Enrol.Pax', 'Avail.Pax', 'Max.Pax']);
+    if (gone.length) { warnText('ISS AIMS restyle: the intake table has no ' + gone.join(', ') + ' column, so the Places panel is left out.'); m.places = null; return m; }
+    const num = (v) => (String(v).trim() === '' ? null : Number(String(v).replace(/,/g, '')));
+    m.gid = g.id;
+    m.places = gridData(g).map(r => ({ i: r._i, id: r['Intake ID'] || '', name: r['Programme/Course'] || '', enrol: num(r['Enrol.Pax'] || ''), avail: num(r['Avail.Pax'] || ''), max: num(r['Max.Pax'] || '') }));
+    return m;
+  }
+  function placeCard(p, gid) {
+    const nolimit = !p.max; const enrol = p.enrol || 0;
+    const left = nolimit ? null : (p.avail !== null && !isNaN(p.avail) ? p.avail : p.max - enrol);
+    const full = !nolimit && left <= 0;
+    return h('li', { class: 'iris-place' },
+      h('div', { class: 'iris-place-top' }, h('strong', {}, p.id), full ? h('span', { class: 'iris-state iris-full' }, 'Full') : null),
+      h('span', {}, p.name),
+      nolimit ? h('span', { class: 'iris-muted' }, 'No limit set') : h('span', { class: 'iris-left' }, full ? '' : plural(left, 'place') + ' left'),
+      nolimit ? h('span') : h('span', { class: 'iris-muted' }, enrol + ' enrolled of ' + p.max),
+      h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-label': 'Open ' + p.id, disabled: gridLink(gid, p.i, 'Intake ID') ? null : true, onclick: () => { const a = gridLink(gid, p.i, 'Intake ID'); if (a) a.click(); } }, 'Open'));
+  }
+  function buildIntake(m) {
+    const els = buildFind(m);
+    if (!m.places) return els;
+    const panel = h('section', { class: 'iris-gen iris-panel', 'aria-label': 'Places' }, h('h2', {}, 'Places'),
+      h('p', { class: 'iris-muted' }, 'Showing ' + plural(m.places.length, 'intake') + ' AIMS loaded with the current search.'),
+      m.places.length ? h('ul', { class: 'iris-places' }, m.places.map(p => placeCard(p, m.gid))) : null);
+    afterSearch(m, els).after(panel); els.push(panel);
+    return els;
+  }
+
+  // ---------- family record (C1 to C4) ----------
+  const yn = (v) => (/^y/i.test(v || '') ? 'Yes' : /^n/i.test(v || '') ? 'No' : '–');
+  function readFamily() {
+    const nameEl = $$('input[id$="_txtFullname"]').find(notOurs);
+    if (!nameEl || !val(nameEl)) return { missing: 'Full Name' };
+    const C = nameEl.id.replace(/txtFullname$/, '');
+    const uridEl = document.getElementById(C + 'txtURID');
+    const fam = $('table[id$="_GVResultUserFamLnk"]'), app = $('table[id$="_GVResultApp"]'), enr = $('table[id$="_GVResultEnrol"]');
+    const famGone = fam ? lacks(fam, ['Full Name', 'Relationship', 'EmergencyContact?', 'AuthorizedPickup?', 'Mobile', 'E-Mail']) : [];
+    const histGone = lacks(app, ['App ID', 'App Date', 'Intake ID']).concat(lacks(enr, ['Enrol ID', 'Enrol Date', 'Intake ID']));
+    if (!fam || famGone.length) warnText('ISS AIMS restyle: the family table ' + (fam ? 'has no ' + famGone.join(', ') + ' column' : 'is missing') + ', so the Family panel is left out.');
+    else if (!app || !enr || histGone.length) warnText('ISS AIMS restyle: ' + (histGone.length ? 'the history tables have no ' + histGone.join(', ') + ' column' : 'the ' + (!app && !enr ? 'application and enrolment tables are' : (!app ? 'application' : 'enrolment') + ' table is') + ' missing') + ', so the Applications and enrolments panel ' + (histGone.length || (!app && !enr) ? 'is left out.' : 'shows only what AIMS has.'));
+    const okFam = fam && !famGone.length, okHist = (app || enr) && !histGone.length;
+    const appRows = gridData(app), enrRows = gridData(enr), famRows = okFam ? gridData(fam) : [];
+    const hist = [];
+    appRows.forEach(r => hist.push({ kind: 'Application', gid: app.id, i: r._i, col: 'App ID', id: r['App ID'], date: r['App Date'], intake: r['Intake ID'],
+      status: [r['ApprovalStatus'], r['ConfirmStatus'], r['AppStatus']].map(x => x || '–').join(' · ') }));
+    enrRows.forEach(r => hist.push({ kind: 'Enrolment', gid: enr.id, i: r._i, col: 'Enrol ID', id: r['Enrol ID'], date: r['Enrol Date'], intake: r['Intake ID'], status: r['EnrolStatus'] || '' }));
+    const key = (x) => (parseDate(x.date) || { key: 0 }).key;
+    hist.sort((a, b) => key(b) - key(a)); // newest first; the sort is stable, so equal dates keep AIMS's order
+    return { title: txt(titleTd()), name: val(nameEl), id: (uridEl && val(uridEl)) || decodeURIComponent(STRID),
+      apps: appRows.length, enrols: enrRows.length, hasFam: !!okFam, hasHist: !!okHist,
+      fam: famRows.map(r => ({ i: r._i, name: r['Full Name'], rel: r['Relationship'], em: yn(r['EmergencyContact?']), pick: yn(r['AuthorizedPickup?']),
+        gu: yn(r['Guarrantor?'] || r['Guarantor?']), mob: r['Mobile'], mail: r['E-Mail'] })), famId: fam ? fam.id : '', hist, _td: titleTd(), _name: nameEl };
+  }
+  function applyFamily(m) { document.body.classList.add('iris-r3-family'); hideTitle(m._td); saveButtons().forEach(b => b.classList.add('iris-aims-pri')); }
+  function buildFamily(m) {
+    const card = h('section', { class: 'iris-gen iris-panel', 'aria-label': m.title || 'Record' }, siblingTabs(),
+      m.title ? h('p', { class: 'iris-kicker' }, m.title) : null, h('h1', {}, m.name),
+      h('div', { class: 'iris-meta' }, h('span', {}, m.id), h('span', {}, '· ' + plural(m.apps, 'application') + ' · ' + plural(m.enrols, 'enrolment'))));
+    const els = [card];
+    const body = h('section', { class: 'iris-gen iris-panel', 'aria-label': 'Family and history' });
+    if (m.hasFam) {
+      body.append(h('h2', {}, 'Family and emergency contacts'));
+      if (!m.fam.length) body.append(h('p', { class: 'iris-muted' }, 'No family members on this record.'));
+      else body.append(h('table', { class: 'iris-table' },
+        h('thead', {}, h('tr', {}, ['Name', 'Relationship', 'Emergency contact', 'Authorised pickup', 'Guarantor', 'Mobile', 'E-mail'].map(t => h('th', {}, t)))),
+        h('tbody', {}, m.fam.map(f => h('tr', {}, h('td', {}, gridButton(m.famId, f.i, 'ID', f.name || '–')), h('td', {}, f.rel || '–'),
+          h('td', {}, f.em), h('td', {}, f.pick), h('td', {}, f.gu), h('td', {}, f.mob || '–'), h('td', { class: 'iris-wrap' }, f.mail || '–'))))));
+    }
+    if (m.hasHist) {
+      body.append(h('h2', { style: m.hasFam ? 'margin-top:24px' : null }, 'Applications and enrolments'));
+      if (!m.hist.length) body.append(h('p', { class: 'iris-muted' }, 'No applications or enrolments on this record.'));
+      else body.append(h('table', { class: 'iris-table' },
+        h('thead', {}, h('tr', {}, ['Record', 'Type', 'Date', 'Intake', 'Status'].map(t => h('th', {}, t)))),
+        h('tbody', {}, m.hist.map(x => h('tr', {}, h('td', {}, gridButton(x.gid, x.i, x.col, x.id || '–')), h('td', {}, x.kind),
+          h('td', {}, x.date ? niceDate(x.date) : '–'), h('td', {}, x.intake || '–'), h('td', {}, x.status || '–'))))));
+    }
+    $$('table.iris-table', body).forEach(t => { const names = $$('th', t).map(th => th.textContent);
+      $$('tbody tr', t).forEach(tr => Array.from(tr.cells).forEach((td, i) => { if (i) td.setAttribute('data-label', names[i]); })); });
+    const anchor = (m._td && m._td.closest('table')) || m._name.closest('table');
+    anchor.before(card);
+    if (body.childNodes.length) { card.after(body); els.push(body); }
+    return els;
+  }
+
   // ---------- layout render, rebuilt after AIMS's partial updates ----------
   const LAYOUTS = {
     find: [readFind, applyFind, buildFind], report: [readReport, applyReport, buildReport], record: [readRecord, applyRecord, buildRecord],
-    home: [readHome, null, buildHome], enrolList: [readEnrolList, applyEnrolList, buildEnrolList], enrolRecord: [readEnrolRecord, applyEnrolRecord, buildEnrolRecord] };
+    home: [readHome, null, buildHome], family: [readFamily, applyFamily, buildFamily], intake: [readIntake, applyFind, buildIntake], enrolList: [readEnrolList, applyEnrolList, buildEnrolList], enrolRecord: [readEnrolRecord, applyEnrolRecord, buildEnrolRecord] };
   let genEls = [], genSig = null;
   function renderLayout(kind) {
     const [read, apply, build] = LAYOUTS[kind];
@@ -692,6 +841,7 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
   }
   function dropLayout(keepClasses) {
     $$('.iris-gen').forEach(e => e.remove()); genEls = []; genSig = null;
+    if (!keepClasses) document.body.classList.remove('iris-r3-family');
     if (!keepClasses) $$('.iris-hide,.iris-fold,.iris-efilter,.iris-egrid,.iris-aims-pri').forEach(e => e.classList.remove('iris-hide', 'iris-fold', 'iris-efilter', 'iris-egrid', 'iris-aims-pri'));
   }
 
