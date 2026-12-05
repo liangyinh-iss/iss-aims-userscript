@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.2.0
+// @version      1.2.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -390,7 +390,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     if (/frmenrolsearch\.aspx$/.test(PATHNAME) && $('table[id$="_CtrlEnrolSearch1_GVResult"]')) return 'enrolList';
     const t = txt(titleTd()); const tabs = tabControl();
     if (/^Report\s*:/i.test(t)) return 'report';
-    if (/\/frm(cust|applicant)profile\.aspx$/.test(PATHNAME) && STRID && !tabs) return 'family';
+    if (/\/frm(cust|applicant)profile\.aspx$/.test(PATHNAME) && STRID) return 'family';
     if (/\/frmintakesearch\.aspx$/.test(PATHNAME) && titleTd()) return 'intake';
     if (/\/contract\/v13\/frm(studcontractapprmgt|batchgenstudcontract|batchprtstudcontract)\.aspx$/.test(PATHNAME) && titleTd() && !tabs) return 'find';
     if (/frmenrolaca\.aspx$/.test(PATHNAME) && STRID && tabs && $('[id$="_CtrlEnrolACA1_txtFullname"]')) return 'enrolRecord';
@@ -423,7 +423,8 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const gridRows = (sel) => $$('tr[id*="DXDataRow"]', $(sel) || document.createElement('i'));
   function gridCols(grid) {
     const cols = {}; const hdr = grid && grid.querySelector('tr[id*="DXHeadersRow"]');
-    if (hdr) Array.from(hdr.cells).forEach((c, i) => { const t = txt(c) || c.textContent.trim(); if (t && !(t in cols)) cols[t] = i; });
+    if (hdr) Array.from(hdr.cells).forEach((c, i) => { const t = txt(c) || c.textContent.replace(/\s+/g, ' ').trim(); if (!t) return;
+      [t, t.replace(/([./])\s+/g, '$1')].forEach(k => { if (!(k in cols)) cols[k] = i; }); });
     return cols;
   }
   function fieldByLabel(name) {
@@ -731,7 +732,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     if (!g) { warnText('ISS AIMS restyle: the contracts table is missing, so the approval summary is left out.'); return null; }
     if (lacks(g, ['Approval Status']).length) { warnText('ISS AIMS restyle: the contracts table has no Approval Status column, so the approval summary is left out.'); return null; }
     const f = $('select[id$="_cboApprStatus"]'); const all = !f || /^(all|--\s*select\s*--|)$/i.test(selText(f) || 'all');
-    const n = {}; if (all) ['Pending Approval', 'Approved', 'Rejected'].forEach(k => { n[k] = 0; }); // a filtered search shows only what it loaded
+    const n = {}; (all ? ['Pending Approval', 'Approved', 'Rejected'] : [selText(f)]).forEach(k => { n[k] = 0; }); // a filtered search shows only what it loaded
     gridData(g).forEach(r => { const k = (r['Approval Status'] || '').trim(); const known = Object.keys(n).find(x => x.toLowerCase() === k.toLowerCase()); n[known || k] = (n[known || k] || 0) + 1; });
     return Object.keys(n).map(k => statusLabel(k) + ' ' + n[k]).join(' · ');
   }
@@ -739,7 +740,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   // ---------- Places on the intake search (C5, C6) ----------
   function readIntake() {
     const m = readFind(); if (m.missing) return m;
-    const g = $('table[id$="_CtrlIntakeSearch1_GVResult"]');
+    const g = $('table.dxgvControl[id$="_GVResult"]') || $('table[id$="_GVResult"]');
     if (!g) { warnText('ISS AIMS restyle: the intake table is missing, so the Places panel is left out.'); m.places = null; return m; }
     const gone = lacks(g, ['Intake ID', 'Enrol.Pax', 'Avail.Pax', 'Max.Pax']);
     if (gone.length) { warnText('ISS AIMS restyle: the intake table has no ' + gone.join(', ') + ' column, so the Places panel is left out.'); m.places = null; return m; }
