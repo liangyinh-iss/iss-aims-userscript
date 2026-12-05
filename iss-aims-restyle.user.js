@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.1.0
+// @version      1.1.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -419,28 +419,30 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
     const titleTable = td.closest('table');
     const ctls = $$('a,input[type=submit],input[type=button],button').filter(e => notOurs(e) && !inAimsChrome(e) && /^New(\s|$)/.test(ctlLabel(e).trim()));
     const newCtl = ctls.find(e => /NewTop/i.test(e.id)) || ctls[0] || null;
-    const tables = $$('table.clsTableSearchDefault').filter(t => t !== titleTable && notOurs(t) && t.querySelector('td.clsFormLabelTD') && !t.closest('.dxgvControl'));
-    const searchTable = tables.find(t => $$('td.clsFormLabelTD', t).some(l => txt(l).replace(/[*:]/g, '').trim() === 'Search')) || null;
-    const filters = searchTable ? tables.filter(t => t !== searchTable) : [];
+    // filter rows: rows with a label cell before the grid (AIMS uses one table per row on some pages, one shared table on others)
+    const grid = $('.dxgvControl');
+    const rows = $$('tr').filter(tr => notOurs(tr) && tr.querySelector(':scope > td.clsFormLabelTD') && !tr.closest('.dxgvControl') && tr.closest('table') !== titleTable
+      && (!grid || (tr.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    const searchRow = rows.find(tr => txt(tr.querySelector(':scope > td.clsFormLabelTD')).replace(/[*:]/g, '').trim() === 'Search') || null;
+    const filters = searchRow ? rows.filter(tr => tr !== searchRow) : [];
     const chips = [];
-    filters.forEach(t => $$('td.clsFormLabelTD', t).forEach(l => {
-      const label = txt(l).replace(/[*:]+$/, '').trim(); const cell = l.nextElementSibling; if (!cell) return;
-      $$('select,input[type=text],input:not([type]),textarea', cell).forEach(f => {
+    filters.forEach(tr => { const l = tr.querySelector(':scope > td.clsFormLabelTD'); const label = txt(l).replace(/[*:]+$/, '').trim();
+      $$('select,input[type=text],input:not([type]),textarea', tr).forEach(f => {
         const v = f.tagName === 'SELECT' ? ((f.options[f.selectedIndex] || {}).text || '').trim() : String(f.value || '').trim();
         if (v && !/^(all|--\s*select\s*--)$/i.test(v)) chips.push(label + ': ' + v);
-      });
-    }));
-    return { title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchTable, filters: filters.length, chips,
-      _td: td, _new: newCtl, _search: searchTable, _filters: filters };
+      }); });
+    const twins = newCtl ? ctls.filter(e => ctlLabel(e).trim() === ctlLabel(newCtl).trim()) : [];
+    return { title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchRow, filters: filters.length, chips,
+      _td: td, _new: twins, _search: searchRow, _filters: filters };
   }
   function applyFind(m) {
     hideTitle(m._td);
-    if (m._new) m._new.classList.add('iris-hide');
-    m._filters.forEach(t => {
-      if (!t.querySelector('input[type=submit],input[type=button],input[type=image],button')) { t.classList.add('iris-fold'); return; }
+    m._new.forEach(e => e.classList.add('iris-hide'));
+    m._filters.forEach(tr => {
+      if (!tr.querySelector('input[type=submit],input[type=button],input[type=image],button')) { tr.classList.add('iris-fold'); return; }
       // a row that also holds Search or Clear keeps those buttons; only its label and fields fold
-      $$('td.clsFormLabelTD', t).forEach(l => l.classList.add('iris-fold'));
-      $$('select,input[type=text],input:not([type]),textarea,input[type=checkbox],input[type=radio]', t).forEach(f => f.classList.add('iris-fold'));
+      $$('td.clsFormLabelTD', tr).forEach(l => l.classList.add('iris-fold'));
+      $$('select,input[type=text],input:not([type]),textarea,input[type=checkbox],input[type=radio]', tr).forEach(f => f.classList.add('iris-fold'));
     });
   }
   function buildFind(m) {
@@ -453,7 +455,7 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
         h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-expanded': String(on), onclick: (e) => { const x = document.body.classList.toggle('iris-more'); e.currentTarget.setAttribute('aria-expanded', String(x)); chipsEl.hidden = x;
           if (!x) { const f = readFind(); chipsEl.replaceChildren(...(f.chips || []).map(c => h('span', { class: 'iris-chip' }, c))); } } }, 'More filters'));
       const chipsEl = h('span', { class: 'iris-filterbar', style: 'margin:0', hidden: on ? true : null }, m.chips.map(c => h('span', { class: 'iris-chip' }, c)));
-      bar.append(chipsEl); m._search.after(bar); els.push(bar);
+      bar.append(chipsEl); const st = m._search.closest('table'); st.after(bar); els.push(bar);
     }
     return els;
   }
@@ -461,13 +463,17 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
   // ---------- report layout (B15) ----------
   function readReport() {
     const td = titleTd(); if (!td) return { missing: 'the report title' };
-    const gen = $$('input[type=submit],input[type=button],button').find(b => notOurs(b) && /^Generate( Report)?$/i.test(ctlLabel(b).trim()));
+    const gen = $$('input[type=submit],input[type=button],button').find(b => notOurs(b) && /^Generate( Report)?$/i.test(ctlLabel(b).trim()))
+      || $$('input[type=image]').find(b => notOurs(b) && /^Generate( Report)?$/i.test((b.title || b.alt || '').trim()));
     return { title: txt(td).replace(/^Report\s*:\s*/i, ''), gen: gen ? gen.id : '', _td: td, _gen: gen };
   }
-  function applyReport(m) { hideTitle(m._td); if (m._gen) m._gen.classList.add('iris-aims-pri'); }
+  function applyReport(m) { hideTitle(m._td); if (m._gen) m._gen.classList.add(m._gen.type === 'image' ? 'iris-hide' : 'iris-aims-pri'); }
   function buildReport(m) {
     const el = h('div', { class: 'iris-gen iris-head' }, siblingTabs(), h('p', { class: 'iris-kicker' }, 'Reports'), h('h1', {}, m.title));
-    m._td.closest('table').before(el); return [el];
+    m._td.closest('table').before(el); const els = [el];
+    // an image button cannot take the primary style, so a primary button that clicks it stands in its place
+    if (m._gen && m._gen.type === 'image') { const b = proxy(() => document.getElementById(m.gen), 'Generate Report', { primary: true }); b.classList.add('iris-gen'); b.style.margin = '0 8px 0 0'; m._gen.before(b); els.push(b); }
+    return els;
   }
 
   // ---------- record layout (B13, B14) ----------
@@ -491,7 +497,8 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
     const el = h('section', { class: 'iris-gen iris-panel', 'aria-label': 'AIMS areas' }, h('h2', {}, 'AIMS areas'), cards);
     const alertA = $$('a').find(a => notOurs(a) && /alert/i.test(txt(a)));
     const after = $('.home-alert') || (alertA && (alertA.closest('div,p,td') || alertA));
-    if (after && after.tagName !== 'TD') after.after(el); else (after || $('td.legacy-grid-mobile-host') || document.forms[0] || document.body).append(el);
+    const dash = alertA && alertA.closest('table.clsHomeTable');
+    if (dash) dash.after(el); else if (after && after.tagName !== 'TD') after.after(el); else (after || $('td.legacy-grid-mobile-host') || document.forms[0] || document.body).append(el);
     return [el];
   }
 
