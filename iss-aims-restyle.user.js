@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.1.1
+// @version      1.1.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -147,11 +147,12 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
     if (el.tagName === 'INPUT' && !/^(submit|button|image)$/i.test(el.type)) return null; // never a field someone types in
     if (/Delete/i.test(id) || /^delete\b/i.test(label)) return 'delete';
     if (/lBnArchive/i.test(id) || /^archive$/i.test(label)) return 'archive';
-    if (PAGE === 'contractApproval' && /^pending$/i.test(label)) return 'pending';
+    if (PAGE === 'contractApproval' && /^pending\b/i.test(label)) return 'pending';
+    if (PAGE === 'contractApproval' && /^reject\b/i.test(label)) return 'reject';
     if (/frmEnrolACA\.aspx$/i.test(location.pathname) && /_CtrlEnrolACA1_BnCancel$/i.test(id)) return 'cancel';
     return null;
   }
-  const ARMED_LABEL = { delete: 'Click again to delete', archive: 'Click again to archive', pending: 'Click again to set to pending', cancel: 'Click again to cancel the enrolment' };
+  const ARMED_LABEL = { delete: 'Click again to delete', archive: 'Click again to archive', pending: 'Click again to set to pending', cancel: 'Click again to cancel the enrolment', reject: 'Click again to reject' };
   function disarm(el) {
     if (!el.__irisArmed) return; clearTimeout(el.__irisArmed.timer);
     if (el.__irisArmed.note) el.__irisArmed.note.remove();
