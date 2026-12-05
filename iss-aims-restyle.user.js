@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.0.2
+// @version      1.1.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
-// @description  Shows the AIMS test site in the ISS Design System, arranged around the next step (decision D84). Restyles and rearranges only: every button clicks AIMS's own control.
+// @description  Shows the AIMS test site in the ISS Design System, arranged around the next step (decisions D84, D88), with a side menu built from AIMS's own menu. Restyles and rearranges only: every button clicks AIMS's own control.
 // @match        https://isstest.aimsapp.com/aimsweb/*
+// @match        https://isstest.aimsapp.com/AIMSWEB/*
 // @grant        none
 // @run-at       document-end
 // @noframes
@@ -59,7 +60,8 @@
   // A LinkButton that ASP.NET switched off is an <a disabled="disabled">, which has no .disabled property
   const isOff = (el) => !!el && (el.disabled === true || el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true');
   let warned = false;
-  function warn(missing) { if (warned) return; warned = true; console.warn('ISS AIMS restyle: page layout not recognised (missing ' + missing + '), so AIMS is shown as it is.'); }
+  function warnText(t) { if (warned) return; warned = true; console.warn(t); }
+  function warn(missing) { warnText('ISS AIMS restyle: page layout not recognised (missing ' + missing + '), so AIMS is shown as it is.'); }
 
   // ---------- skin (every AIMS page) ----------
   const SKIN = `
@@ -139,16 +141,17 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
   // ---------- second-click guard (every AIMS page) ----------
   const GUARD_MS = 5000;
   function guardKind(el) {
-    if (!el || (el.closest && el.closest('.iris-panel'))) return null;
+    if (!el || (el.closest && el.closest('.iris-panel,.iris-gen,#iris-nav,#iris-topbar'))) return null;
     const id = el.id || ''; const label = (el.tagName === 'INPUT' ? el.value : txt(el)) || '';
     if (/chkArchiveStatus$/i.test(id)) return 'archive';
     if (el.tagName === 'INPUT' && !/^(submit|button|image)$/i.test(el.type)) return null; // never a field someone types in
     if (/Delete/i.test(id) || /^delete\b/i.test(label)) return 'delete';
     if (/lBnArchive/i.test(id) || /^archive$/i.test(label)) return 'archive';
     if (PAGE === 'contractApproval' && /^pending$/i.test(label)) return 'pending';
+    if (/frmEnrolACA\.aspx$/i.test(location.pathname) && /_CtrlEnrolACA1_BnCancel$/i.test(id)) return 'cancel';
     return null;
   }
-  const ARMED_LABEL = { delete: 'Click again to delete', archive: 'Click again to archive', pending: 'Click again to set to pending' };
+  const ARMED_LABEL = { delete: 'Click again to delete', archive: 'Click again to archive', pending: 'Click again to set to pending', cancel: 'Click again to cancel the enrolment' };
   function disarm(el) {
     if (!el.__irisArmed) return; clearTimeout(el.__irisArmed.timer);
     if (el.__irisArmed.note) el.__irisArmed.note.remove();
@@ -167,7 +170,523 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
     armed.timer = setTimeout(() => disarm(el), GUARD_MS);
   }, true);
 
-  if (PAGE !== 'list' && PAGE !== 'app') return;
+  // =====================================================================
+  // Release 2 (D88, proposals/aims-whole.md B1 to B24): side menu built from AIMS's own menu tree, and the same
+  // layouts on every page (find, record, report, home), plus the Enrolments list and the enrolment record.
+  // =====================================================================
+  const R2_CSS = `
+.iris-vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.iris-hide{display:none!important}
+.iris-gen [hidden],#iris-nav [hidden]{display:none!important}
+body.iris-has-nav table:has(> tbody > tr > td.legacy-grid-mobile-host){width:100%}
+body:not(.iris-more) .iris-fold{display:none!important}
+body:not(.iris-show-filters) .iris-efilter{display:none!important}
+body:not(.iris-show-grid) .iris-egrid{display:none!important}
+body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,body.iris-has-nav #adminMobileMenuPanel{display:none!important}
+#iris-nav{position:fixed;left:0;top:0;bottom:0;width:248px;box-sizing:border-box;z-index:1000;background:var(--iss-maroon);color:#fff;font-family:var(--iss-font);display:flex;flex-direction:column;overflow-y:auto;padding:16px 12px 24px}
+#iris-nav .iris-nav-brand{font-weight:700;font-size:15px;letter-spacing:.02em;margin:0 4px 12px}
+#iris-nav input[type=search]{width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font);color:var(--iss-charcoal);background:#fff}
+#iris-nav .iris-find-count{font-size:12px;margin:8px 4px 4px;min-height:0;color:#fff}
+#iris-nav ul{list-style:none;margin:0;padding:0}
+#iris-nav .iris-groups{margin-top:8px}
+#iris-nav .iris-gbtn{width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:#fff;font:600 14px var(--iss-font);padding:9px 8px;border-radius:8px;cursor:pointer;text-align:left}
+#iris-nav .iris-gbtn:hover{background:var(--iss-maroon-deep)}
+#iris-nav .iris-gbtn::after{content:'▸';font-size:11px;opacity:.8}
+#iris-nav .iris-gbtn[aria-expanded=true]::after{content:'▾'}
+#iris-nav .iris-glinks{margin:0 0 6px 8px;border-left:1px solid rgba(255,255,255,.25);padding-left:6px}
+#iris-nav a{display:block;color:#fff!important;text-decoration:none;font:500 13px/1.35 var(--iss-font);padding:6px 8px;border-radius:6px}
+#iris-nav a:hover{background:var(--iss-maroon-deep)}
+#iris-nav a[aria-current=page]{background:#fff;color:var(--iss-maroon)!important;font-weight:700}
+#iris-nav .iris-sub{font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.8;padding:10px 8px 2px}
+#iris-nav .iris-sep{height:1px;background:rgba(255,255,255,.2);margin:8px 8px}
+#iris-nav .iris-rpath{display:block;font-size:11px;opacity:.75;padding:0 8px 6px}
+#iris-nav.iris-filtering .iris-groups{display:none}
+#iris-nav :focus-visible{outline:2px solid #fff;outline-offset:1px}
+#iris-topbar{display:none}
+@media (min-width:1100px){body.iris-has-nav{padding-left:264px!important}}
+@media (max-width:1099.98px){
+ body.iris-has-nav #iris-topbar{display:flex;position:sticky;top:0;z-index:1001;align-items:center;gap:12px;background:var(--iss-maroon);color:#fff;padding:8px 12px;height:52px;box-sizing:border-box;font-family:var(--iss-font)}
+ #iris-topbar button{background:#fff;color:var(--iss-maroon);border:0;border-radius:999px;font:700 14px var(--iss-font);padding:8px 16px;min-height:36px;cursor:pointer}
+ #iris-topbar .iris-here{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #iris-nav{display:none;top:52px;width:min(320px,88vw);box-shadow:4px 0 24px rgba(0,0,0,.25)}
+ body.iris-nav-open #iris-nav{display:flex}}
+.iris-head{font-family:var(--iss-font);margin:12px 0 12px;max-width:1280px}
+.iris-headrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.iris-headrow .iris-headact{margin-left:auto}
+.iris-kicker{font-size:13px;font-weight:700;letter-spacing:.02em;color:var(--text-muted);margin:0 0 2px}
+.iris-head h1{color:var(--iss-maroon);font-size:28px;line-height:1.15;font-weight:600;margin:0}
+.iris-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--border-subtle)}
+.iris-tabs a{color:var(--iss-navy);text-decoration:none;font:600 14px var(--iss-font);padding:8px 12px;border-radius:8px 8px 0 0}
+.iris-tabs a:hover{background:var(--tint-maroon)}
+.iris-tabs a[aria-current=page]{color:var(--iss-maroon);box-shadow:inset 0 -3px 0 var(--iss-maroon)}
+.iris-filterbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;font-family:var(--iss-font)}
+.iris-chip{display:inline-flex;border-radius:999px;padding:4px 10px;font-size:13px;background:var(--tint-navy);color:var(--iss-navy)}
+input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;color:#fff!important;border-color:var(--iss-maroon)!important}
+.iris-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:12px}
+.iris-cards a{display:flex;flex-direction:column;gap:4px;padding:16px;border:1.5px solid var(--border-subtle);border-radius:12px;text-decoration:none;color:var(--iss-navy);background:#fff}
+.iris-cards a:hover{border-color:var(--iss-maroon)}
+.iris-cards strong{color:var(--iss-maroon);font-size:16px}
+.iris-lines{list-style:none;padding:0;margin:8px 0 0}
+.iris-lines li{display:grid;grid-template-columns:minmax(120px,180px) 100px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-subtle);font-size:14px}
+.iris-lines .iris-lname{font-weight:600;color:var(--iss-navy)}
+.iris-state{display:inline-flex;justify-content:center;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;background:var(--tint-navy);color:var(--iss-navy)}
+.iris-state.iris-todo{background:var(--tint-orange);color:var(--iss-charcoal)}
+.iris-state.iris-check{background:#fff;border:1.5px solid var(--border-strong)}
+.iris-state.iris-done{background:var(--tint-navy)}
+.iris-changes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.iris-onlyno{display:inline-flex;gap:8px;align-items:center;font-size:14px;margin:8px 0}
+@media (max-width:700px){.iris-table thead{display:none}.iris-table tr{display:block;border-bottom:1px solid var(--border-subtle);padding:8px 0}.iris-table td{display:block;border:0;padding:4px 0}
+ .iris-lines li{grid-template-columns:1fr auto}.iris-panel{padding:16px}.iris-head h1{font-size:24px}}`;
+  document.head.append(h('style', { id: 'iris-skin-r2', text: R2_CSS }));
+
+  const PATHNAME = location.pathname.toLowerCase();
+  const STRID = (/[?&]strID=([^&#]*)/i.exec(location.search) || [])[1] || '';
+  const pathOf = (href) => { try { return new URL(href, location.href).pathname.toLowerCase(); } catch (e) { return ''; } };
+  const notOurs = (el) => !el.closest('.iris-gen,#iris-nav,#iris-topbar,.iris-panel');
+  const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
+
+  // ---------- side menu (B1 to B9) ----------
+  const GROUPS = ['Home', 'Applications', 'Families', 'Places', 'Contracts', 'Enrolments', 'Agents', 'Messages', 'Reports', 'Admin', 'Other'];
+  function readTree() {
+    const root = $('#adminMobileMenuPanel ul.mobile-accordion'); if (!root) return [];
+    const out = [];
+    const walk = (ul, chain) => {
+      for (const li of ul.children) {
+        if (li.tagName !== 'LI') continue;
+        const ent = li.querySelector(':scope > .mobile-entry'); if (!ent) continue;
+        const a = ent.querySelector('a.mobile-link'); const s = ent.querySelector('.mobile-label');
+        const label = (a || s ? (a || s).textContent : '').replace(/\s+/g, ' ').trim();
+        const kids = li.querySelector(':scope > ul.mobile-children');
+        if (a && a.getAttribute('href') && label) out.push({ label, href: a.getAttribute('href'), path: pathOf(a.href), chain: chain.slice(), heading: !!kids });
+        if (kids) walk(kids, chain.concat(label));
+      }
+    };
+    walk(root, []); return out;
+  }
+  function groupOf(l) {
+    const c = l.chain, top = c[0] || l.label;
+    if (top === 'Application') return c.length && /contract/i.test(l.label) ? 'Contracts' : 'Applications';
+    if (top === 'Client') return 'Families';
+    if (top === 'Intake' || top === 'Programme') return 'Places';
+    if (top === 'Enrolment') return 'Enrolments';
+    if (top === 'Agent') return 'Agents';
+    if (top === 'Tools') return c[1] === 'E-Mail' ? 'Messages' : 'Other';
+    if (top === 'Reports') return 'Reports';
+    if (top === 'Admin') return c[1] === 'Setup' && /^(E-Mail Template|Document\/ ?Letter)$/i.test(l.label) ? 'Messages' : 'Admin';
+    return 'Other';
+  }
+  function menuItems(tree) {
+    const items = []; const seen = new Map();
+    tree.forEach((l, i) => {
+      // a heading that is also one of its own items (Intake, Enrolment) appears once, as the item
+      if (l.heading && tree.some((o, j) => j > i && o.path === l.path && !o.heading)) return;
+      if (seen.has(l.path)) { seen.get(l.path).alt.push(l.label); return; }
+      const group = groupOf(l);
+      const label = group === 'Applications' && !l.chain.length ? 'New non-academic application' : l.label;
+      const it = { label, href: l.href, path: l.path, group, subs: group === 'Reports' || group === 'Admin' ? l.chain.slice(1) : [], alt: [l.label] };
+      seen.set(l.path, it); items.push(it);
+    });
+    const homeA = $('.shortcut-menu a[title="Home"]') || $('.header-left a[href]');
+    items.unshift({ label: 'Home', href: homeA ? homeA.getAttribute('href') : '/aimsweb/admin/AdminHomeV4.aspx', path: '', group: 'Home', subs: [], alt: [], home: true });
+    return items;
+  }
+  function currentItem(items) {
+    if (/\/adminhome(v4)?\.aspx$/.test(PATHNAME)) return items.find(i => i.home) || null;
+    if (!STRID) return items.find(i => !i.home && i.path === PATHNAME) || null;
+    // a record page marks its own search page in the same folder, when the menu has one
+    const dir = PATHNAME.slice(0, PATHNAME.lastIndexOf('/') + 1); const stem = PATHNAME.slice(dir.length).replace(/\.aspx$/, '');
+    const cands = items.filter(i => !i.home && i.path.startsWith(dir) && !i.path.slice(dir.length).includes('/') && /search\.aspx$/.test(i.path));
+    return cands.find(i => i.path.slice(dir.length).startsWith(stem)) || (cands.length === 1 ? cands[0] : null);
+  }
+  // pages that act as soon as they open (System Configuration reloads AIMS's settings) are never a default target
+  const actsOnOpen = (i) => /reload/i.test(i.path);
+  let MENU = null;
+  function buildMenu() {
+    const tree = readTree(); const items = tree.length ? menuItems(tree) : null;
+    if (!items) {
+      if ($('#adminMobileMenuPanel') || $('#adminMobileMenuButton')) warnText('ISS AIMS restyle: AIMS’s menu tree is missing or has no links, so AIMS’s own menu is shown.');
+      return null;
+    }
+    const cur = currentItem(items);
+    const nav = h('nav', { id: 'iris-nav', 'aria-label': 'AIMS pages' });
+    const box = h('input', { type: 'search', id: 'iris-find', placeholder: 'Find a page  ( / )', 'aria-label': 'Find a page', autocomplete: 'off', spellcheck: 'false' });
+    const count = h('p', { class: 'iris-find-count', 'aria-live': 'polite' });
+    const results = h('ul', { class: 'iris-results', 'aria-label': 'Matching pages' });
+    const groupsUl = h('ul', { class: 'iris-groups' });
+    GROUPS.forEach((g, gi) => {
+      const its = items.filter(i => i.group === g); if (!its.length) return;
+      const open = !!cur && cur.group === g;
+      const ul = h('ul', { class: 'iris-glinks', id: 'iris-g' + gi, hidden: open ? null : true });
+      let lastSub = null;
+      its.forEach(i => {
+        const sub = i.subs.length ? i.subs[i.subs.length - 1] : '';
+        if (sub !== lastSub && lastSub !== null || (sub && lastSub === null)) ul.append(sub ? h('li', { class: 'iris-sub' }, sub) : h('li', { class: 'iris-sep', 'aria-hidden': 'true' }));
+        lastSub = sub;
+        ul.append(h('li', {}, h('a', { href: i.href, 'aria-current': i === cur ? 'page' : null }, i.label)));
+      });
+      const btn = h('button', { type: 'button', class: 'iris-gbtn', 'aria-expanded': String(open), 'aria-controls': ul.id }, g);
+      btn.addEventListener('click', () => { const on = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(on)); ul.hidden = !on; });
+      groupsUl.append(h('li', {}, btn, ul));
+    });
+    const hay = (i) => [i.label, ...i.alt, ...i.subs, i.group].join(' | ').toLowerCase();
+    const filter = () => {
+      const q = box.value.trim().toLowerCase(); results.replaceChildren(); count.textContent = '';
+      nav.classList.toggle('iris-filtering', !!q); if (!q) return;
+      const hits = items.filter(i => hay(i).includes(q));
+      count.textContent = hits.length ? hits.length + (hits.length === 1 ? ' page' : ' pages') : 'No AIMS page matches';
+      hits.forEach(i => results.append(h('li', {}, h('a', { href: i.href }, i.label), h('span', { class: 'iris-rpath' }, [i.group, ...i.subs].join(' › ')))));
+    };
+    box.addEventListener('input', filter);
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); box.value = ''; filter(); }
+      else if (e.key === 'Enter') { const a = $$('a[href]', results).find(x => !/reload/i.test(pathOf(x.href))); e.preventDefault(); if (a) location.assign(a.href); }
+    });
+    nav.append(h('div', { class: 'iris-nav-brand' }, 'AIMS'), box, count, results, groupsUl);
+    const menuBtn = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'iris-nav' }, 'Menu');
+    menuBtn.addEventListener('click', () => { const on = document.body.classList.toggle('iris-nav-open'); menuBtn.setAttribute('aria-expanded', String(on)); });
+    const top = h('div', { id: 'iris-topbar' }, menuBtn, h('span', { class: 'iris-here' }, cur ? cur.label : ''));
+    document.body.prepend(top, nav);
+    document.body.classList.add('iris-has-nav');
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      if (getComputedStyle(nav).display === 'none') { document.body.classList.add('iris-nav-open'); menuBtn.setAttribute('aria-expanded', 'true'); }
+      box.focus();
+    });
+    return { items, cur };
+  }
+  // B9: links to the other pages of a small group, above the page title
+  function siblingTabs() {
+    if (!MENU || !MENU.cur || MENU.cur.home) return null;
+    const its = MENU.items.filter(i => i.group === MENU.cur.group);
+    if (its.length < 2 || its.length > 6 || its.some(i => i.subs.length)) return null;
+    return h('nav', { class: 'iris-tabs', 'aria-label': 'Pages in ' + MENU.cur.group }, its.map(i => h('a', { href: i.href, 'aria-current': i === MENU.cur ? 'page' : null }, i.label)));
+  }
+  const kicker = () => (MENU && MENU.cur && !MENU.cur.home ? MENU.cur.group : '');
+
+  // ---------- which layout this page gets ----------
+  const titleTd = () => $$('td.clsFormHeaderTable').find(notOurs) || null;
+  const tabControl = () => $$('[id$="ASPxPageTabMain"]').find(e => /dxtc/.test(e.className) || e.querySelector('[id$="_T0"],[id$="_AT0"]')) || null;
+  const saveButtons = () => $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && !inAimsChrome(b) && (/(BnSaveT|bnSave)$/i.test(b.id) || /^save$/i.test(b.value || '')));
+  function detectKind() {
+    if (/\/adminhome(v4)?\.aspx$/.test(PATHNAME)) return 'home';
+    if (/frmenrolsearch\.aspx$/.test(PATHNAME) && $('table[id$="_CtrlEnrolSearch1_GVResult"]')) return 'enrolList';
+    const t = txt(titleTd()); const tabs = tabControl();
+    if (/^Report\s*:/i.test(t)) return 'report';
+    if (/frmenrolaca\.aspx$/.test(PATHNAME) && STRID && tabs && $('[id$="_CtrlEnrolACA1_txtFullname"]')) return 'enrolRecord';
+    if (tabs && saveButtons().length) return 'record';
+    if (titleTd() && $('.dxgvControl') && !tabs && !$('[id$="ReportViewer1"]')) return 'find';
+    return 'none';
+  }
+
+  // ---------- shared pieces ----------
+  function headBlock(title, action) {
+    return h('div', { class: 'iris-gen iris-head' }, siblingTabs(),
+      h('div', { class: 'iris-headrow' }, h('div', {}, kicker() ? h('p', { class: 'iris-kicker' }, kicker()) : null, h('h1', {}, title)), action ? h('div', { class: 'iris-headact' }, action) : null));
+  }
+  // The AIMS title: hide its table when it holds only the title, else only its row
+  function hideTitle(td) {
+    if (!td) return; const tb = td.closest('table'); const tr = td.closest('tr');
+    if (tb && !tb.querySelector('input,select,textarea,a,button')) tb.classList.add('iris-hide'); else if (tr) tr.classList.add('iris-hide');
+  }
+  const ctlLabel = (el) => (el.tagName === 'INPUT' ? el.value : txt(el)) || '';
+  function readTabs(tc) {
+    const tabs = {}; if (!tc) return tabs;
+    for (let i = 0; i < 40; i++) { const t = document.getElementById(tc.id + '_T' + i + 'T') || document.getElementById(tc.id + '_AT' + i); if (t) { const n = (txt(t) || t.textContent).replace(/\s+/g, ' ').trim(); if (n) tabs[n] = i; } }
+    return tabs;
+  }
+  function openTabByIndex(tcId, i) {
+    const li = document.getElementById(tcId + '_T' + i), a = document.getElementById(tcId + '_T' + i + 'T');
+    if (li && a && getComputedStyle(li).display !== 'none') a.click();
+    const tc = document.getElementById(tcId); if (tc && tc.scrollIntoView) tc.scrollIntoView({ block: 'start' });
+  }
+  const gridRows = (sel) => $$('tr[id*="DXDataRow"]', $(sel) || document.createElement('i'));
+  function gridCols(grid) {
+    const cols = {}; const hdr = grid && grid.querySelector('tr[id*="DXHeadersRow"]');
+    if (hdr) Array.from(hdr.cells).forEach((c, i) => { const t = txt(c) || c.textContent.trim(); if (t && !(t in cols)) cols[t] = i; });
+    return cols;
+  }
+  function fieldByLabel(name) {
+    const td = $$('td.clsFormLabelTD').find(t => notOurs(t) && txt(t).replace(/[*:]/g, '').trim().toLowerCase() === name.toLowerCase());
+    const cell = td && td.nextElementSibling; const f = cell && cell.querySelector('input[type=text],input:not([type]),textarea,select');
+    return f ? (f.tagName === 'SELECT' ? selText(f) : val(f)) : (cell && !cell.querySelector('input,select,textarea') ? txt(cell) : '');
+  }
+
+  // ---------- find layout (B10 to B12) ----------
+  function readFind() {
+    const td = titleTd(); if (!td) return { missing: 'the page title' };
+    const titleTable = td.closest('table');
+    const ctls = $$('a,input[type=submit],input[type=button],button').filter(e => notOurs(e) && !inAimsChrome(e) && /^New(\s|$)/.test(ctlLabel(e).trim()));
+    const newCtl = ctls.find(e => /NewTop/i.test(e.id)) || ctls[0] || null;
+    const tables = $$('table.clsTableSearchDefault').filter(t => t !== titleTable && notOurs(t) && t.querySelector('td.clsFormLabelTD') && !t.closest('.dxgvControl'));
+    const searchTable = tables.find(t => $$('td.clsFormLabelTD', t).some(l => txt(l).replace(/[*:]/g, '').trim() === 'Search')) || null;
+    const filters = searchTable ? tables.filter(t => t !== searchTable) : [];
+    const chips = [];
+    filters.forEach(t => $$('td.clsFormLabelTD', t).forEach(l => {
+      const label = txt(l).replace(/[*:]+$/, '').trim(); const cell = l.nextElementSibling; if (!cell) return;
+      $$('select,input[type=text],input:not([type]),textarea', cell).forEach(f => {
+        const v = f.tagName === 'SELECT' ? ((f.options[f.selectedIndex] || {}).text || '').trim() : String(f.value || '').trim();
+        if (v && !/^(all|--\s*select\s*--)$/i.test(v)) chips.push(label + ': ' + v);
+      });
+    }));
+    return { title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchTable, filters: filters.length, chips,
+      _td: td, _new: newCtl, _search: searchTable, _filters: filters };
+  }
+  function applyFind(m) {
+    hideTitle(m._td);
+    if (m._new) m._new.classList.add('iris-hide');
+    m._filters.forEach(t => {
+      if (!t.querySelector('input[type=submit],input[type=button],input[type=image],button')) { t.classList.add('iris-fold'); return; }
+      // a row that also holds Search or Clear keeps those buttons; only its label and fields fold
+      $$('td.clsFormLabelTD', t).forEach(l => l.classList.add('iris-fold'));
+      $$('select,input[type=text],input:not([type]),textarea,input[type=checkbox],input[type=radio]', t).forEach(f => f.classList.add('iris-fold'));
+    });
+  }
+  function buildFind(m) {
+    const find = () => (m.newId ? document.getElementById(m.newId) : null);
+    const els = [headBlock(m.title, m.newId ? proxy(find, m.newLabel || 'New', { primary: true }) : null)];
+    m._td.closest('table').before(els[0]);
+    if (m._search && m.filters) {
+      const on = document.body.classList.contains('iris-more');
+      const bar = h('div', { class: 'iris-gen iris-filterbar' },
+        h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-expanded': String(on), onclick: (e) => { const x = document.body.classList.toggle('iris-more'); e.currentTarget.setAttribute('aria-expanded', String(x)); chipsEl.hidden = x;
+          if (!x) { const f = readFind(); chipsEl.replaceChildren(...(f.chips || []).map(c => h('span', { class: 'iris-chip' }, c))); } } }, 'More filters'));
+      const chipsEl = h('span', { class: 'iris-filterbar', style: 'margin:0', hidden: on ? true : null }, m.chips.map(c => h('span', { class: 'iris-chip' }, c)));
+      bar.append(chipsEl); m._search.after(bar); els.push(bar);
+    }
+    return els;
+  }
+
+  // ---------- report layout (B15) ----------
+  function readReport() {
+    const td = titleTd(); if (!td) return { missing: 'the report title' };
+    const gen = $$('input[type=submit],input[type=button],button').find(b => notOurs(b) && /^Generate( Report)?$/i.test(ctlLabel(b).trim()));
+    return { title: txt(td).replace(/^Report\s*:\s*/i, ''), gen: gen ? gen.id : '', _td: td, _gen: gen };
+  }
+  function applyReport(m) { hideTitle(m._td); if (m._gen) m._gen.classList.add('iris-aims-pri'); }
+  function buildReport(m) {
+    const el = h('div', { class: 'iris-gen iris-head' }, siblingTabs(), h('p', { class: 'iris-kicker' }, 'Reports'), h('h1', {}, m.title));
+    m._td.closest('table').before(el); return [el];
+  }
+
+  // ---------- record layout (B13, B14) ----------
+  function readRecord() {
+    const td = titleTd(); const tc = tabControl(); if (!tc) return { missing: 'the tab control' };
+    return { title: txt(td), name: fieldByLabel('Full Name') || fieldByLabel('Company'), id: decodeURIComponent(STRID), _td: td, _tc: tc };
+  }
+  function applyRecord(m) { hideTitle(m._td); saveButtons().forEach(b => b.classList.add('iris-aims-pri')); }
+  function recordAnchor(m) { return (m._td && m._td.closest('table')) || m._tc; }
+  function buildRecord(m) {
+    const el = h('section', { class: 'iris-gen iris-panel', 'aria-label': m.title || 'Record' }, siblingTabs(),
+      m.title ? h('p', { class: 'iris-kicker' }, m.title) : null, h('h1', {}, m.name || m.title || m.id), m.id ? h('div', { class: 'iris-meta' }, h('span', {}, m.id)) : null);
+    recordAnchor(m).before(el); return [el];
+  }
+
+  // ---------- home (B16) ----------
+  function readHome() { return MENU ? { groups: GROUPS.filter(g => g !== 'Home' && g !== 'Other' && MENU.items.some(i => i.group === g)) } : { missing: 'the menu' }; }
+  function buildHome(m) {
+    const cards = h('div', { class: 'iris-cards' }, m.groups.map(g => { const its = MENU.items.filter(i => i.group === g); const first = its.find(i => !actsOnOpen(i)) || its[0];
+      return h('a', { href: first.href }, h('strong', {}, g), h('span', { class: 'iris-muted' }, its.length + (its.length === 1 ? ' page' : ' pages'))); }));
+    const el = h('section', { class: 'iris-gen iris-panel', 'aria-label': 'AIMS areas' }, h('h2', {}, 'AIMS areas'), cards);
+    const alertA = $$('a').find(a => notOurs(a) && /alert/i.test(txt(a)));
+    const after = $('.home-alert') || (alertA && (alertA.closest('div,p,td') || alertA));
+    if (after && after.tagName !== 'TD') after.after(el); else (after || $('td.legacy-grid-mobile-host') || document.forms[0] || document.body).append(el);
+    return [el];
+  }
+
+  // ---------- Enrolments list (B17 to B20) ----------
+  const ESTEPS = [
+    { id: 'start', label: 'Starting', mean: 'Pending', empty: 'No enrolment is pending.' },
+    { id: 'prog', label: 'In progress', mean: 'In-Progress', empty: 'No enrolment is in progress.' },
+    { id: 'chg', label: 'Change submitted', mean: 'In-Progress, change submitted', empty: 'No change is waiting.' },
+    { id: 'pause', label: 'Paused', mean: 'Suspended or deferred', empty: 'No enrolment is paused.' },
+    { id: 'left', label: 'Left', mean: 'Withdrew, transferred, terminated, cancelled', empty: 'No enrolment has left.' },
+    { id: 'fin', label: 'Finished', mean: 'Graduated or completed', empty: 'No enrolment has finished.' },
+    { id: 'unsorted', label: 'Not sorted', mean: 'Statuses Iris does not recognise', empty: '' }];
+  function estep(s) {
+    s = String(s || '').trim();
+    if (/^pending$/i.test(s)) return 'start';
+    if (/^in-progress$/i.test(s)) return 'prog';
+    if (/^in-progress\s*\(.*submitted.*\)$/i.test(s)) return 'chg';
+    if (/^(suspended|deferred)\b/i.test(s)) return 'pause';
+    if (/^(graduated|auto completed|failed|transferred to next class level)/i.test(s)) return 'fin';
+    if (/^(withdr|transferred|terminat|cancel|reject)/i.test(s)) return 'left';
+    return 'unsorted';
+  }
+  function includedSteps(filter) {
+    const f = String(filter || '').trim();
+    if (/^pending\/\s*in-progress$/i.test(f)) return ['start', 'prog', 'chg', 'unsorted'];
+    if (/^completed\/\s*graduated$/i.test(f)) return ['fin', 'unsorted'];
+    if (/^(all|all students)$/i.test(f) || !f || /^--\s*select\s*--$/i.test(f)) return ESTEPS.map(s => s.id);
+    const one = estep(f); return one === 'unsorted' ? ESTEPS.map(s => s.id) : [one, 'unsorted'];
+  }
+  function readEnrolList() {
+    const grid = $('table[id$="_CtrlEnrolSearch1_GVResult"]'); const main = grid && $('table[id$="_GVResult_DXMainTable"]', grid);
+    const status = $('select[id$="_CtrlEnrolSearch1_cboEnrolStatus"]');
+    if (!grid || !main) return { missing: 'the enrolments grid' };
+    const cols = gridCols(grid); const need = ['Enrol ID', 'Date', 'Full Name', 'Student ID', 'Intake ID', 'Enrol Status'];
+    const lack = need.filter(n => !(n in cols)); if (lack.length) return { missing: 'grid columns ' + lack.join(', ') };
+    const rows = $$('tr[id*="_GVResult_DXDataRow"]', main).map(tr => {
+      const v = (n) => txt(tr.cells[cols[n]]); const a = tr.cells[cols['Enrol ID']] && tr.cells[cols['Enrol ID']].querySelector('a');
+      return { id: v('Enrol ID'), linkId: a ? a.id : '', date: v('Date'), name: v('Full Name'), sid: v('Student ID'), intake: v('Intake ID'), status: v('Enrol Status') };
+    });
+    rows.forEach(r => { r.step = estep(r.status); });
+    const ftext = status ? ((status.options[status.selectedIndex] || {}).text || '').trim() : '';
+    return { rows, filter: ftext, incl: includedSteps(ftext) };
+  }
+  let enrolSel = null, enrolOnlyNo = false;
+  function buildEnrolList(m) {
+    const by = {}; ESTEPS.forEach(s => { by[s.id] = []; }); m.rows.forEach(r => by[r.step].push(r));
+    const shown = ESTEPS.filter(s => s.id !== 'unsorted' || by.unsorted.length);
+    const inc = (id) => m.incl.includes(id);
+    if (!enrolSel || !shown.some(s => s.id === enrolSel)) enrolSel = inc('prog') && by.prog.length ? 'prog' : ((shown.find(s => inc(s.id) && by[s.id].length) || {}).id || 'prog');
+    const panel = h('section', { class: 'iris-panel iris-gen', id: 'iris-enrol-panel', 'aria-label': 'Enrolments by state' });
+    const noSid = m.rows.filter(r => !r.sid).length;
+    const draw = () => {
+      panel.replaceChildren();
+      panel.append(siblingTabs() || '', h('h1', {}, 'Enrolment Management'), h('p', { class: 'iris-muted' }, 'Grouped by Enrol Status.'));
+      const tiles = h('div', { class: 'iris-tiles', role: 'group', 'aria-label': 'Enrolment states' });
+      shown.forEach(s => tiles.append(h('button', { type: 'button', class: 'iris-tile', 'aria-pressed': s.id === enrolSel ? 'true' : 'false', onclick: () => { enrolSel = s.id; draw(); const t = $('.iris-tile[aria-pressed=true]', panel); if (t) t.focus(); } },
+        h('span', { class: 'iris-count' }, inc(s.id) ? String(by[s.id].length) : '–'), h('span', { class: 'iris-label' }, s.label), h('span', { class: 'iris-mean' }, s.mean))));
+      panel.append(tiles);
+      const cur = ESTEPS.find(s => s.id === enrolSel);
+      panel.append(h('h2', {}, cur.label));
+      const cb = h('input', { type: 'checkbox', checked: enrolOnlyNo ? true : null, onchange: (e) => { enrolOnlyNo = e.currentTarget.checked; draw(); const c = $('.iris-onlyno input', panel); if (c) c.focus(); } });
+      panel.append(h('label', { class: 'iris-onlyno' }, cb, 'Only those with no Student ID (' + noSid + ')'));
+      if (!inc(cur.id)) panel.append(h('div', { class: 'iris-empty' }, h('p', {}, h('strong', {}, 'Not in this search')),
+        h('p', { class: 'iris-muted' }, 'AIMS loaded only Enrolment Status: ' + (m.filter || 'not set') + '. To include them, open Search and filters, set Enrolment Status to ALL and search.')));
+      else {
+        const rows = by[cur.id].filter(r => !enrolOnlyNo || !r.sid);
+        if (!rows.length) panel.append(h('div', { class: 'iris-empty' }, h('p', {}, h('strong', {}, 'Nothing here right now')), h('p', { class: 'iris-muted' }, enrolOnlyNo && by[cur.id].length ? 'Every enrolment here has a Student ID.' : cur.empty)));
+        else {
+          const open = (r) => () => { const a = document.getElementById(r.linkId); if (a) a.click(); };
+          const tb = h('tbody');
+          rows.forEach(r => tb.append(h('tr', {},
+            h('td', {}, link(r.name || r.id, open(r)), h('div', { class: 'iris-muted' }, r.id)),
+            h('td', {}, r.intake),
+            h('td', {}, r.sid ? r.sid : h('span', { class: 'iris-badge iris-orange' }, 'Not assigned')),
+            h('td', {}, niceDate(r.date)),
+            h('td', {}, r.status),
+            h('td', {}, h('button', { type: 'button', class: 'iris-btn iris-sec', onclick: open(r) }, 'Open')))));
+          panel.append(h('table', { class: 'iris-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Student'), h('th', {}, 'Intake'), h('th', {}, 'Student ID'), h('th', {}, 'Enrol date'), h('th', {}, 'Enrol Status'), h('th', {}, ''))), tb));
+        }
+      }
+      const n = m.rows.length;
+      panel.append(h('p', { class: 'iris-muted', style: 'margin-top:16px' }, 'Showing ' + n + ' enrolment' + (n === 1 ? '' : 's') + ' AIMS loaded with the current search (Enrolment Status: ' + (m.filter || 'not set') + ').'));
+      const host = document.body; const fOpen = host.classList.contains('iris-show-filters'), gOpen = host.classList.contains('iris-show-grid');
+      panel.append(h('div', { class: 'iris-row' },
+        h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-expanded': String(fOpen), onclick: (e) => { const on = host.classList.toggle('iris-show-filters'); e.currentTarget.setAttribute('aria-expanded', String(on)); } }, 'Search and filters'),
+        h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-expanded': String(gOpen), onclick: (e) => { const on = host.classList.toggle('iris-show-grid'); e.currentTarget.setAttribute('aria-expanded', String(on)); } }, 'Show AIMS table')));
+    };
+    draw();
+    const grid = $('table[id$="_CtrlEnrolSearch1_GVResult"]');
+    const host = $('td.legacy-grid-mobile-host') || grid.parentElement; host.insertBefore(panel, host.firstChild);
+    return [panel];
+  }
+  function applyEnrolList() {
+    const grid = $('table[id$="_CtrlEnrolSearch1_GVResult"]'); if (grid) grid.classList.add('iris-egrid');
+    hideTitle(titleTd());
+    $$('table.clsTableSearchDefault').filter(t => notOurs(t) && !t.closest('.dxgvControl') && t.querySelector('td.clsFormLabelTD')).forEach(t => t.classList.add('iris-efilter'));
+  }
+
+  // ---------- enrolment record (B21 to B23) ----------
+  const EA = (s) => () => $('[id$="_CtrlEnrolACA1_' + s + '"]');
+  const ET = (s) => () => $('[id$="_CtrlEnrolACA1_ASPxPageTabMain_' + s + '"]');
+  const CHANGES = [['BnCancelT', 'Cancel', 'Click again to cancel the enrolment'], ['BnWD', 'Withdraw', 'Click again to withdraw'], ['BnTN', 'Transfer', 'Click again to transfer'],
+    ['BnSP', 'Suspension', 'Click again to suspend'], ['BnTM', 'Termination/ Expulsion', 'Click again to terminate']];
+  function readEnrolRecord() {
+    const tc = $('[id$="_CtrlEnrolACA1_ASPxPageTabMain"]'); const name = EA('txtFullname')();
+    if (!tc || !name) return { missing: !tc ? 'the tab control' : 'Full Name' };
+    const appA = $$('a[href*="frmAppACA.aspx?strID="]').find(notOurs);
+    let status = '';
+    if (appA) { const td = appA.closest('td'); const spans = td ? $$('span', td).filter(s => !s.contains(appA) && !/Application ID/i.test(s.textContent) && s.textContent.trim()) : []; status = spans.length ? spans[spans.length - 1].textContent.trim() : ''; }
+    const grid = (s) => $('table[id$="_' + s + '"]');
+    const rowsOf = (s) => { const g = grid(s); if (!g) return []; const c = gridCols(g); return $$('tr[id*="DXDataRow"]', g).map(tr => { const o = {}; for (const k in c) o[k] = txt(tr.cells[c[k]]); return o; }); };
+    const resident = selText(EA('cboResidentStatus')());
+    const pass = rowsOf('GVResultStudPass'), contracts = rowsOf('GVResultStudContract'), subj = rowsOf('GVResultEnrolSubj');
+    const oriented = !!(ET('RBLIsOriented_0')() || {}).checked;
+    return { tcId: tc.id, tabs: readTabs(tc), name: val(name), enrolId: val(EA('txtEnrolID')()) || decodeURIComponent(STRID), intake: fieldByLabel('Intake ID'),
+      app: appA ? txt(appA) : '', appHref: appA ? appA.getAttribute('href') : '', status,
+      sid: val(EA('txtStudID')()), resident, pass: pass.map(p => p['IPA Status'] || ''),
+      contracts: contracts.map(k => ({ appr: k['Approval Status'] || '', signed: k['Signed Date'] || '', void: /^y/i.test(k['Void?'] || '') })),
+      oriented, orientDate: val(ET('ASPxDateEdOrientDate_I')()), subj: subj.map(x => !!(x['Cls ID'] || '').trim()),
+      payables: rowsOf('GVResultEnrolPriceSchemePlanComp').length, advices: rowsOf('GVResultPInvoice').length, invoices: rowsOf('GVResultInvoice').length,
+      changes: CHANGES.map(([s]) => { const b = EA(s)(); return !b ? 'x' : (isOff(b) ? '1' : '0'); }).join(''), _td: titleTd() };
+  }
+  function applyEnrolRecord(m) {
+    hideTitle(m._td); saveButtons().forEach(b => b.classList.add('iris-aims-pri'));
+    CHANGES.forEach(([s]) => { const b = EA(s)(); if (b) b.classList.add('iris-hide'); });
+  }
+  let changesOpen = false;
+  function guarded(find, label, armedLabel) {
+    const target = find(); const off = !target || isOff(target);
+    const b = h('button', { type: 'button', class: 'iris-btn iris-sec', disabled: off ? true : null, title: !target ? 'Not available on this page in AIMS' : (off ? 'AIMS has this switched off' : null) }, label);
+    let timer = null;
+    const reset = () => { clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove('iris-armed'); };
+    b.addEventListener('click', () => {
+      if (timer) { reset(); const t = find(); if (t && !isOff(t)) t.click(); return; }
+      b.textContent = armedLabel; b.classList.add('iris-armed'); timer = setTimeout(reset, GUARD_MS);
+    });
+    return b;
+  }
+  const plural = (n, w, ws) => n + ' ' + (n === 1 ? w : (ws || w + 's'));
+  function enrolLines(m) {
+    const tab = (name) => { const k = Object.keys(m.tabs).find(t => t.toLowerCase().startsWith(name.toLowerCase())); return k === undefined ? null : link('Open ' + k + ' tab', () => openTabByIndex(m.tcId, m.tabs[k])); };
+    const L = [];
+    L.push(['Student ID', m.sid ? 'Done' : 'To do', m.sid || 'No Student ID yet.', m.sid ? null : proxy(EA('BnAssignStudID'), 'Assign Student ID', { primary: true })]);
+    if (/student['’]?s pass/i.test(m.resident)) L.push(['Student’s Pass', m.pass.length ? 'Done' : 'To do', m.pass.length ? 'IPA Status: ' + (m.pass[0] || 'not set') : 'No pass application recorded.', tab('Student Pass')]);
+    else if (m.resident) L.push(['Student’s Pass', 'Not needed', 'Resident Status is ' + m.resident + '.', null]);
+    else L.push(['Student’s Pass', 'To check', 'Resident Status is not set.', tab('Student Pass')]);
+    const okC = m.contracts.some(k => /^approved$/i.test(k.appr) && !k.void && parseDate(k.signed));
+    L.push(['Student contract', okC ? 'Done' : (m.contracts.length ? 'To check' : 'To do'), okC ? 'Approved and signed.' : (m.contracts.length ? plural(m.contracts.length, 'contract') + ', none approved and signed.' : 'No contract yet.'), tab('Student Contract')]);
+    L.push(['Orientation', m.oriented ? 'Done' : 'To do', m.oriented ? (m.orientDate ? 'On ' + niceDate(m.orientDate) : 'Completed') : 'Not completed.', tab('Orientation')]);
+    const allCls = m.subj.length && m.subj.every(Boolean);
+    L.push(['Subjects and class', allCls ? 'Done' : (m.subj.length ? 'To check' : 'To do'), allCls ? plural(m.subj.length, 'subject') + ', each with a class.' : (m.subj.length ? m.subj.filter(x => !x).length + ' of ' + plural(m.subj.length, 'subject') + ' without a class.' : 'No subjects yet.'), tab('Subjects')]);
+    L.push(['Fees', 'To check', plural(m.payables, 'payable') + ', ' + plural(m.advices, 'payment advice') + ', ' + plural(m.invoices, 'invoice') + '.', tab('Payables')]);
+    return L;
+  }
+  function buildEnrolRecord(m) {
+    const panel = h('section', { class: 'iris-gen iris-panel', id: 'iris-enrol-record', 'aria-label': 'Enrolment ' + m.enrolId });
+    const L = enrolLines(m);
+    const n = (s) => L.filter(l => l[1] === s).length;
+    const cls = { 'To do': 'iris-todo', 'To check': 'iris-check', 'Not needed': '', Done: 'iris-done' };
+    const ul = h('ul', { class: 'iris-lines' }, L.map(([name, st, note, act]) => h('li', {}, h('span', { class: 'iris-lname' }, name), h('span', { class: 'iris-state ' + cls[st] }, st), h('span', {}, note), act || h('span'))));
+    const changes = h('div', { class: 'iris-changes', id: 'iris-changes', hidden: changesOpen ? null : true }, CHANGES.map(([s, label, armed]) => guarded(EA(s), label, armed)));
+    const chgBtn = h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-expanded': String(changesOpen), 'aria-controls': 'iris-changes' }, 'Change enrolment');
+    chgBtn.addEventListener('click', () => { const on = chgBtn.getAttribute('aria-expanded') !== 'true'; chgBtn.setAttribute('aria-expanded', String(on)); changes.hidden = !on; changesOpen = on; });
+    panel.append(
+      h('div', { class: 'iris-headrow' }, h('div', {}, siblingTabs(), h('p', { class: 'iris-kicker' }, 'Enrolment'), h('h1', {}, m.name || m.enrolId),
+        h('div', { class: 'iris-meta' }, h('span', {}, m.enrolId), m.intake ? h('span', {}, '· ' + m.intake) : null,
+          m.app ? h('span', {}, '· Application ', h('a', { href: m.appHref }, m.app)) : null, m.status ? h('span', { class: 'iris-badge' }, m.status) : null)),
+        h('div', { class: 'iris-headact' }, chgBtn)),
+      changes,
+      h('div', { class: 'iris-card', style: 'margin-top:16px' }, h('h2', {}, 'After enrolment'),
+        h('p', { class: 'iris-muted' }, 'To do ' + n('To do') + ' · To check ' + n('To check') + ' · Not needed ' + n('Not needed') + ' · Done ' + n('Done')), ul,
+        h('p', { class: 'iris-muted', style: 'margin-top:8px' }, 'Change enrolment holds Cancel, Withdraw, Transfer, Suspension and Termination; each needs a second click. All AIMS fields and tabs are below.')));
+    const anchor = (m._td && m._td.closest('table')) || document.getElementById(m.tcId);
+    anchor.before(panel); return [panel];
+  }
+
+  // ---------- layout render, rebuilt after AIMS's partial updates ----------
+  const LAYOUTS = {
+    find: [readFind, applyFind, buildFind], report: [readReport, applyReport, buildReport], record: [readRecord, applyRecord, buildRecord],
+    home: [readHome, null, buildHome], enrolList: [readEnrolList, applyEnrolList, buildEnrolList], enrolRecord: [readEnrolRecord, applyEnrolRecord, buildEnrolRecord] };
+  let genEls = [], genSig = null;
+  function renderLayout(kind) {
+    const [read, apply, build] = LAYOUTS[kind];
+    const m = read(); if (m.missing) { warn(m.missing); dropLayout(); return; }
+    if (apply) apply(m);
+    const sig = JSON.stringify(m, (k, v) => (k.startsWith('_') ? undefined : v));
+    if (sig === genSig && genEls.length && genEls.every(e => e.isConnected)) return;
+    if (kind === 'enrolList' && sig !== genSig) enrolSel = null;
+    dropLayout(true); genSig = sig; genEls = build(m);
+  }
+  function dropLayout(keepClasses) {
+    $$('.iris-gen').forEach(e => e.remove()); genEls = []; genSig = null;
+    if (!keepClasses) $$('.iris-hide,.iris-fold,.iris-efilter,.iris-egrid,.iris-aims-pri').forEach(e => e.classList.remove('iris-hide', 'iris-fold', 'iris-efilter', 'iris-egrid', 'iris-aims-pri'));
+  }
+
 
   // ---------- steps on the Applications list ----------
   const STEPS = [
@@ -222,7 +741,7 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
     const panel = h('section', { class: 'iris-panel', id: 'iris-list-panel', 'aria-label': 'Applications by next step' });
     const draw = () => {
       panel.replaceChildren();
-      panel.append(h('h1', {}, 'Applications'), h('p', { class: 'iris-muted' }, 'Grouped by the next step AIMS expects, from Approval, Confirmation and App Status.'));
+      panel.append(siblingTabs() || '', h('h1', {}, 'Applications'), h('p', { class: 'iris-muted' }, 'Grouped by the next step AIMS expects, from Approval, Confirmation and App Status.'));
       const tiles = h('div', { class: 'iris-tiles', role: 'group', 'aria-label': 'Steps' });
       shown.forEach(s => tiles.append(h('button', { type: 'button', class: 'iris-tile', 'aria-pressed': s.id === listSel ? 'true' : 'false', onclick: () => { listSel = s.id; draw(); const t = $('.iris-tile[aria-pressed=true]', panel); if (t) t.focus(); } },
         h('span', { class: 'iris-count' }, String(by[s.id].length)), h('span', { class: 'iris-label' }, s.label), h('span', { class: 'iris-mean' }, s.mean))));
@@ -358,7 +877,7 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
     const panel = h('section', { class: 'iris-panel', id: 'iris-app-panel', 'aria-label': 'Application ' + m.appId });
     const draw = () => {
       panel.replaceChildren();
-      panel.append(h('h1', {}, m.name || m.appId), h('div', { class: 'iris-meta' }, h('span', {}, m.appId), m.intake ? h('span', {}, '· ' + m.intake) : null,
+      panel.append(siblingTabs() || '', h('h1', {}, m.name || m.appId), h('div', { class: 'iris-meta' }, h('span', {}, m.appId), m.intake ? h('span', {}, '· ' + m.intake) : null,
         h('span', { class: 'iris-badge' }, m.appr || 'No approval status'), m.cond ? h('span', { class: 'iris-badge iris-orange' }, 'Conditional') : null));
       const ol = h('ol');
       PATH.forEach((p, i) => {
@@ -383,6 +902,7 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
   // ---------- build, and rebuild after AIMS's partial updates ----------
   let lastSig = null, panelEl = null, hideEl = null;
   function render() {
+    if (KIND !== 'r1') { renderLayout(KIND); return; }
     const m = PAGE === 'list' ? readList() : readApp();
     if (m.missing) { warn(m.missing); dropPanel(); return; }
     const sig = JSON.stringify(m);
@@ -410,11 +930,15 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
   }
   function dropPanel() { $$('#iris-list-panel,#iris-app-panel,.iris-slot').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; }
   // Any failure falls back to AIMS as AIMS drew it.
-  function safeRender() { try { render(); } catch (err) { warn('a part the panel needs: ' + (err && err.message)); dropPanel(); } }
+  function safeRender() { try { render(); } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
+  // ---------- start ----------
+  try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
+  const KIND = PAGE === 'list' || PAGE === 'app' ? 'r1' : detectKind();
+  if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   let timer = null;
   const form = document.forms[0] || document.body;
   new MutationObserver((muts) => {
-    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-armed-note'))) return;
+    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-gen,.iris-armed-note'))) return;
     clearTimeout(timer); timer = setTimeout(safeRender, 120);
   }).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   // Rebuilds follow AIMS's own updates (postbacks, a control switched on), not typing: the path shows what AIMS shows.
