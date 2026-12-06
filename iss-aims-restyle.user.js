@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.5.0
+// @version      1.5.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -684,7 +684,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const newCtl = ctls.find(e => /NewTop/i.test(e.id)) || ctls[0] || null;
     // filter rows: rows with a label cell before the grid (AIMS uses one table per row on some pages, one shared table on others)
     const grid = $('.dxgvControl');
-    const rows = $$('tr').filter(tr => notOurs(tr) && tr.querySelector(':scope > td.clsFormLabelTD') && !tr.closest('.dxgvControl') && tr.closest('table') !== titleTable
+    const rows = $$('tr').filter(tr => notOurs(tr) && tr.querySelector(':scope > td.clsFormLabelTD') && !tr.closest('.dxgvControl') && (tr.closest('table') !== titleTable || (IS_POPUP && tr !== td.closest('tr')))
       && (!grid || (tr.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING)));
     const searchRow = rows.find(tr => txt(tr.querySelector(':scope > td.clsFormLabelTD')).replace(/[*:]/g, '').trim() === 'Search') || null;
     const filters = searchRow ? rows.filter(tr => tr !== searchRow) : [];
@@ -1296,6 +1296,7 @@ body .iris-btn{width:auto!important;min-width:0!important;white-space:nowrap}
 .iris-lookup.iris-join{width:38px;height:40px;margin:0;border-left:0;border-radius:0 8px 8px 0}
 /* find rows: select as prefix of its field, two boxes joined by "and", then Search */
 body td.iris-search-cell{display:flex;flex-wrap:wrap;align-items:center;column-gap:0;row-gap:8px;padding:4px 0!important;font:400 13px/20px var(--iss-font);color:#6b6b6b;height:auto!important}
+body td.iris-search-cell.iris-search-cell{padding:4px 0!important}
 body td.iris-search-cell>br{display:none}
 body td.iris-search-cell>select.iris-sf-sel{order:var(--o);border-radius:8px 0 0 8px;border-right:0;max-width:200px;width:auto!important}
 body td.iris-search-cell>input.iris-search-field{order:calc(var(--o) + 1);width:320px!important;min-width:0;margin-right:12px}
