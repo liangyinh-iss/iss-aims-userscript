@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.4.0
+// @version      1.4.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1106,6 +1106,8 @@ table.dxgvTable,.dxgvControl table[id$="_DXMainTable"]{border-collapse:separate!
 .iris-sortable:hover::after{content:' ↕';opacity:.5}
 td.iris-sort-asc::after{content:' ▲';font-size:10px;color:var(--iss-maroon)}
 td.iris-sort-desc::after{content:' ▼';font-size:10px;color:var(--iss-maroon)}
+.dxgvControl tr[id*="DXHeadersRow"] td td,.dxgvControl tr[id*="DXHeadersRow"] a{color:inherit!important;font:inherit!important}
+.dxgvControl tr[id*="DXDataRow"]{background:transparent!important}
 .dxgvControl tr.dxgvDataRow>td,.dxgvControl td.dxgv{height:44px;box-sizing:border-box;padding:0 12px!important;border:0!important;border-bottom:1px solid var(--border-subtle)!important;background:transparent!important;color:var(--iss-charcoal);font:400 14px/1.3 var(--iss-font);vertical-align:middle}
 .dxgvControl td.dxgvFixedColumn,.dxgvControl td.dxgvHeader.dxgvFixedColumn{background:#fff!important}
 .dxgvControl tr.dxgvDataRow:hover>td{background:var(--tint-warm)!important}
@@ -1215,6 +1217,8 @@ table.dxeButtonEdit.iris-date td.dxeButton img,table.dxeButtonEdit.iris-combo td
     const cellsAt = (i) => rows.map(r => r.cells[i]).filter(Boolean);
     // S/No is only a row count
     if ('S/No' in cols) { const i = cols['S/No']; if (hdr && hdr.cells[i]) hdr.cells[i].classList.add('iris-c-hide'); cellsAt(i).forEach(c => c.classList.add('iris-c-hide')); }
+    // AIMS's fixed-layout tables take column widths from an id-less first row; its S/No cell goes with the hidden column
+    if ('S/No' in cols) { const si0 = cols['S/No']; $$('tr:not([id])', g).forEach(r => { if (r.cells.length > si0 + 1 && r.cells[si0].style.width && !(r.textContent || '').trim()) r.cells[si0].classList.add('iris-c-hide'); }); }
     if (hdr) Array.from(hdr.cells).forEach((c, i) => {
       const t = (c.textContent || '').replace(/\s+/g, ' ').trim(); if (!t || t === 'S/No') return;
       const img = c.querySelector('img'); const alt = img ? (img.alt || '') + ' ' + img.className : '';
