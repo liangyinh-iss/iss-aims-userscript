@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.4.1
+// @version      1.4.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -183,7 +183,7 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 #iris-nav{position:fixed;left:0;top:0;bottom:0;width:262px;box-sizing:border-box;z-index:1000;background:#fff;border-right:1px solid var(--border-subtle);color:var(--iss-navy);font-family:var(--iss-font);display:flex;flex-direction:column;padding:14px 10px 10px}
 #iris-nav .iris-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -4px;padding:0 4px}
 #iris-nav .iris-nav-brand{font-weight:700;font-size:15px;letter-spacing:.02em;margin:0 4px 10px;color:var(--iss-maroon)}
-#iris-nav input[type=search]{width:100%;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font:500 13px var(--iss-font);color:var(--iss-charcoal);background:#fff}
+#iris-nav input[type=search]{width:100%;box-sizing:border-box;border:1px solid #8f8389;border-radius:8px;padding:8px 10px;font:500 13px var(--iss-font);color:var(--iss-charcoal);background:#fff}
 #iris-nav .iris-find-count{font-size:12px;margin:8px 4px 4px;min-height:0;color:var(--text-muted)}
 #iris-nav ul,#iris-nav ol{list-style:none;margin:0;padding:0}
 #iris-nav .iris-groups{margin-top:6px}
@@ -194,9 +194,9 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 #iris-nav a[aria-current=page]{background:var(--tint-maroon);color:var(--iss-maroon)!important;font-weight:700}
 #iris-nav a.iris-toplink{font-weight:600;min-height:32px}
 #iris-nav .iris-label{margin:12px 8px 4px;font:700 11px/1.3 var(--iss-font);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
-#iris-nav .iris-sec{margin-top:4px}
+#iris-nav .iris-rsec{margin-top:4px}
 #iris-nav .iris-cat{display:flex;align-items:center;gap:10px;margin:0;padding:6px 8px 2px;font:700 11px/1.3 var(--iss-font);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
-#iris-nav .iris-sec>ul{margin-left:18px;padding-left:10px}
+#iris-nav .iris-rsec>ul{margin-left:18px;padding-left:10px}
 #iris-nav .iris-stages>li{position:relative;padding-left:32px;padding-bottom:4px}
 #iris-nav .iris-stages>li::before{content:'';position:absolute;left:11px;top:28px;bottom:-2px;width:1px;background:var(--border-strong)}
 #iris-nav .iris-stages>li:last-child::before{display:none}
@@ -208,7 +208,7 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 #iris-nav .iris-findrow .iris-pop{left:auto;right:0;min-width:200px}
 .iris-sheet [hidden]{display:none!important}
 #iris-nav .iris-findrow input{flex:1 1 auto;min-width:0}
-#iris-nav .iris-plus{flex:none;width:34px;height:34px;border:1px solid var(--border-strong);border-radius:8px;background:#fff;color:var(--iss-maroon);font:600 20px/1 var(--iss-font);cursor:pointer}
+#iris-nav .iris-plus{flex:none;width:34px;height:34px;border:1px solid #8f8389;border-radius:8px;background:#fff;color:var(--iss-maroon);font:600 20px/1 var(--iss-font);cursor:pointer}
 #iris-nav .iris-plus:hover{background:var(--tint-navy)}
 #iris-nav .iris-foot{flex:none;position:relative;border-top:1px solid var(--border-subtle);margin-top:8px;padding-top:6px}
 #iris-nav .iris-footbtn{width:100%;display:flex;align-items:center;gap:10px;background:none;border:0;color:var(--iss-navy);font:600 13px var(--iss-font);padding:6px 8px;min-height:34px;box-sizing:border-box;border-radius:8px;cursor:pointer;text-align:left}
@@ -219,8 +219,6 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 #iris-nav .iris-footbtn small{font:500 11px var(--iss-font);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #iris-nav .iris-avatar{flex:none;width:28px;height:28px;border-radius:50%;background:var(--iss-maroon);color:#fff;display:flex;align-items:center;justify-content:center;font:700 11px var(--iss-font)}
 #iris-nav .iris-chev{flex:none;font-size:16px;color:var(--text-muted)}
-#iris-nav .iris-findrow .iris-pop{left:auto;right:0;min-width:200px}
-.iris-sheet [hidden]{display:none!important}
 .iris-sheet .iris-subhead{margin:8px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--text-muted)}
 .iris-pop{position:absolute;z-index:1002;left:0;right:0;background:#fff;color:var(--iss-charcoal);border:1px solid var(--border-subtle);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px;font-family:var(--iss-font)}
 .iris-pop.iris-up{bottom:calc(100% + 6px)}
@@ -235,7 +233,7 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 .iris-sheet{position:fixed;z-index:1003;left:262px;top:0;bottom:0;width:min(940px,calc(100vw - 262px));box-sizing:border-box;background:#fff;color:var(--iss-charcoal);font-family:var(--iss-font);display:flex;flex-direction:column;box-shadow:6px 0 28px rgba(0,0,0,.2)}
 .iris-sheet .iris-set-head{flex:none;display:flex;gap:12px;align-items:center;padding:16px 68px 16px 20px;border-bottom:1px solid var(--border-subtle)}
 .iris-sheet h2{margin:0;font-size:20px;color:var(--iss-maroon);font-weight:600}
-.iris-sheet .iris-set-head input{flex:1 1 auto;min-width:0;border:1.5px solid var(--border-strong);border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font)}
+.iris-sheet .iris-set-head input{flex:1 1 auto;min-width:0;border:1.5px solid #8f8389;border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font)}
 .iris-sheet .iris-set-x{position:absolute;top:16px;right:20px;width:36px;height:36px;border:0;border-radius:8px;background:var(--tint-navy);color:var(--iss-navy);font:600 20px/1 var(--iss-font);cursor:pointer}
 .iris-sheet .iris-set-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 20px 24px}
 .iris-sheet .iris-cols{columns:3 240px;column-gap:28px}
@@ -310,7 +308,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const PATHNAME = location.pathname.toLowerCase();
   const STRID = (/[?&]strID=([^&#]*)/i.exec(location.search) || [])[1] || '';
   const pathOf = (href) => { try { return new URL(href, location.href).pathname.toLowerCase(); } catch (e) { return ''; } };
-  const notOurs = (el) => !el.closest('.iris-gen,#iris-nav,#iris-topbar,.iris-panel');
+  const notOurs = (el) => !el.closest('.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet');
   const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
 
   // ---------- side menu (B1 to B9) ----------
@@ -431,7 +429,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       const its = items.filter(i => i.group === g); if (!its.length) return;
       if (!anyRec) { recs.append(h('p', { class: 'iris-label' }, 'Records and tools')); anyRec = true; }
       if (its.length === 1) { recs.append(h('a', { class: 'iris-toplink', href: its[0].href, 'aria-current': here(its[0]) }, icon(g), g === 'Other' ? its[0].label : g)); return; }
-      recs.append(h('div', { class: 'iris-sec' }, h('p', { class: 'iris-cat', id: 'iris-cat' + gi }, icon(g), g), h('ul', { 'aria-labelledby': 'iris-cat' + gi }, its.map(i => pageLi(i)))));
+      recs.append(h('div', { class: 'iris-rsec' }, h('p', { class: 'iris-cat', id: 'iris-cat' + gi }, icon(g), g), h('ul', { 'aria-labelledby': 'iris-cat' + gi }, its.map(i => pageLi(i)))));
     });
     if (anyRec) groupsUl.append(recs);
     const hay = (i) => [i.label, ...i.alt, ...i.subs, i.group, i.sgroup || '', i.group === 'Settings' ? 'admin' : ''].join(' | ').toLowerCase();
@@ -475,7 +473,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       document.body.classList.add('iris-has-plus');
     }
 
-    // ---- panels beside the menu (Settings in the footer, Reports in the list): one open at a time (D90, D91) ----
+    // ---- panels beside the menu (Reports and Settings in the footer): one open at a time (D90, D91) ----
     const foot = h('div', { class: 'iris-foot' });
     const sheets = [];
     const scrim = h('div', { id: 'iris-scrim', hidden: true });
@@ -504,7 +502,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
         if (e.key !== 'Enter') return; e.preventDefault(); if (!sbox.value.trim()) return;
         const a = flat.filter(l => !l.li.hidden && !actsOnOpen(l.i)).map(l => $('a', l.li))[0]; if (a) location.assign(a.href);
       });
-      const el = h('div', { id, class: 'iris-sheet', role: 'dialog', 'aria-label': title, hidden: true }, h('div', { class: 'iris-set-head' }, h('h2', {}, title), sbox), x, body);
+      const el = h('div', { id, class: 'iris-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, hidden: true }, h('div', { class: 'iris-set-head' }, h('h2', {}, title), sbox), x, body);
       let opener = null;
       const sheet = { el, btn,
         close(focus) {
@@ -539,7 +537,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       // AIMS's own report headings in AIMS order; a deeper heading (Attrition) is a subheading inside its section; a report with no heading is listed under "Other reports"
       const onReport = !!cur && cur.group === 'Reports';
       const repBtn = h('button', { type: 'button', class: 'iris-footbtn', id: 'iris-reports-btn', 'aria-haspopup': 'dialog', 'aria-controls': 'iris-rep', 'aria-current': onReport ? 'page' : null },
-        icon('Reports'), h('span', { class: 'iris-fgrow' }, h('span', {}, 'Reports'), h('small', {}, onReport ? cur.label : reports.length + ' reports')), h('span', { class: 'iris-chev', 'aria-hidden': 'true' }, '›'));
+        icon('Reports'), h('span', { class: 'iris-fgrow' }, h('span', {}, 'Reports'), h('small', {}, onReport ? cur.label : reports.length + (reports.length === 1 ? ' report' : ' reports'))), h('span', { class: 'iris-chev', 'aria-hidden': 'true' }, '›'));
       const names = []; reports.forEach(i => { const n = i.subs[0] || OTHER_REPORTS; if (!names.includes(n)) names.push(n); });
       if (names.includes(OTHER_REPORTS)) names.push(names.splice(names.indexOf(OTHER_REPORTS), 1)[0]);
       const secs = names.map(n => {
@@ -567,9 +565,9 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
 
     if (sheets.length) document.body.append(scrim);
     const scroll = h('div', { class: 'iris-scroll' }, results, groupsUl);
-    // the current page (or the Reports item) is in view when the list scrolls (short windows)
+    // the current page is in view when the list scrolls (short windows)
     function revealCurrent() {
-      const t = $('a[aria-current=page]', groupsUl) || $('button[aria-current=page]', groupsUl); if (!t || !scroll.clientHeight) return;
+      const t = $('a[aria-current=page]', groupsUl); if (!t || !scroll.clientHeight) return;
       const d = t.getBoundingClientRect(), s = scroll.getBoundingClientRect();
       if (d.top < s.top) scroll.scrollTop += d.top - s.top - 8; else if (d.bottom > s.bottom) scroll.scrollTop += d.bottom - s.bottom + 8;
     }
@@ -589,7 +587,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       e.preventDefault();
-      if (getComputedStyle(nav).display === 'none') { document.body.classList.add('iris-nav-open'); menuBtn.setAttribute('aria-expanded', 'true'); }
+      if (getComputedStyle(nav).display === 'none') { document.body.classList.add('iris-nav-open'); menuBtn.setAttribute('aria-expanded', 'true'); revealCurrent(); }
       box.focus();
     });
     document.addEventListener('click', (e) => {
