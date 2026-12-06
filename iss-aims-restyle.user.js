@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.6.0
+// @version      1.6.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1421,6 +1421,9 @@ body.iris-apprec-narrow .iris-bar{display:flex;flex-wrap:wrap;align-items:center
 body.iris-apprec :is(.iris-cd,.iris-tab-card) td[class*="Label"]:not([colspan]){width:240px!important;min-width:240px;max-width:240px}
 body.iris-apprec .iris-ar-hidebar{display:none!important}
 @media (min-width:1100px){body.iris-apprec-narrow.iris-has-nav .iris-bar{left:278px}}
+/* AIMS fixes the table-cell height, which ends the sticky overview and panel after one screen: let the wrapper tables grow with the grid */
+body.iris-apprec table:has(>tbody>tr>td.legacy-grid-mobile-host),body.iris-apprec table:has(>tbody>tr>td.legacy-grid-mobile-host)>tbody,body.iris-apprec table:has(>tbody>tr>td.legacy-grid-mobile-host)>tbody>tr{display:block!important;height:auto!important}
+body.iris-apprec td.legacy-grid-mobile-host{height:auto!important}
 ` }));
 
   // =====================================================================
@@ -2063,7 +2066,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function markInView() {
     fitPanel();
     const rp = $('.iris-rp'); const lists = [$('.iris-rp ul.iris-toc')]; if (!lists[0]) return;
-    const ob = topOff(); let cur = runCache[0]; runCache.forEach(r => { if (r.el.isConnected && r.el.getBoundingClientRect().top <= ob + 60) cur = r; });
+    const ob = topOff(); let cur = runCache[0]; runCache.forEach(r => { if (r.el.isConnected && r.el.getBoundingClientRect().height > 0 && r.el.getBoundingClientRect().top <= ob + 60) cur = r; });
     $$('.iris-toc-i', lists[0]).forEach(b => { if (cur && b.dataset.toc === cur.name) b.setAttribute('aria-current', 'location'); else b.removeAttribute('aria-current'); });
   }
 
