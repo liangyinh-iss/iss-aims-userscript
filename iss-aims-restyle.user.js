@@ -180,40 +180,49 @@ body:not(.iris-more) .iris-fold{display:none!important}
 body:not(.iris-show-filters) .iris-efilter{display:none!important}
 body:not(.iris-show-grid) .iris-egrid{display:none!important}
 body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,body.iris-has-nav #adminMobileMenuPanel{display:none!important}
-#iris-nav{position:fixed;left:0;top:0;bottom:0;width:248px;box-sizing:border-box;z-index:1000;background:var(--iss-maroon);color:#fff;font-family:var(--iss-font);display:flex;flex-direction:column;padding:16px 12px 12px}
+#iris-nav{position:fixed;left:0;top:0;bottom:0;width:262px;box-sizing:border-box;z-index:1000;background:#fff;border-right:1px solid var(--border-subtle);color:var(--iss-navy);font-family:var(--iss-font);display:flex;flex-direction:column;padding:14px 10px 10px}
 #iris-nav .iris-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -4px;padding:0 4px}
-#iris-nav .iris-nav-brand{font-weight:700;font-size:15px;letter-spacing:.02em;margin:0 4px 12px}
-#iris-nav input[type=search]{width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font);color:var(--iss-charcoal);background:#fff}
-#iris-nav .iris-find-count{font-size:12px;margin:8px 4px 4px;min-height:0;color:#fff}
-#iris-nav ul{list-style:none;margin:0;padding:0}
-#iris-nav .iris-groups{margin-top:8px}
-#iris-nav .iris-gbtn{width:100%;display:flex;justify-content:space-between;align-items:center;background:none;border:0;color:#fff;font:600 14px var(--iss-font);padding:9px 8px;border-radius:8px;cursor:pointer;text-align:left}
-#iris-nav .iris-gbtn:hover{background:var(--iss-maroon-deep)}
-#iris-nav .iris-gbtn::after{content:'▸';font-size:11px;opacity:.8}
-#iris-nav .iris-gbtn[aria-expanded=true]::after{content:'▾'}
-#iris-nav .iris-glinks{margin:0 0 6px 8px;border-left:1px solid rgba(255,255,255,.25);padding-left:6px}
-#iris-nav a{display:block;color:#fff!important;text-decoration:none;font:500 13px/1.35 var(--iss-font);padding:6px 8px;border-radius:6px}
-#iris-nav a:hover{background:var(--iss-maroon-deep)}
-#iris-nav a[aria-current=page]{background:#fff;color:var(--iss-maroon)!important;font-weight:700}
-#iris-nav .iris-sub{font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.8;padding:10px 8px 2px}
-#iris-nav .iris-sep{height:1px;background:rgba(255,255,255,.2);margin:8px 8px}
-#iris-nav .iris-rpath{display:block;font-size:11px;opacity:.75;padding:0 8px 6px}
+#iris-nav .iris-nav-brand{font-weight:700;font-size:15px;letter-spacing:.02em;margin:0 4px 10px;color:var(--iss-maroon)}
+#iris-nav input[type=search]{width:100%;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font:500 13px var(--iss-font);color:var(--iss-charcoal);background:#fff}
+#iris-nav .iris-find-count{font-size:12px;margin:8px 4px 4px;min-height:0;color:var(--text-muted)}
+#iris-nav ul,#iris-nav ol{list-style:none;margin:0;padding:0}
+#iris-nav .iris-groups{margin-top:6px}
+#iris-nav .iris-ico{flex:none;display:inline-flex;width:18px;height:18px;color:var(--iss-maroon)}
+#iris-nav .iris-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#iris-nav a{display:flex;align-items:center;gap:10px;min-height:30px;box-sizing:border-box;color:var(--iss-navy)!important;text-decoration:none;font:500 13px/1.3 var(--iss-font);padding:5px 8px;border-radius:8px}
+#iris-nav a:hover{background:var(--tint-navy)}
+#iris-nav a[aria-current=page]{background:var(--tint-maroon);color:var(--iss-maroon)!important;font-weight:700}
+#iris-nav a.iris-toplink{font-weight:600;min-height:32px}
+#iris-nav .iris-label{margin:12px 8px 4px;font:700 11px/1.3 var(--iss-font);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+#iris-nav .iris-sec{margin-top:4px}
+#iris-nav .iris-cat{display:flex;align-items:center;gap:10px;margin:0;padding:6px 8px 2px;font:700 11px/1.3 var(--iss-font);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+#iris-nav .iris-sec>ul{margin-left:18px;padding-left:10px}
+#iris-nav .iris-stages>li{position:relative;padding-left:32px;padding-bottom:4px}
+#iris-nav .iris-stages>li::before{content:'';position:absolute;left:11px;top:28px;bottom:-2px;width:1px;background:var(--border-strong)}
+#iris-nav .iris-stages>li:last-child::before{display:none}
+#iris-nav .iris-num{position:absolute;left:0;top:3px;width:22px;height:22px;box-sizing:border-box;border:1.5px solid var(--iss-maroon);border-radius:50%;background:#fff;color:var(--iss-maroon);font:700 11px/19px var(--iss-font);text-align:center}
+#iris-nav .iris-stagehead{margin:0;padding:4px 8px;font:700 14px/1.3 var(--iss-font);color:var(--iss-navy)}
+#iris-nav .iris-rpath{display:block;font-size:11px;color:var(--text-muted);padding:0 8px 6px}
 #iris-nav.iris-filtering .iris-groups{display:none}
 #iris-nav .iris-findrow{position:relative;display:flex;gap:6px;align-items:center}
 #iris-nav .iris-findrow .iris-pop{left:auto;right:0;min-width:200px}
-#iris-set [hidden]{display:none!important}
+.iris-sheet [hidden]{display:none!important}
 #iris-nav .iris-findrow input{flex:1 1 auto;min-width:0}
-#iris-nav .iris-plus{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.18);color:#fff;font:600 20px/1 var(--iss-font);cursor:pointer}
-#iris-nav .iris-plus:hover{background:var(--iss-maroon-deep)}
-#iris-nav .iris-foot{flex:none;position:relative;border-top:1px solid rgba(255,255,255,.25);margin-top:8px;padding-top:8px}
-#iris-nav .iris-footbtn{width:100%;display:flex;align-items:center;gap:10px;background:none;border:0;color:#fff;font:600 14px var(--iss-font);padding:8px;border-radius:8px;cursor:pointer;text-align:left}
-#iris-nav .iris-footbtn:hover,#iris-nav .iris-footbtn[aria-expanded=true]{background:var(--iss-maroon-deep)}
-#iris-nav .iris-footbtn[aria-current=page]{background:#fff;color:var(--iss-maroon)}
+#iris-nav .iris-plus{flex:none;width:34px;height:34px;border:1px solid var(--border-strong);border-radius:8px;background:#fff;color:var(--iss-maroon);font:600 20px/1 var(--iss-font);cursor:pointer}
+#iris-nav .iris-plus:hover{background:var(--tint-navy)}
+#iris-nav .iris-foot{flex:none;position:relative;border-top:1px solid var(--border-subtle);margin-top:8px;padding-top:6px}
+#iris-nav .iris-footbtn{width:100%;display:flex;align-items:center;gap:10px;background:none;border:0;color:var(--iss-navy);font:600 13px var(--iss-font);padding:6px 8px;min-height:34px;box-sizing:border-box;border-radius:8px;cursor:pointer;text-align:left}
+#iris-nav .iris-footbtn:hover{background:var(--tint-navy)}
+#iris-nav .iris-footbtn[aria-expanded=true]{background:var(--tint-maroon);color:var(--iss-maroon)}
+#iris-nav .iris-footbtn[aria-current=page]{background:var(--tint-maroon);color:var(--iss-maroon)}
 #iris-nav .iris-footbtn .iris-fgrow{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
-#iris-nav .iris-footbtn small{font:500 12px var(--iss-font);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#iris-nav .iris-avatar{flex:none;width:30px;height:30px;border-radius:50%;background:#fff;color:var(--iss-maroon);display:flex;align-items:center;justify-content:center;font:700 12px var(--iss-font)}
-#iris-nav .iris-gear{flex:none;width:30px;text-align:center;font-size:17px}
-.iris-pop{position:absolute;z-index:1002;left:0;right:0;background:#fff;color:var(--iss-charcoal);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.28);padding:6px;font-family:var(--iss-font)}
+#iris-nav .iris-footbtn small{font:500 11px var(--iss-font);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#iris-nav .iris-avatar{flex:none;width:28px;height:28px;border-radius:50%;background:var(--iss-maroon);color:#fff;display:flex;align-items:center;justify-content:center;font:700 11px var(--iss-font)}
+#iris-nav .iris-chev{flex:none;font-size:16px;color:var(--text-muted)}
+#iris-nav .iris-findrow .iris-pop{left:auto;right:0;min-width:200px}
+.iris-sheet [hidden]{display:none!important}
+.iris-sheet .iris-subhead{margin:8px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--text-muted)}
+.iris-pop{position:absolute;z-index:1002;left:0;right:0;background:#fff;color:var(--iss-charcoal);border:1px solid var(--border-subtle);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px;font-family:var(--iss-font)}
 .iris-pop.iris-up{bottom:calc(100% + 6px)}
 .iris-pop.iris-down{top:calc(100% + 6px)}
 #iris-nav .iris-pop button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:9px 10px;font:500 14px var(--iss-font);color:var(--iss-charcoal);cursor:pointer;min-height:36px}
@@ -221,40 +230,40 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 #iris-nav .iris-pop hr{border:0;border-top:1px solid var(--border-subtle);margin:4px 2px}
 #iris-nav .iris-pop :focus-visible{outline:2px solid var(--iss-maroon)}
 #iris-nav .iris-pop .iris-who{padding:6px 10px 8px;font-size:12px;color:var(--text-muted)}
-#iris-set[hidden],#iris-scrim[hidden],.iris-pop[hidden]{display:none!important}
-#iris-scrim{position:fixed;inset:0 0 0 248px;z-index:1001;background:rgba(0,0,0,.12)}
-#iris-set{position:fixed;z-index:1003;left:248px;top:0;bottom:0;width:min(940px,calc(100vw - 248px));box-sizing:border-box;background:#fff;color:var(--iss-charcoal);font-family:var(--iss-font);display:flex;flex-direction:column;box-shadow:6px 0 28px rgba(0,0,0,.2)}
-#iris-set .iris-set-head{flex:none;display:flex;gap:12px;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
-#iris-set h2{margin:0;font-size:20px;color:var(--iss-maroon);font-weight:600}
-#iris-set .iris-set-head input{flex:1 1 auto;min-width:0;border:1.5px solid var(--border-strong);border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font)}
-#iris-set .iris-set-x{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:var(--tint-navy);color:var(--iss-navy);font:600 20px/1 var(--iss-font);cursor:pointer}
-#iris-set .iris-set-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 20px 24px}
-#iris-set .iris-cols{columns:3 240px;column-gap:28px}
-#iris-set section{break-inside:avoid;margin:12px 0 18px}
-#iris-set h3{margin:0;font-size:15px;color:var(--iss-maroon);font-weight:700}
-#iris-set section>p{margin:2px 0 6px;font-size:12px;color:var(--text-muted)}
-#iris-set ul{list-style:none;margin:0;padding:0}
-#iris-set li{padding:0}
-#iris-set li a{display:block;padding:5px 8px;margin:0 -8px;border-radius:6px;font:500 14px/1.35 var(--iss-font);color:var(--iss-navy);text-decoration:none}
-#iris-set li a:hover{background:var(--tint-maroon)}
-#iris-set li small{display:block;margin:-2px 0 4px;font-size:12px;color:var(--text-muted)}
-#iris-set .iris-set-none{padding:16px 0;color:var(--text-muted);font-size:14px}
-#iris-set :focus-visible{outline:2px solid var(--iss-maroon);outline-offset:1px}
+.iris-sheet[hidden],#iris-scrim[hidden],.iris-pop[hidden]{display:none!important}
+#iris-scrim{position:fixed;inset:0 0 0 262px;z-index:1001;background:rgba(0,0,0,.12)}
+.iris-sheet{position:fixed;z-index:1003;left:262px;top:0;bottom:0;width:min(940px,calc(100vw - 262px));box-sizing:border-box;background:#fff;color:var(--iss-charcoal);font-family:var(--iss-font);display:flex;flex-direction:column;box-shadow:6px 0 28px rgba(0,0,0,.2)}
+.iris-sheet .iris-set-head{flex:none;display:flex;gap:12px;align-items:center;padding:16px 68px 16px 20px;border-bottom:1px solid var(--border-subtle)}
+.iris-sheet h2{margin:0;font-size:20px;color:var(--iss-maroon);font-weight:600}
+.iris-sheet .iris-set-head input{flex:1 1 auto;min-width:0;border:1.5px solid var(--border-strong);border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font)}
+.iris-sheet .iris-set-x{position:absolute;top:16px;right:20px;width:36px;height:36px;border:0;border-radius:8px;background:var(--tint-navy);color:var(--iss-navy);font:600 20px/1 var(--iss-font);cursor:pointer}
+.iris-sheet .iris-set-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 20px 24px}
+.iris-sheet .iris-cols{columns:3 240px;column-gap:28px}
+.iris-sheet section{break-inside:avoid;margin:12px 0 18px}
+.iris-sheet h3{margin:0;font-size:15px;color:var(--iss-maroon);font-weight:700}
+.iris-sheet section>p{margin:2px 0 6px;font-size:12px;color:var(--text-muted)}
+.iris-sheet ul{list-style:none;margin:0;padding:0}
+.iris-sheet li{padding:0}
+.iris-sheet li a{display:block;padding:5px 8px;margin:0 -8px;border-radius:6px;font:500 14px/1.35 var(--iss-font);color:var(--iss-navy);text-decoration:none}
+.iris-sheet li a:hover{background:var(--tint-maroon)}
+.iris-sheet li small{display:block;margin:-2px 0 4px;font-size:12px;color:var(--text-muted)}
+.iris-sheet .iris-set-none{padding:16px 0;color:var(--text-muted);font-size:14px}
+.iris-sheet :focus-visible{outline:2px solid var(--iss-maroon);outline-offset:1px}
 .iris-kicker button{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 body.iris-has-account .main-header .user-bar,body.iris-has-account #v4MobileAccountButton,body.iris-has-account #v4MobileAccountPanel{display:none!important}
 body.iris-has-plus .main-header .shortcut-menu,body.iris-has-plus #v4MobileQuickButton,body.iris-has-plus #v4MobileQuickPanel{display:none!important}
-#iris-nav :focus-visible{outline:2px solid #fff;outline-offset:1px}
+#iris-nav :focus-visible{outline:2px solid var(--iss-navy);outline-offset:1px}
 #iris-topbar{display:none}
-@media (min-width:1100px){body.iris-has-nav{padding-left:264px!important}}
+@media (min-width:1100px){body.iris-has-nav{padding-left:278px!important}}
 @media (max-width:1099.98px){
  body.iris-has-nav #iris-topbar{display:flex;position:sticky;top:0;z-index:1001;align-items:center;gap:12px;background:var(--iss-maroon);color:#fff;padding:8px 12px;height:52px;box-sizing:border-box;font-family:var(--iss-font)}
  #iris-topbar button{background:#fff;color:var(--iss-maroon);border:0;border-radius:999px;font:700 14px var(--iss-font);padding:8px 16px;min-height:36px;cursor:pointer}
  #iris-topbar .iris-here{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #iris-nav{display:none;top:52px;width:min(320px,88vw);box-shadow:4px 0 24px rgba(0,0,0,.25)}
- #iris-set{left:0;right:0;top:52px;width:auto;box-shadow:none}
+ .iris-sheet{left:0;right:0;top:52px;width:auto;box-shadow:none}
  #iris-scrim{inset:0}
- #iris-set .iris-set-head{flex-wrap:wrap}
- #iris-set .iris-cols{columns:1}
+ .iris-sheet .iris-set-head{flex-wrap:wrap}
+ .iris-sheet .iris-cols{columns:1}
  body.iris-nav-open #iris-nav{display:flex}}
 .iris-head{font-family:var(--iss-font);margin:12px 0 12px;max-width:1280px}
 .iris-headrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
@@ -316,9 +325,17 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     ['Folders, notes and marketing', 'Folder, note and marketing categories', ['Customer/Applicant Folder Category', 'Company Folder Category', 'Company Staff Folder Category', 'Staff Folder Category', 'Notes Type', 'Notes Category', 'Marketing Media', 'Marketing Media Category']],
     ['Company and agent lists', 'The choices offered on company and agent records', ['Company Type', 'Industry', 'Company Annual Turnover', 'Company Staff Size']],
     ['System', 'AIMS-wide settings', ['System Configuration']]];
-  const OTHER_SETTINGS = 'Other settings';
+  const OTHER_SETTINGS = 'Other settings', OTHER_REPORTS = 'Other reports';
   const SETTING_NOTE = { reload: 'reloads AIMS’s settings when opened' };
   const settingGroupOf = (labels) => { const n = labels.map(x => x.toLowerCase()); const g = SETTING_GROUPS.find(([, , ls]) => ls.some(l => n.includes(l.toLowerCase()))); return g ? g[0] : OTHER_SETTINGS; };
+  const ICONS = { Home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>', Families: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.2c2.6.2 4.5 2 4.5 5.3"/>',
+    Places: '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', Agents: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
+    Messages: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', Other: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/>', Reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    Settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>' };
+  const icon = (name) => { const s = h('span', { class: 'iris-ico', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 24 24" focusable="false">' + (ICONS[name] || ICONS.Other) + '</svg>'; return s; };
+  // D93: the admissions path as numbered stages (AIMS group behind each), then the other records
+  const STAGES = [['Apply', 'Applications'], ['Contract', 'Contracts'], ['Enrol', 'Enrolments']];
+  const RECORDS = ['Families', 'Places', 'Agents', 'Messages', 'Other'];
   function readTree() {
     const root = $('#adminMobileMenuPanel ul.mobile-accordion'); if (!root) return [];
     const out = [];
@@ -396,21 +413,27 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const count = h('p', { class: 'iris-find-count', 'aria-live': 'polite' });
     const results = h('ul', { class: 'iris-results', 'aria-label': 'Matching pages' });
     const groupsUl = h('ul', { class: 'iris-groups' });
-    GROUPS.forEach((g, gi) => {
-      const its = items.filter(i => i.group === g); if (!its.length) return;
-      const open = !!cur && cur.group === g;
-      const ul = h('ul', { class: 'iris-glinks', id: 'iris-g' + gi, hidden: open ? null : true });
-      let lastSub = null;
-      its.forEach(i => {
-        const sub = i.subs.length ? i.subs[i.subs.length - 1] : '';
-        if (sub !== lastSub && lastSub !== null || (sub && lastSub === null)) ul.append(sub ? h('li', { class: 'iris-sub' }, sub) : h('li', { class: 'iris-sep', 'aria-hidden': 'true' }));
-        lastSub = sub;
-        ul.append(h('li', {}, h('a', { href: i.href, 'aria-current': i === cur ? 'page' : null }, i.label)));
+    const reports = items.filter(i => i.group === 'Reports');
+    // D93: no toggles. Home, then the admissions stages, then the records and tools; every page is always visible.
+    const here = (i) => i === cur ? 'page' : null;
+    const pageLi = (i, label) => h('li', {}, h('a', { href: i.href, 'aria-current': here(i) }, label || i.label));
+    groupsUl.append(h('li', {}, h('a', { class: 'iris-toplink', href: items.find(i => i.home).href, 'aria-current': here(items.find(i => i.home)) }, icon('Home'), 'Home')));
+    const stages = STAGES.map(([name, g]) => [name, items.filter(i => i.group === g)]).filter(([, its]) => its.length);
+    if (stages.length) {
+      const ol = h('ol', { class: 'iris-stages', 'aria-labelledby': 'iris-stages-label' });
+      stages.forEach(([name, its], si) => {
+        ol.append(h('li', {}, h('span', { class: 'iris-num', 'aria-hidden': 'true' }, String(si + 1)), h('p', { class: 'iris-stagehead', id: 'iris-stage' + si }, name), h('ul', { 'aria-labelledby': 'iris-stage' + si }, its.map(i => pageLi(i)))));
       });
-      const btn = h('button', { type: 'button', class: 'iris-gbtn', 'aria-expanded': String(open), 'aria-controls': ul.id }, g);
-      btn.addEventListener('click', () => { const on = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(on)); ul.hidden = !on; });
-      groupsUl.append(h('li', {}, btn, ul));
+      groupsUl.append(h('li', {}, h('p', { class: 'iris-label', id: 'iris-stages-label' }, 'Admissions stages'), ol));
+    }
+    const recs = h('li', {}); let anyRec = false;
+    RECORDS.forEach((g, gi) => {
+      const its = items.filter(i => i.group === g); if (!its.length) return;
+      if (!anyRec) { recs.append(h('p', { class: 'iris-label' }, 'Records and tools')); anyRec = true; }
+      if (its.length === 1) { recs.append(h('a', { class: 'iris-toplink', href: its[0].href, 'aria-current': here(its[0]) }, icon(g), g === 'Other' ? its[0].label : g)); return; }
+      recs.append(h('div', { class: 'iris-sec' }, h('p', { class: 'iris-cat', id: 'iris-cat' + gi }, icon(g), g), h('ul', { 'aria-labelledby': 'iris-cat' + gi }, its.map(i => pageLi(i)))));
     });
+    if (anyRec) groupsUl.append(recs);
     const hay = (i) => [i.label, ...i.alt, ...i.subs, i.group, i.sgroup || '', i.group === 'Settings' ? 'admin' : ''].join(' | ').toLowerCase();
     const filter = () => {
       const q = box.value.trim().toLowerCase(); results.replaceChildren(); count.textContent = '';
@@ -431,7 +454,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     function makePop(btn, menu) {
       const p = { btn, menu, close(focus) { if (menu.hidden) return; menu.hidden = true; if (focus) btn.focus(); } };
       btn.setAttribute('aria-haspopup', 'menu'); menu.hidden = true;
-      btn.addEventListener('click', () => { const was = menu.hidden; closePops(); if (!was) return; closeSettings(false); menu.hidden = false; const bs = $$('button', menu); if (bs.length > 1) bs[0].focus(); else { menu.tabIndex = -1; menu.focus(); } });
+      btn.addEventListener('click', () => { const was = menu.hidden; closePops(); if (!was) return; closeSheets(false); menu.hidden = false; const bs = $$('button', menu); if (bs.length > 1) bs[0].focus(); else { menu.tabIndex = -1; menu.focus(); } });
       menu.addEventListener('keydown', (e) => {
         const bs = $$('button', menu); const i = bs.indexOf(document.activeElement); let to = -1;
         if (e.key === 'ArrowDown') to = (i + 1) % bs.length; else if (e.key === 'ArrowUp') to = (i - 1 + bs.length) % bs.length; else if (e.key === 'Home') to = 0; else if (e.key === 'End') to = bs.length - 1;
@@ -452,54 +475,83 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       document.body.classList.add('iris-has-plus');
     }
 
-    // ---- footer: Settings and the account row, pinned below the groups ----
+    // ---- panels beside the menu (Settings in the footer, Reports in the list): one open at a time (D90, D91) ----
     const foot = h('div', { class: 'iris-foot' });
-    let setBtn = null, setPanel = null, scrim = null;
-    function closeSettings(focus) {
-      if (!setPanel || setPanel.hidden) return;
-      setPanel.hidden = true; scrim.hidden = true;
-      if (focus) { const o = opener && opener.isConnected && opener.getClientRects().length ? opener : setBtn; o.focus(); }
-    }
-    let openSettings = null, opener = null;
-    if (settings.length) {
-      const onSetting = !!cur && cur.group === 'Settings';
-      setBtn = h('button', { type: 'button', class: 'iris-footbtn', id: 'iris-settings-btn', 'aria-haspopup': 'dialog', 'aria-controls': 'iris-set', 'aria-current': onSetting ? 'page' : null },
-        h('span', { class: 'iris-gear', 'aria-hidden': 'true' }, '⚙'), h('span', { class: 'iris-fgrow' }, h('span', {}, 'Settings'), h('small', {}, onSetting ? cur.label : pluralPages(settings.length))));
-      const sbox = h('input', { type: 'search', id: 'iris-set-find', placeholder: 'Find a setting', 'aria-label': 'Find a setting', autocomplete: 'off', spellcheck: 'false' });
-      const x = h('button', { type: 'button', class: 'iris-set-x', 'aria-label': 'Close settings' }, '×');
+    const sheets = [];
+    const scrim = h('div', { id: 'iris-scrim', hidden: true });
+    const syncScrim = () => { scrim.hidden = !sheets.some(x => !x.el.hidden); };
+    const closeSheets = (focus, except) => sheets.forEach(x => { if (x !== except) x.close(focus); });
+    scrim.addEventListener('click', () => closeSheets(false));
+    // secs: [{ n, head, groups: [{ head: li or null, lis: [{ i, li }] }], el }]; hay(i) is what a search matches besides the section name
+    function makeSheet({ id, title, boxId, boxLabel, closeLabel, noneText, btn, secs, hay }) {
+      const sbox = h('input', { type: 'search', id: boxId, placeholder: boxLabel, 'aria-label': boxLabel, autocomplete: 'off', spellcheck: 'false' });
+      const x = h('button', { type: 'button', class: 'iris-set-x', 'aria-label': closeLabel }, '×');
       const body = h('div', { class: 'iris-set-body' });
-      const none = h('p', { class: 'iris-set-none', hidden: true, role: 'status' }, 'No setting matches');
-      const secs = [...SETTING_GROUPS.map(([n, why]) => [n, why]), [OTHER_SETTINGS, 'Pages AIMS has that this menu does not name yet']].map(([n, why]) => {
-        const its = settings.filter(i => i.sgroup === n); if (!its.length) return null;
-        const lis = its.map(i => ({ i, li: h('li', {}, h('a', { href: i.href }, i.label), actsOnOpen(i) ? h('small', {}, SETTING_NOTE.reload) : null) }));
-        const head = h('h3', {}, n);
-        return { n, head, lis, el: h('section', {}, head, h('p', {}, why), h('ul', {}, lis.map(l => l.li))) };
-      }).filter(Boolean);
+      const none = h('p', { class: 'iris-set-none', hidden: true, role: 'status' }, noneText);
       body.append(h('div', { class: 'iris-cols' }, secs.map(sc => sc.el)), none);
+      const flat = secs.flatMap(sc => sc.groups.flatMap(g => g.lis));
       const sfilter = () => {
         const q = sbox.value.trim().toLowerCase(); let any = false;
         secs.forEach(sc => { const gm = !!q && sc.n.toLowerCase().includes(q); let on = false;
-          sc.lis.forEach(l => { const m = !q || gm || [l.i.label, ...l.i.alt].join(' | ').toLowerCase().includes(q); l.li.hidden = !m; if (m) on = true; });
+          sc.groups.forEach(g => { let gon = false;
+            g.lis.forEach(l => { const m = !q || gm || hay(l.i).toLowerCase().includes(q); l.li.hidden = !m; if (m) { on = true; gon = true; } });
+            if (g.head) g.head.hidden = !gon; });
           sc.el.hidden = !on; if (on) any = true; });
         none.hidden = any;
       };
       sbox.addEventListener('input', sfilter);
       sbox.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return; e.preventDefault(); if (!sbox.value.trim()) return;
-        const a = secs.flatMap(sc => sc.lis).filter(l => !l.li.hidden && !actsOnOpen(l.i)).map(l => $('a', l.li))[0]; if (a) location.assign(a.href);
+        const a = flat.filter(l => !l.li.hidden && !actsOnOpen(l.i)).map(l => $('a', l.li))[0]; if (a) location.assign(a.href);
       });
-      setPanel = h('div', { id: 'iris-set', role: 'dialog', 'aria-label': 'Settings', hidden: true }, h('div', { class: 'iris-set-head' }, h('h2', {}, 'Settings'), sbox, x), body);
-      scrim = h('div', { id: 'iris-scrim', hidden: true });
-      x.addEventListener('click', () => closeSettings(true));
-      scrim.addEventListener('click', () => closeSettings(false));
-      openSettings = (groupName) => {
-        opener = document.activeElement; closePops(); setPanel.hidden = false; scrim.hidden = false;
-        sbox.value = ''; sfilter(); body.scrollTop = 0; sbox.focus({ preventScroll: true });
-        const sc = groupName && secs.find(z => z.n === groupName); if (sc) body.scrollTop = Math.max(0, body.scrollTop + sc.head.getBoundingClientRect().top - body.getBoundingClientRect().top - 8);
-      };
-      setBtn.addEventListener('click', () => { if (setPanel.hidden) openSettings(); else closeSettings(true); });
+      const el = h('div', { id, class: 'iris-sheet', role: 'dialog', 'aria-label': title, hidden: true }, h('div', { class: 'iris-set-head' }, h('h2', {}, title), sbox), x, body);
+      let opener = null;
+      const sheet = { el, btn,
+        close(focus) {
+          if (el.hidden) return; el.hidden = true; btn.setAttribute('aria-expanded', 'false'); syncScrim();
+          if (focus) { const o = opener && opener.isConnected && opener.getClientRects().length ? opener : btn; o.focus(); }
+        },
+        open(groupName) {
+          opener = document.activeElement; closePops(); closeSheets(false, sheet); el.hidden = false; btn.setAttribute('aria-expanded', 'true'); syncScrim();
+          sbox.value = ''; sfilter(); body.scrollTop = 0; sbox.focus({ preventScroll: true });
+          const sc = groupName && secs.find(z => z.n === groupName); if (sc) body.scrollTop = Math.max(0, body.scrollTop + sc.head.getBoundingClientRect().top - body.getBoundingClientRect().top - 8);
+        } };
+      x.addEventListener('click', () => sheet.close(true));
+      btn.addEventListener('click', () => { if (el.hidden) sheet.open(); else sheet.close(true); });
+      sheets.push(sheet); document.body.append(el); return sheet;
+    }
+    const mkSec = (n, why, its, note) => {
+      const lis = its.map(i => ({ i, li: h('li', {}, h('a', { href: i.href }, i.label), note && actsOnOpen(i) ? h('small', {}, note) : null) }));
+      const head = h('h3', {}, n);
+      return { n, head, lis, groups: [{ head: null, lis }], el: h('section', {}, head, why ? h('p', {}, why) : null, h('ul', {}, lis.map(l => l.li))) };
+    };
+    let settingsSheet = null, reportsSheet = null;
+    if (settings.length) {
+      const onSetting = !!cur && cur.group === 'Settings';
+      const setBtn = h('button', { type: 'button', class: 'iris-footbtn', id: 'iris-settings-btn', 'aria-haspopup': 'dialog', 'aria-controls': 'iris-set', 'aria-current': onSetting ? 'page' : null },
+        icon('Settings'), h('span', { class: 'iris-fgrow' }, h('span', {}, 'Settings'), h('small', {}, onSetting ? cur.label : pluralPages(settings.length))));
+      const secs = [...SETTING_GROUPS.map(([n, why]) => [n, why]), [OTHER_SETTINGS, 'Pages AIMS has that this menu does not name yet']]
+        .map(([n, why]) => { const its = settings.filter(i => i.sgroup === n); return its.length ? mkSec(n, why, its, SETTING_NOTE.reload) : null; }).filter(Boolean);
+      settingsSheet = makeSheet({ id: 'iris-set', title: 'Settings', boxId: 'iris-set-find', boxLabel: 'Find a setting', closeLabel: 'Close settings', noneText: 'No setting matches', btn: setBtn, secs, hay: i => [i.label, ...i.alt].join(' | ') });
       foot.append(setBtn);
-      document.body.append(scrim, setPanel);
+    }
+    if (reports.length) {
+      // AIMS's own report headings in AIMS order; a deeper heading (Attrition) is a subheading inside its section; a report with no heading is listed under "Other reports"
+      const onReport = !!cur && cur.group === 'Reports';
+      const repBtn = h('button', { type: 'button', class: 'iris-footbtn', id: 'iris-reports-btn', 'aria-haspopup': 'dialog', 'aria-controls': 'iris-rep', 'aria-current': onReport ? 'page' : null },
+        icon('Reports'), h('span', { class: 'iris-fgrow' }, h('span', {}, 'Reports'), h('small', {}, onReport ? cur.label : reports.length + ' reports')), h('span', { class: 'iris-chev', 'aria-hidden': 'true' }, '›'));
+      const names = []; reports.forEach(i => { const n = i.subs[0] || OTHER_REPORTS; if (!names.includes(n)) names.push(n); });
+      if (names.includes(OTHER_REPORTS)) names.push(names.splice(names.indexOf(OTHER_REPORTS), 1)[0]);
+      const secs = names.map(n => {
+        const its = reports.filter(i => (i.subs[0] || OTHER_REPORTS) === n);
+        const plain = its.filter(i => !i.subs[1]); const subNames = []; its.forEach(i => { if (i.subs[1] && !subNames.includes(i.subs[1])) subNames.push(i.subs[1]); });
+        const mk = (i) => ({ i, li: h('li', {}, h('a', { href: i.href }, i.label), actsOnOpen(i) ? h('small', {}, SETTING_NOTE.reload) : null) });
+        const groups = [{ head: null, lis: plain.map(mk) }, ...subNames.map(sn => ({ head: h('li', { class: 'iris-subhead' }, sn), lis: its.filter(i => i.subs[1] === sn).map(mk) }))];
+        const head = h('h3', {}, n);
+        return { n, head, groups, el: h('section', {}, head, h('ul', {}, groups.flatMap(g => [g.head, ...g.lis.map(l => l.li)].filter(Boolean)))) };
+      });
+      reportsSheet = makeSheet({ id: 'iris-rep', title: 'Reports', boxId: 'iris-rep-find', boxLabel: 'Find a report', closeLabel: 'Close reports', noneText: 'No report matches', btn: repBtn, secs, hay: i => [i.label, ...i.alt, ...i.subs].join(' | ') });
+      foot.prepend(repBtn);
     }
     if (aimsLogout()) {
       const nameEl = $('.v4-desktop-user-name') || $('.v4-mobile-user-name'); const roleEl = $('.role-section strong');
@@ -513,18 +565,25 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       document.body.classList.add('iris-has-account');
     } else warnText('ISS AIMS restyle: AIMS’s Logout link was not found, so AIMS’s own account links stay in its header.');
 
+    if (sheets.length) document.body.append(scrim);
     const scroll = h('div', { class: 'iris-scroll' }, results, groupsUl);
+    // the current page (or the Reports item) is in view when the list scrolls (short windows)
+    function revealCurrent() {
+      const t = $('a[aria-current=page]', groupsUl) || $('button[aria-current=page]', groupsUl); if (!t || !scroll.clientHeight) return;
+      const d = t.getBoundingClientRect(), s = scroll.getBoundingClientRect();
+      if (d.top < s.top) scroll.scrollTop += d.top - s.top - 8; else if (d.bottom > s.bottom) scroll.scrollTop += d.bottom - s.bottom + 8;
+    }
     nav.append(h('div', { class: 'iris-nav-brand' }, 'AIMS'), findRow, count, scroll);
     if (foot.children.length) nav.append(foot);
     const menuBtn = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'iris-nav' }, 'Menu');
-    menuBtn.addEventListener('click', () => { const on = document.body.classList.toggle('iris-nav-open'); menuBtn.setAttribute('aria-expanded', String(on)); });
+    menuBtn.addEventListener('click', () => { const on = document.body.classList.toggle('iris-nav-open'); menuBtn.setAttribute('aria-expanded', String(on)); if (on) revealCurrent(); });
     const top = h('div', { id: 'iris-topbar' }, menuBtn, h('span', { class: 'iris-here' }, cur ? cur.label : ''));
     document.body.prepend(top, nav);
     document.body.classList.add('iris-has-nav');
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        const op = pops.find(p => !p.menu.hidden);
-        if (op) { e.preventDefault(); op.close(true); } else if (setPanel && !setPanel.hidden) { e.preventDefault(); closeSettings(true); }
+        const op = pops.find(p => !p.menu.hidden); const sh = sheets.find(x => !x.el.hidden);
+        if (op) { e.preventDefault(); op.close(true); } else if (sh) { e.preventDefault(); sh.close(true); }
         return;
       }
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -536,9 +595,10 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     document.addEventListener('click', (e) => {
       const t = e.target; if (!t || !t.closest) return;
       pops.forEach(p => { if (!p.menu.hidden && !p.menu.contains(t) && !p.btn.contains(t)) p.close(false); });
-      if (setPanel && !setPanel.hidden && nav.contains(t) && !(setBtn && setBtn.contains(t))) closeSettings(false);
+      sheets.forEach(x => { if (!x.el.hidden && nav.contains(t) && !x.btn.contains(t)) x.close(false); });
     });
-    return { items, cur, openSettings };
+    revealCurrent();
+    return { items, cur, openSettings: settingsSheet && settingsSheet.open, openReports: reportsSheet && reportsSheet.open };
   }
   // B9: links to the other pages of a small group, above the page title
   function siblingTabs() {
@@ -558,6 +618,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       const g = MENU.cur.sgroup; const o = MENU.openSettings;
       return h('p', { class: 'iris-kicker' }, 'Settings › ', o ? h('button', { type: 'button', onclick: () => o(g) }, g) : g);
     }
+    if (MENU.cur.group === 'Reports' && MENU.openReports) { const o = MENU.openReports; return h('p', { class: 'iris-kicker' }, h('button', { type: 'button', onclick: () => o() }, 'Reports')); }
     return h('p', { class: 'iris-kicker' }, MENU.cur.group);
   }
 
@@ -736,7 +797,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   function readHome() { return MENU ? { groups: GROUPS.filter(g => g !== 'Home' && g !== 'Other' && MENU.items.some(i => i.group === g)) } : { missing: 'the menu' }; }
   function buildHome(m) {
     const cards = h('div', { class: 'iris-cards' }, m.groups.map(g => { const its = MENU.items.filter(i => i.group === g); const first = its.find(i => !actsOnOpen(i)) || its[0];
-      return h('a', { href: first.href }, h('strong', {}, g), h('span', { class: 'iris-muted' }, its.length + (its.length === 1 ? ' page' : ' pages'))); }));
+      return h('a', { href: first.href }, h('strong', {}, g === 'Reports' ? 'All reports' : g), h('span', { class: 'iris-muted' }, its.length + (its.length === 1 ? ' page' : ' pages'))); }));
     const el = h('section', { class: 'iris-gen iris-panel', 'aria-label': 'AIMS areas' }, h('h2', {}, 'AIMS areas'), cards);
     const alertA = $$('a').find(a => notOurs(a) && /alert/i.test(txt(a)));
     const after = $('.home-alert') || (alertA && (alertA.closest('div,p,td') || alertA));
@@ -1302,7 +1363,7 @@ table.dxeButtonEdit.iris-date td.dxeButton img,table.dxeButtonEdit.iris-combo td
   }
   // ---- buttons (K8): AIMS's own buttons get the four variants in two sizes ----
   function aimsButtons() {
-    $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && !inAimsChrome(b) && !b.closest('#iris-nav,#iris-set,#iris-topbar,.iris-toolbar') && !b.classList.contains('iris-btn') && !b.classList.contains('iris-lookup') && !b.classList.contains('iris-chip')).forEach(b => {
+    $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && !inAimsChrome(b) && !b.closest('#iris-nav,.iris-sheet,#iris-topbar,.iris-toolbar') && !b.classList.contains('iris-btn') && !b.classList.contains('iris-lookup') && !b.classList.contains('iris-chip')).forEach(b => {
       const l = ctlLabel(b).trim(); let v = 'iris-sec iris-sm';
       if (/^(save|generate|new\b|approve)/i.test(l)) v = 'iris-pri'; else if (/^(delete|reject)/i.test(l)) v = 'iris-danger'; else if (/^(clear|cancel|refresh|back)/i.test(l)) v = 'iris-ghost';
       b.classList.add('iris-btn'); v.split(' ').forEach(c => b.classList.add(c));
@@ -1594,7 +1655,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // Any failure falls back to AIMS as AIMS drew it.
   function safeRender() { try { render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
   // ---------- start ----------
-  try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,#iris-set,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
+  try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,.iris-sheet,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || PAGE === 'app' ? 'r1' : detectKind();
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   let timer = null;
