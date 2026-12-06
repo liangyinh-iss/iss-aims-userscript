@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.4.1
+// @version      1.4.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1235,6 +1235,9 @@ table.dxeButtonEdit.iris-date td.dxeButton img,table.dxeButtonEdit.iris-combo td
       if (c.querySelector('.iris-st')) return; const t = (c.textContent || '').replace(/\s+/g, ' ').trim(); if (!/^[A-Za-z]$/.test(t)) return;
       const nodes = Array.from(c.childNodes).filter(n => n.nodeType === 3 && n.nodeValue.trim()); if (nodes.length !== 1 || c.children.length) return;
       nodes[0].nodeValue = ''; c.append(h('span', { class: 'iris-badge iris-st' }, map[t.toUpperCase()] || t)); }); }
+    // AIMS sizes some columns for its old look; widen the ones whose badge or date would be cut off (width only, never a value)
+    if (hdr) { const need = {}; Array.from(hdr.cells).forEach((c, i) => { const t = htxt(c); if (/^status$/i.test(t)) need[i] = 96; else if (/date|time/i.test(t)) need[i] = 200; else if (/\bby$/i.test(t)) need[i] = 130; });
+      $$('tr:not([id])', g).forEach(r => { if (r.cells.length > 4 && r.cells[0].style.width && !(r.textContent || '').trim()) for (const k in need) { const c = r.cells[k]; if (c && parseInt(c.style.width, 10) < need[k]) c.style.width = need[k] + 'px'; } }); }
     $$('tr.dxgvFooter', g).forEach(f => f.classList.toggle('iris-empty-foot', !(f.textContent || '').trim()));
     // empty grid, and the page summary as "Page 1 of 2 · 12 items"
     $$('tr.dxgvEmptyDataRow', g).forEach(tr => { if (tr.querySelector('.iris-empty-c')) return; const td = tr.cells[0]; if (!td) return;
