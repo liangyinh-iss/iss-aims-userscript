@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.5.1
+// @version      1.5.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1265,6 +1265,7 @@ body ${LAB} .iris-req{color:var(--iss-maroon)!important;font-weight:600}
 body ${LAB}+td:not([class*="Label"]){padding:4px 0 4px 16px!important;vertical-align:top;border:0!important;width:auto!important}
 body td.clsFormUI2ColTD,body td.clsFormUITD{width:auto!important}
 body ${LAB}+td.iris-ro,body td.iris-ro{padding:14px 0 4px 16px!important;font:400 13px/20px var(--iss-font);color:var(--text-muted)}
+body ${LAB}+td.iris-choice:not([class*="Label"]){padding-top:14px!important}
 body td.iris-ro::first-line{font-size:14px;color:var(--iss-charcoal)}
 /* fields: three widths from AIMS's own width */
 body input.iris-w-s,body select.iris-w-s{width:180px!important}
@@ -1281,12 +1282,16 @@ body input[type=radio]+label,body input[type=checkbox]+label{margin-right:16px}
 body table.dxeButtonEdit.iris-date{width:180px!important;table-layout:fixed;border-spacing:0}
 body table.dxeButtonEdit td.dxic{width:auto!important;overflow:hidden}
 body table.dxeButtonEdit td.dxeButton{width:38px!important;min-width:38px;padding:0}
-body table.dxeButtonEdit input.dxeEditArea{width:100%!important;min-width:0;box-sizing:border-box;height:38px;line-height:38px}
+body table.dxeButtonEdit input.dxeEditArea{width:100%!important;min-width:0;box-sizing:border-box;height:38px;line-height:38px;padding:0 8px 0 12px!important}
+body td table:not([class]),body td table[style*="padding"]{border-spacing:0}
+body table:has(> tbody > tr > td > table.dxeButtonEdit){border-spacing:0!important;border-collapse:separate!important;width:auto!important}
+body table:has(> tbody > tr > td > table.dxeButtonEdit) > tbody > tr > td:not(.iris-fmt):not(.iris-to){padding:0!important;height:auto!important;vertical-align:top}
+body table:has(> tbody > tr > td > table.dxeButtonEdit) > tbody > tr > td.iris-fmt{padding:0 0 0 8px!important;vertical-align:top;line-height:40px!important}
 body table.dxeButtonEdit.dxeDisabled,body table.dxeButtonEdit.dxeDisabled *{cursor:not-allowed!important}
 body table.dxeButtonEdit.dxeDisabled td.dxeButton{background-color:transparent!important;opacity:.5}
-td.iris-fmt{font:400 12px/16px var(--iss-font)!important;color:#6b6b6b!important;padding-left:8px!important;white-space:nowrap}
-td.iris-to{font-size:0!important;padding:0 8px!important;white-space:nowrap}
-td.iris-to::before{content:'to';font:400 13px/20px var(--iss-font);color:#6b6b6b}
+td.iris-fmt{font:400 12px/40px var(--iss-font)!important;color:#6b6b6b!important;padding-left:8px!important;white-space:nowrap}
+td.iris-to{font-size:0!important;padding:0 8px!important;white-space:nowrap;vertical-align:top;line-height:40px}
+td.iris-to::before{content:'to';display:inline-block;vertical-align:top;white-space:nowrap;font:400 13px/40px var(--iss-font);color:#6b6b6b}
 /* buttons size to their words */
 body .iris-btn{width:auto!important;min-width:0!important;white-space:nowrap}
 /* lookups: joined to the field, or a standalone round button */
@@ -1493,6 +1498,7 @@ body input.iris-joined.iris-w-s,body input.iris-joined.iris-w-m,body input.iris-
     $$('td').filter(td => notOurs(td) && !td.classList.contains('iris-to') && !td.children.length && /^\s*-\s*$/.test(td.textContent)).forEach(td => {
       const p = td.previousElementSibling, n = td.nextElementSibling; if (p && n && p.querySelector('table.dxeButtonEdit') && n.querySelector('table.dxeButtonEdit')) td.classList.add('iris-to');
     });
+    $$('td').filter(td => notOurs(td) && !td.classList.contains('iris-choice') && td.querySelector('input[type=radio],input[type=checkbox]') && !td.querySelector('input[type=text],input:not([type]),select,textarea,table')).forEach(td => td.classList.add('iris-choice'));
     $$('td[class*="EnrolProgLabel"]+td').filter(td => notOurs(td) && !td.classList.contains('iris-ro') && !td.querySelector('input,select,textarea,table')).forEach(td => td.classList.add('iris-ro'));
   }
   function components() {
