@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.3.0
+// @version      1.4.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -32,6 +32,8 @@
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
   const txt = (el) => (el ? (el.innerText !== undefined ? el.innerText : el.textContent) || '' : '').replace(/\s+/g, ' ').trim();
+  // a header cell's own text: innerText would come back in capitals now that the headers are drawn in capitals
+  const htxt = (el) => (el ? (el.textContent || '') : '').replace(/\s+/g, ' ').trim();
   const selText = (el) => { if (!el) return ''; const o = el.options && el.options[el.selectedIndex]; const t = o ? o.text.trim() : ''; return /^--\s*select\s*--$/i.test(t) ? '' : t; };
   const val = (el) => { const v = el ? String(el.value || '').trim() : ''; return v === '01-01-0100' ? '' : v; };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -51,7 +53,7 @@
   // because AIMS's partial updates replace its elements.
   function proxy(find, label, opts) {
     const o = opts || {}; const target = find();
-    const b = h('button', { type: 'button', class: 'iris-btn ' + (o.primary ? 'iris-pri' : 'iris-sec'), disabled: !target || isOff(target) ? true : null,
+    const b = h('button', { type: 'button', class: 'iris-btn ' + (o.primary ? 'iris-pri' : (o.cls || 'iris-sec')), disabled: !target || isOff(target) ? true : null,
       title: !target ? 'Not available on this page in AIMS' : (isOff(target) ? 'AIMS has this switched off at this step' : null) }, label);
     b.addEventListener('click', () => { const t = find(); if (t && !isOff(t)) t.click(); });
     return b;
@@ -65,30 +67,24 @@
 
   // ---------- skin (every AIMS page) ----------
   const SKIN = `
-:root{--iss-maroon:#700830;--iss-maroon-deep:#570625;--iss-navy:#182830;--iss-orange:#fa6308;--iss-charcoal:#262626;--tint-maroon:#f7edf1;--tint-orange:#fef0e5;--tint-navy:#eef1f2;--tint-warm:#faf7f5;--text-muted:#6b6b6b;--border-subtle:#e9e2e5;--border-strong:#cdbfc6;--iss-font:'Montserrat','Segoe UI',system-ui,sans-serif}
+:root{--iss-maroon:#8B1B3F;--iss-maroon-hover:#721634;--iss-maroon-press:#5C122A;--iss-maroon-deep:#6C1531;--iss-navy:#233746;--iss-orange:#FD8204;--iss-orange-text:#A85602;--iss-charcoal:#262626;--tint-maroon:#f7edf1;--tint-orange:#fef0e5;--tint-navy:#eef1f2;--tint-warm:#faf7f5;--text-muted:#6b6b6b;--border-subtle:#e9e2e5;--border-strong:#cdbfc6;--iss-font:'Montserrat','Segoe UI',system-ui,sans-serif}
 body{font-family:var(--iss-font)!important;color:var(--iss-charcoal);background:var(--tint-warm)}
 body,body td,body th,body input,body select,body textarea,body a,body span,body div{font-family:var(--iss-font)}
 .main-header{background:#fff;border-bottom:1px solid var(--border-subtle)}
 .desktop-menu-panel,.desktop-menu-panel .dxm-main{background:var(--iss-maroon)!important;border-color:var(--iss-maroon)!important}
 .desktop-menu-panel .dxm-item.dxm-hovered,.desktop-menu-panel .dxm-item:hover{background:var(--iss-maroon-deep)!important}
 .desktop-menu-panel a{color:#fff!important}
-input[type=text],input[type=password],input[type=search],select,textarea{border:1px solid var(--border-strong);border-radius:8px;padding:4px 8px;background:#fff;color:var(--iss-charcoal)}
-input[type=submit],input[type=button]{border:1.5px solid var(--iss-maroon);border-radius:999px;background:#fff;color:var(--iss-maroon);font-weight:700;padding:5px 14px;cursor:pointer;margin:2px}
-input[type=submit]:hover:not([disabled]),input[type=button]:hover:not([disabled]){background:var(--tint-maroon)}
-input[type=submit][disabled],input[type=button][disabled]{border-color:var(--border-subtle);color:var(--text-muted);cursor:not-allowed}
+input[type=search]{border:1px solid var(--border-strong);border-radius:8px;padding:4px 8px;background:#fff;color:var(--iss-charcoal)}
+:where(input[type=submit],input[type=button]):hover:not([disabled]){background:var(--tint-maroon)}
+:where(input[type=submit],input[type=button])[disabled]{border-color:var(--border-subtle);color:var(--text-muted);cursor:not-allowed}
 a.clsRecordCmdLabel{color:var(--iss-maroon);font-weight:600}
 td.clsFormHeaderTable{background:var(--iss-maroon)!important;color:#fff!important;font-weight:600}
 td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
-.dxgvHeader,.dxgvHeader td{background:var(--tint-navy)!important;color:var(--iss-navy)!important;border-color:var(--border-subtle)!important}
-.dxgvDataRow td,.dxgvDataRow_Aqua td{border-color:var(--border-subtle)!important}
-.dxtc-tab,.dxtc-activeTab{border-radius:999px 999px 0 0}
-.dxtc-activeTab{background:var(--tint-maroon)!important}
-.dxtc-activeTab,.dxtc-activeTab span,.dxtc-activeTab a{color:var(--iss-maroon)!important;font-weight:600}
 :focus-visible{outline:2px solid var(--iss-maroon);outline-offset:2px}
 .iris-armed{background:var(--tint-orange)!important;border-color:var(--iss-orange)!important;color:var(--iss-charcoal)!important}
 .iris-armed-note{margin-left:6px;font-weight:700;color:var(--iss-charcoal);background:var(--tint-orange);border-radius:999px;padding:2px 8px;font-size:13px}
 /* added panel */
-.iris-panel{font-family:var(--iss-font);color:var(--iss-charcoal);background:#fff;border-radius:20px;box-shadow:0 2px 14px rgba(112,8,48,.08);padding:24px;margin:12px 0 16px;max-width:1280px;text-align:left}
+.iris-panel{font-family:var(--iss-font);color:var(--iss-charcoal);background:#fff;border-radius:20px;box-shadow:0 2px 14px rgba(139,27,63,.08);padding:24px;margin:12px 0 16px;max-width:1280px;text-align:left}
 .iris-panel h1{color:var(--iss-maroon);font-size:32px;line-height:1.15;font-weight:600;margin:0 0 4px;letter-spacing:-.01em}
 .iris-panel h2{color:var(--iss-maroon);font-size:24px;line-height:1.15;font-weight:600;margin:0 0 8px}
 .iris-panel h3{color:var(--iss-navy);font-size:16px;font-weight:600;margin:16px 0 8px}
@@ -97,18 +93,17 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
 .iris-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--iss-navy);font-size:14px}
 .iris-badge{display:inline-flex;align-items:center;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600;background:var(--tint-navy);color:var(--iss-navy)}
 .iris-badge.iris-orange{background:var(--tint-orange);color:var(--iss-charcoal)}
-.iris-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:999px;font:700 14px var(--iss-font);cursor:pointer;margin:0;box-sizing:border-box}
+.iris-btn{display:inline-flex;align-items:center;justify-content:center;padding:0 20px;border-radius:999px;font:700 14px var(--iss-font);cursor:pointer;margin:0;box-sizing:border-box}
 .iris-pri{background:var(--iss-maroon);color:#fff;border:1.5px solid var(--iss-maroon)}
-.iris-pri:hover:not([disabled]){background:#5c0627}
+
 .iris-sec{background:#fff;color:var(--iss-maroon);border:1.5px solid var(--iss-maroon)}
-.iris-sec:hover:not([disabled]){background:var(--tint-maroon)}
 .iris-btn[disabled]{background:#fff;color:var(--text-muted);border-color:var(--border-subtle);cursor:not-allowed}
 .iris-link{background:none;border:0;padding:4px 0;color:var(--iss-maroon);font:600 14px var(--iss-font);text-decoration:underline;cursor:pointer;text-align:left}
 .iris-btn:focus-visible,.iris-link:focus-visible,.iris-tile:focus-visible,.iris-step:focus-visible{outline:2px solid var(--iss-maroon);outline-offset:2px}
 .iris-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}
 .iris-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
 .iris-tile{min-height:100px;text-align:left;display:flex;flex-direction:column;gap:4px;padding:16px;border-radius:12px;cursor:pointer;font-family:var(--iss-font);background:#fff;color:var(--iss-navy);border:1.5px solid var(--border-subtle)}
-.iris-tile[aria-pressed=true]{background:var(--iss-maroon);color:#fff;border-color:var(--iss-maroon);box-shadow:0 6px 24px rgba(112,8,48,.12)}
+.iris-tile[aria-pressed=true]{background:var(--iss-maroon);color:#fff;border-color:var(--iss-maroon);box-shadow:0 6px 24px rgba(139,27,63,.12)}
 .iris-tile .iris-count{font-size:28px;font-weight:700;line-height:1}
 .iris-tile .iris-label{font-size:15px;font-weight:600}
 .iris-tile .iris-mean{font-size:12px;opacity:.85}
@@ -141,7 +136,7 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
   // ---------- second-click guard (every AIMS page) ----------
   const GUARD_MS = 5000;
   function guardKind(el) {
-    if (!el || (el.closest && el.closest('.iris-panel,.iris-gen,#iris-nav,#iris-topbar'))) return null;
+    if (!el || (el.closest && el.closest('.iris-panel,.iris-gen,.iris-toolbar,#iris-nav,#iris-topbar'))) return null;
     const id = el.id || ''; const label = (el.tagName === 'INPUT' ? el.value : txt(el)) || '';
     if (/chkArchiveStatus$/i.test(id)) return 'archive';
     if (el.tagName === 'INPUT' && !/^(submit|button|image)$/i.test(el.type)) return null; // never a field someone types in
@@ -271,8 +266,7 @@ body.iris-has-plus .main-header .shortcut-menu,body.iris-has-plus #v4MobileQuick
 .iris-tabs a:hover{background:var(--tint-maroon)}
 .iris-tabs a[aria-current=page]{color:var(--iss-maroon);box-shadow:inset 0 -3px 0 var(--iss-maroon)}
 .iris-filterbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;font-family:var(--iss-font)}
-.iris-chip{display:inline-flex;border-radius:999px;padding:4px 10px;font-size:13px;background:var(--tint-navy);color:var(--iss-navy)}
-input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;color:#fff!important;border-color:var(--iss-maroon)!important}
+
 .iris-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:12px}
 .iris-cards a{display:flex;flex-direction:column;gap:4px;padding:16px;border:1.5px solid var(--border-subtle);border-radius:12px;text-decoration:none;color:var(--iss-navy);background:#fff}
 .iris-cards a:hover{border-color:var(--iss-maroon)}
@@ -291,7 +285,7 @@ input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;
 .iris-place-top{display:flex;align-items:center;gap:8px}
 .iris-place strong{color:var(--iss-maroon);font-size:15px}
 .iris-place .iris-left{font-weight:700;color:var(--iss-navy)}
-.iris-place .iris-btn{min-height:36px;justify-self:end}
+.iris-place .iris-btn{justify-self:end}
 @media (max-width:700px){.iris-place{grid-template-columns:1fr auto}.iris-place .iris-btn{grid-column:1/-1;justify-self:start}}
 .iris-state.iris-full{background:var(--iss-maroon);color:#fff}
 .iris-summary{font-family:var(--iss-font);margin:8px 0 12px;max-width:1280px}
@@ -582,6 +576,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     if (/frmenrolaca\.aspx$/.test(PATHNAME) && STRID && tabs && $('[id$="_CtrlEnrolACA1_txtFullname"]')) return 'enrolRecord';
     if (tabs && saveButtons().length) return 'record';
     if (titleTd() && $('.dxgvControl') && !tabs && !$('[id$="ReportViewer1"]')) return 'find';
+    if (titleTd() && !tabs && !$('[id$="ReportViewer1"]') && saveButtons().length) return 'plainRecord';
     return 'none';
   }
 
@@ -609,12 +604,12 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const gridRows = (sel) => $$('tr[id*="DXDataRow"]', $(sel) || document.createElement('i'));
   function gridCols(grid) {
     const cols = {}; const hdr = grid && grid.querySelector('tr[id*="DXHeadersRow"]');
-    if (hdr) Array.from(hdr.cells).forEach((c, i) => { const t = txt(c) || c.textContent.replace(/\s+/g, ' ').trim(); if (!t) return;
+    if (hdr) Array.from(hdr.cells).forEach((c, i) => { const k = c.cloneNode(true); k.querySelectorAll('br').forEach(b => b.replaceWith(' ')); const t = (k.textContent || '').replace(/\s+/g, ' ').trim(); if (!t) return;
       [t, t.replace(/([./])\s+/g, '$1')].forEach(k => { if (!(k in cols)) cols[k] = i; }); });
     return cols;
   }
   function fieldByLabel(name) {
-    const td = $$('td.clsFormLabelTD').find(t => notOurs(t) && txt(t).replace(/[*:]/g, '').trim().toLowerCase() === name.toLowerCase());
+    const td = $$('td.clsFormLabelTD').find(t => notOurs(t) && txt(t).replace(/[*:]/g, '').replace(/\s+required$/i, '').trim().toLowerCase() === name.toLowerCase());
     const cell = td && td.nextElementSibling; const f = cell && cell.querySelector('input[type=text],input:not([type]),textarea,select');
     return f ? (f.tagName === 'SELECT' ? selText(f) : val(f)) : (cell && !cell.querySelector('input,select,textarea') ? txt(cell) : '');
   }
@@ -632,10 +627,13 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const searchRow = rows.find(tr => txt(tr.querySelector(':scope > td.clsFormLabelTD')).replace(/[*:]/g, '').trim() === 'Search') || null;
     const filters = searchRow ? rows.filter(tr => tr !== searchRow) : [];
     const chips = [];
-    filters.forEach(tr => { const l = tr.querySelector(':scope > td.clsFormLabelTD'); const label = txt(l).replace(/[*:]+$/, '').trim();
+    filters.forEach(tr => { const l = tr.querySelector(':scope > td.clsFormLabelTD'); const label = txt(l).replace(/\s*required$/i, '').replace(/[*:]+$/, '').trim();
       $$('select,input[type=text],input:not([type]),textarea', tr).forEach(f => {
         const v = f.tagName === 'SELECT' ? ((f.options[f.selectedIndex] || {}).text || '').trim() : String(f.value || '').trim();
-        if (v && !/^(all|--\s*select\s*--)$/i.test(v)) chips.push(label + ': ' + v);
+        if (v && !/^(all|--\s*select\s*--)$/i.test(v)) {
+          if (/(^|_)cboRetSize$/.test(f.id) || /^records$/i.test(label)) { if (/^\d+$/.test(v)) chips.push('Up to ' + v + ' records'); }
+          else chips.push(label + ': ' + (f.tagName === 'SELECT' ? v.replace(/^[A-Za-z0-9]\s*-\s*/, '') : v));
+        }
       }); });
     const twins = newCtl ? ctls.filter(e => ctlLabel(e).trim() === ctlLabel(newCtl).trim()) : [];
     const summary = PAGE === 'contractApproval' ? contractSummary() : null;
@@ -658,10 +656,11 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     m._td.closest('table').before(els[0]);
     if (m._search && m.filters) {
       const on = document.body.classList.contains('iris-more');
-      const bar = h('div', { class: 'iris-gen iris-filterbar' },
-        h('button', { type: 'button', class: 'iris-btn iris-sec', 'aria-expanded': String(on), onclick: (e) => { const x = document.body.classList.toggle('iris-more'); e.currentTarget.setAttribute('aria-expanded', String(x)); chipsEl.hidden = x;
-          if (!x) { const f = readFind(); chipsEl.replaceChildren(...(f.chips || []).map(c => h('span', { class: 'iris-chip' }, c))); } } }, 'More filters'));
-      const chipsEl = h('span', { class: 'iris-filterbar', style: 'margin:0', hidden: on ? true : null }, m.chips.map(c => h('span', { class: 'iris-chip' }, c)));
+      const mk = (c) => h('button', { type: 'button', class: 'iris-chip', onclick: () => { moreBtn.click(); moreBtn.focus(); } }, c);
+      const moreBtn = h('button', { type: 'button', class: 'iris-btn iris-ghost iris-sm', 'aria-expanded': String(on), onclick: (e) => { const x = document.body.classList.toggle('iris-more'); e.currentTarget.setAttribute('aria-expanded', String(x)); chipsEl.hidden = x;
+          if (!x) { const f = readFind(); chipsEl.replaceChildren(...(f.chips || []).map(mk)); } } }, 'More filters');
+      const bar = h('div', { class: 'iris-gen iris-filterbar' }, moreBtn);
+      const chipsEl = h('span', { class: 'iris-filterbar', style: 'margin:0', hidden: on ? true : null }, m.chips.map(mk));
       bar.append(chipsEl); const st = m._search.closest('table'); st.after(bar); els.push(bar);
     }
     if (m.summary) {
@@ -699,6 +698,38 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const el = h('section', { class: 'iris-gen iris-panel', 'aria-label': m.title || 'Record' }, siblingTabs(),
       m.title ? h('p', { class: 'iris-kicker' }, m.title) : null, h('h1', {}, m.name || m.title || m.id), m.id ? h('div', { class: 'iris-meta' }, h('span', {}, m.id)) : null);
     recordAnchor(m).before(el); return [el];
+  }
+
+
+  // ---------- record without tabs (K9) ----------
+  const PLAIN_BTNS = [['Back', /^back$/i, 'iris-ghost'], ['Clear', /^clear$/i, 'iris-ghost'], ['Delete', /^delete$/i, 'iris-danger'], ['Save', /^save$/i, 'iris-pri']];
+  function readPlain() {
+    const td = titleTd(); if (!td) return { missing: 'the page title' };
+    const title = txt(td); const all = $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && !inAimsChrome(b));
+    const ids = {}; const btns = [];
+    const stem = (id) => String(id).replace(/(Top|Bot|Bottom|T|B)$/, '').toLowerCase();
+    PLAIN_BTNS.forEach(([k, re]) => { const els = all.filter(b => b.id && re.test(ctlLabel(b).trim())); if (!els.length) return;
+      ids[k] = els[0].id; els.filter(e => stem(e.id) === stem(els[0].id)).forEach(e => btns.push(e)); });
+    const name = fieldByLabel(title) || fieldByLabel('Name') || fieldByLabel('Full Name') || fieldByLabel('Company') || '';
+    let id = decodeURIComponent(STRID);
+    if (!id) { const l = $$('td.clsFormLabelTD').find(t => notOurs(t) && /^ID\b/i.test(txt(t))); const f = l && l.nextElementSibling && l.nextElementSibling.querySelector('input'); id = f ? val(f) : ''; }
+    const off = PLAIN_BTNS.map(([k]) => { const t = ids[k] && document.getElementById(ids[k]); return !t ? 'x' : isOff(t) ? '1' : '0'; }).join('');
+    return { title, name, id, ids, off, _td: td, _btns: btns };
+  }
+  function applyPlain(m) {
+    hideTitle(m._td);
+    m._btns.forEach(b => { b.classList.add('iris-hide'); const tr = b.closest('tr');
+      if (tr && Array.from(tr.querySelectorAll('input,select,textarea,a,button')).every(c => m._btns.includes(c))) tr.classList.add('iris-hide'); });
+  }
+  function buildPlain(m) {
+    const find = (k) => () => (m.ids[k] ? document.getElementById(m.ids[k]) : null);
+    const acts = PLAIN_BTNS.filter(([k]) => m.ids[k]).map(([k, , cls]) => k === 'Delete' ? guardBtn(find(k), 'Delete', 'Click again to delete', cls)
+      : proxy(find(k), k, { primary: cls === 'iris-pri', cls }));
+    const tabs = siblingTabs(); const els = [];
+    if (tabs) { const t = h('div', { class: 'iris-gen iris-head' }, tabs); m._td.closest('table').before(t); els.push(t); }
+    const head = h('div', { class: 'iris-gen iris-head iris-rec' }, h('div', { class: 'iris-headrow' }, h('div', {}, kickerEl() || h('p', { class: 'iris-kicker' }, m.title), h('h1', {}, m.name || m.title),
+      m.id ? h('div', { class: 'iris-meta' }, h('span', {}, m.id)) : null), acts.length ? h('div', { class: 'iris-headact' }, acts) : null));
+    m._td.closest('table').before(head); els.push(head); return els;
   }
 
   // ---------- home (B16) ----------
@@ -844,7 +875,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     let timer = null;
     const reset = () => { clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove('iris-armed'); };
     b.addEventListener('click', () => {
-      if (timer) { reset(); const t = find(); if (t && !isOff(t)) t.click(); return; }
+      if (timer) { reset(); const t = find(); if (t && !isOff(t)) passThrough(t); return; }
       b.textContent = armedLabel; b.classList.add('iris-armed'); timer = setTimeout(reset, GUARD_MS);
     });
     return b;
@@ -1012,10 +1043,291 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     return els;
   }
 
+  const R4_CSS = `
+/* ===== Release 4 (D92): one component set for page content ===== */
+:where(input[type=submit],input[type=button]){border:1.5px solid var(--iss-maroon);border-radius:999px;background:#fff;color:var(--iss-maroon);font-weight:600;padding:5px 14px;cursor:pointer;margin:2px}
+.iris-btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 18px;border-radius:999px;font:600 15px/1 var(--iss-font);cursor:pointer;margin:0;box-sizing:border-box;white-space:nowrap;border:1.5px solid transparent;text-decoration:none}
+input.iris-btn,button.iris-btn{margin:2px 6px 2px 0}
+.iris-btn.iris-sm{height:32px;padding:0 14px;font-size:13px}
+.iris-btn.iris-pri,input.iris-aims-pri,button.iris-aims-pri{background:var(--iss-maroon)!important;color:#fff!important;border-color:var(--iss-maroon)!important}
+.iris-btn.iris-pri:hover:not([disabled]),input.iris-aims-pri:hover:not([disabled]){background:var(--iss-maroon-hover)!important;border-color:var(--iss-maroon-hover)!important}
+.iris-btn.iris-pri:active:not([disabled]){background:var(--iss-maroon-press)!important}
+.iris-btn.iris-sec{background:#fff;color:var(--iss-maroon);border-color:var(--iss-maroon)}
+.iris-btn.iris-sec:hover:not([disabled]){box-shadow:0 0 0 3px var(--tint-maroon)}
+.iris-btn.iris-ghost{background:transparent;color:var(--iss-maroon);border-color:transparent}
+.iris-btn.iris-ghost:hover:not([disabled]){background:var(--tint-maroon)}
+.iris-btn.iris-danger{background:transparent;color:var(--iss-orange-text);border-color:transparent}
+.iris-btn.iris-danger:hover:not([disabled]){background:var(--tint-orange)}
+.iris-btn[disabled]{background:#fff!important;color:var(--text-muted)!important;border-color:var(--border-subtle)!important;cursor:not-allowed}
+.iris-btn.iris-armed,input.iris-armed,a.iris-armed{background:var(--tint-orange)!important;border-color:var(--iss-orange)!important;color:var(--iss-charcoal)!important}
+.iris-chip{display:inline-flex;align-items:center;height:32px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:999px;padding:0 12px;font:500 13px var(--iss-font);background:#fff;color:var(--iss-navy);cursor:pointer}
+.iris-chip:hover{background:var(--tint-maroon)}
+.iris-badge,.iris-state{font-size:12px;font-weight:600}
+.iris-c-hide{display:none!important}
+/* forms: K10 K11 */
+body input[type=text],body input[type=password],body input[type=email],body input[type=number],body input:not([type]),body select:not([multiple]):not([size]){height:36px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:0 10px;font:400 14px var(--iss-font);color:var(--iss-charcoal);background-color:#fff}
+body textarea{box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font:400 14px var(--iss-font);color:var(--iss-charcoal);background:#fff}
+body select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238B1B3F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+body input.dxeEditArea,body input.dxeEditAreaSys{height:auto;border:0!important;border-radius:0;padding:0 10px;box-shadow:none!important;background:transparent}
+body input[type=text]:focus,body input[type=password]:focus,body input:not([type]):focus,body select:focus,body textarea:focus{border-color:var(--iss-maroon);box-shadow:0 0 0 3px rgba(139,27,63,.18);outline:none}
+body input[readonly]:not(.dxeEditArea),body input.clsReadOnly{border:0;background:transparent;padding-left:0;box-shadow:none}
+body input[readonly]:focus-visible{outline:2px solid var(--iss-maroon);outline-offset:2px}
+input[type=checkbox],input[type=radio]{width:16px;height:16px;accent-color:var(--iss-maroon);vertical-align:middle;margin:0 6px 0 0}
+td.clsFormLabelTD{background:transparent!important;border:0!important;border-bottom:0!important;font:500 13px/1.4 var(--iss-font);color:#4a4a4a;padding:8px 12px 8px 0}
+td.clsFormUITD{border:0!important;padding:6px 0}
+.clsFormLabelCompCPE{color:#4a4a4a!important;font:500 13px/1.4 var(--iss-font)}
+.iris-req{color:var(--iss-maroon);margin-left:3px;font-weight:600}
+td.clsFormSubHeader,td.iris-subhead{background:transparent!important;color:var(--iss-navy)!important;font:600 16px/1.3 var(--iss-font)!important;border:0!important;border-top:1px solid var(--border-subtle)!important;padding:20px 0 8px!important;letter-spacing:0;text-transform:none}
+/* search row: K5 */
+td.iris-search-cell{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0}
+td.iris-search-cell>select{order:-1}
+input.iris-search-field{min-width:320px;padding-left:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='5' fill='none' stroke='%236b6b6b' stroke-width='1.6'/%3E%3Cpath d='M11 11l4 4' stroke='%236b6b6b' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:12px center}
+body input[type=text].iris-search-field{min-width:320px;padding-left:36px}
+.iris-search-btn{margin:0!important}
+.iris-lookup{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--iss-maroon);cursor:pointer;vertical-align:middle;margin-left:6px}
+.iris-lookup:hover{background:var(--tint-maroon)}
+.iris-lookup svg{width:18px;height:18px}
+#btnSearch{background:var(--iss-maroon)!important;color:#fff!important;border:0!important;border-radius:999px!important}
+#btnSearch:hover{background:var(--iss-maroon-hover)!important}
+/* table: K1 */
+.dxgvControl:not(.dxpc-content .dxgvControl):not(.dxpcDropDown .dxgvControl){container-type:inline-size}
+.dxgvControl{display:block;overflow-x:auto;max-width:100%;width:100%!important;border-collapse:separate;background:#fff!important;border:1px solid var(--border-subtle)!important;border-radius:12px;font-family:var(--iss-font);font-size:14px;box-sizing:border-box}
+.iris-toolbar+.dxgvControl{border-top-left-radius:0;border-top-right-radius:0}
+.dxgvCSD,.dxgvControl [id$="_DXCSD"],.dxgvHSDC,.dxgvControl [id$="_DXHeaderTable"]{width:auto!important;min-width:100%;height:auto!important;max-height:none!important;min-height:0;overflow:visible!important;border:0!important}
+.dxgvFSDC:not(:has(tr.dxgvFooter)),.dxgvFCSD{display:none!important}
+.dxgvFSDC:has(tr.dxgvFooter){overflow:visible!important;height:auto!important;width:auto!important}
+.dxgvPagerTopPanel,.dxgvPagerBottomPanel{position:sticky;left:0;width:100cqw;box-sizing:border-box}
+.dxpc-content .dxgvPagerTopPanel,.dxpc-content .dxgvPagerBottomPanel,.dxpcDropDown .dxgvPagerBottomPanel{width:auto}
+.dxKBSW{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
+table.dxgvTable,.dxgvControl table[id$="_DXMainTable"]{border-collapse:separate!important;border-spacing:0;width:100%}
+.dxgvControl tr[id*="DXHeadersRow"]>td,.dxgvControl td.dxgvHeader{position:sticky;top:0;z-index:2;background:#fff!important;color:#5a6b78!important;font:600 12px/1.2 var(--iss-font)!important;text-transform:uppercase;letter-spacing:.06em;padding:0 12px!important;height:40px;box-sizing:border-box;border:0!important;border-bottom:1px solid var(--border-subtle)!important;text-align:left;white-space:nowrap;vertical-align:middle}
+.dxgvControl tr[id*="DXHeadersRow"]>td.iris-num,.dxgvControl td.dxgvHeader.iris-num{text-align:right}
+.dxgvControl td.dxgvHeader img{vertical-align:middle}
+.iris-sortable:hover::after{content:' ↕';opacity:.5}
+td.iris-sort-asc::after{content:' ▲';font-size:10px;color:var(--iss-maroon)}
+td.iris-sort-desc::after{content:' ▼';font-size:10px;color:var(--iss-maroon)}
+.dxgvControl tr.dxgvDataRow>td,.dxgvControl td.dxgv{height:44px;box-sizing:border-box;padding:0 12px!important;border:0!important;border-bottom:1px solid var(--border-subtle)!important;background:transparent!important;color:var(--iss-charcoal);font:400 14px/1.3 var(--iss-font);vertical-align:middle}
+.dxgvControl td.dxgvFixedColumn,.dxgvControl td.dxgvHeader.dxgvFixedColumn{background:#fff!important}
+.dxgvControl tr.dxgvDataRow:hover>td{background:var(--tint-warm)!important}
+.dxgvControl tr.dxgvSelectedRow>td{background:var(--tint-maroon)!important}
+.dxgvControl tr.dxgvDataRow td a{color:var(--iss-maroon);font-weight:600;text-decoration:none}
+.dxgvControl tr.dxgvDataRow td a:hover,.dxgvControl tr.dxgvDataRow td a:focus-visible{text-decoration:underline}
+td.iris-num,.dxgvControl tr.dxgvDataRow>td.iris-num{text-align:right!important;font-variant-numeric:tabular-nums!important}
+td.iris-date,.dxgvControl td.iris-date{white-space:nowrap!important}
+.dxgvControl td.dxgvCommandColumn{width:40px}
+.dxgvControl tr.dxgvFooter,.dxgvControl tr.dxgvFooter>td{background:transparent!important;border:0!important}
+.dxgvControl tr.dxgvFooter.iris-empty-foot{display:none}
+.dxgvControl [class*="CheckBoxUnchecked"],.dxgvControl [class*="CheckBoxChecked"],.dxgvControl [class*="CheckBoxGrayed"]{display:inline-block;width:16px;height:16px;box-sizing:border-box;border:1.5px solid var(--border-strong);border-radius:4px;background:#fff!important;vertical-align:middle;cursor:pointer;padding:0}
+.dxgvControl [class*="CheckBoxChecked"]{background:var(--iss-maroon) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat!important;border-color:var(--iss-maroon)}
+.dxgvControl [class*="CheckBoxGrayed"]{background:var(--iss-maroon) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center/12px no-repeat!important;border-color:var(--iss-maroon)}
+.iris-st{display:inline-flex}
+.iris-empty-c{padding:32px 16px;text-align:center;font-family:var(--iss-font)}
+.iris-empty-c strong{display:block;font:600 16px var(--iss-font);color:var(--iss-navy)}
+.iris-empty-c span{display:block;margin-top:4px;font:400 14px var(--iss-font);color:var(--text-muted)}
+/* loading: K3 */
+.dxgvLoadingPanel,.dxlpLoadingPanel{background:#fff!important;border:1px solid var(--border-subtle)!important;border-radius:12px!important;box-shadow:0 6px 24px rgba(35,55,70,.16);padding:12px 18px!important;font:500 14px var(--iss-font)!important;color:var(--iss-navy)!important}
+.dxlpLoadingPanel img,.dxgvLoadingPanel img{display:none!important}
+table.dxgvLoadingPanel,table.dxlpLoadingPanel{border-collapse:separate!important}
+.dxlpLoadingPanel td:first-child::before,.dxgvLoadingPanel td:first-child::before{content:'';display:block;width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2.5px solid var(--tint-maroon);border-top-color:var(--iss-maroon);animation:iris-spin .8s linear infinite}
+.dxgvLoadingDiv,.dxlpLoadingDiv{background:#fff!important;opacity:.6!important}
+@keyframes iris-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.dxlpLoadingPanel td:first-child::before,.dxgvLoadingPanel td:first-child::before{animation:none}}
+/* pager: K4 */
+.dxgvControl:has(.dxgvPagerBottomPanel) .dxgvPagerTopPanel{display:none!important}
+.dxgvPagerBottomPanel{background:transparent!important;border:0!important;border-top:1px solid var(--border-subtle)!important;padding:10px 16px!important}
+.dxpLite{display:flex!important;align-items:center;justify-content:flex-end;gap:4px;font:400 14px var(--iss-font);background:transparent!important;padding:0!important}
+.dxpLite .dxp-summary{margin-right:auto;font-weight:500;color:var(--text-muted)}
+.dxpLite .dxp-num,.dxpLite .dxp-button,.dxpLite .dxp-ellip{display:inline-flex!important;align-items:center;justify-content:center;width:32px;height:32px;box-sizing:border-box;border-radius:8px;color:var(--iss-navy)!important;font:600 14px var(--iss-font);text-decoration:none;padding:0!important;margin:0!important;background:transparent!important;border:0!important}
+.dxpLite a.dxp-num:hover,.dxpLite a.dxp-button:hover{background:var(--tint-maroon)!important}
+.dxpLite .dxp-current{background:var(--tint-maroon)!important;color:var(--iss-maroon)!important}
+.dxpLite .dxp-button img{position:absolute!important;width:1px!important;height:1px!important;clip:rect(0 0 0 0)!important;overflow:hidden}
+.dxpLite .dxp-button::after{font-size:18px;line-height:1}
+.dxpLite .dxp-button:has(img[class*="Prev"])::after{content:'‹'}
+.dxpLite .dxp-button:has(img[class*="Next"])::after{content:'›'}
+.dxpLite .dxp-disabledButton{color:#9a9a9a!important;pointer-events:none}
+/* bulk toolbar: K7 */
+.iris-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 16px;background:#fff;border:1px solid var(--border-subtle);border-bottom:0;border-radius:12px 12px 0 0;font-family:var(--iss-font);margin-top:8px}
+.iris-toolbar .iris-tb-text{font-size:14px;color:var(--text-muted)}
+.iris-toolbar .iris-tb-text.iris-on{color:var(--iss-navy);font-weight:600}
+.iris-toolbar .iris-tb-btns{display:flex;flex-wrap:wrap;gap:8px}
+body:not(.iris-show-grid) .iris-toolbar.iris-in-list{display:none!important}
+/* record header: K9 */
+.iris-head.iris-rec{position:sticky;top:0;z-index:20;background:var(--tint-warm);padding:8px 0}
+.iris-head .iris-headact{display:flex;gap:8px;flex-wrap:wrap}
+/* tabs: K14 */
+li.dxtc-spacer,li.dxtc-leftIndent{display:none!important}
+ul:has(>.dxtc-tab),ul:has(>.dxtc-activeTab),.dxtc-strip{display:flex!important;flex-wrap:wrap;gap:4px;list-style:none;margin:0 0 12px!important;padding:0!important;border-bottom:1px solid var(--border-subtle)!important;background:transparent!important}
+.dxtc-tab,.dxtc-activeTab{background:none!important;background-image:none!important;border:0!important;border-bottom:3px solid transparent!important;border-radius:0!important;padding:0!important;margin:0!important}
+.dxtc-tab *,.dxtc-link,.dxtc-link *{font:600 14px var(--iss-font)!important;color:var(--iss-navy)!important;text-decoration:none!important}
+.dxtc-tab a,.dxtc-activeTab>*{display:block;padding:8px 14px}
+.dxtc-tab:hover{background:var(--tint-maroon)!important}
+.dxtc-activeTab{border-bottom-color:var(--iss-maroon)!important}
+.dxtc-activeTab,.dxtc-activeTab *{font:600 14px var(--iss-font)!important;color:var(--iss-maroon)!important}
+/* date edit and calendar: K12 */
+table.dxeButtonEdit{height:36px;box-sizing:border-box;border:1px solid var(--border-strong)!important;border-radius:8px!important;border-collapse:separate!important;border-spacing:0;background:#fff!important;overflow:hidden}
+table.dxeButtonEdit td.dxic{border:0!important;background:transparent!important;padding:0}
+table.dxeButtonEdit td.dxeButton{width:36px;cursor:pointer}
+table.dxeButtonEdit:focus-within{border-color:var(--iss-maroon)!important;box-shadow:0 0 0 3px rgba(139,27,63,.18)}
+table.dxeButtonEdit.iris-date td.dxeButton{background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='12' height='11' rx='2' fill='none' stroke='%238B1B3F' stroke-width='1.5'/%3E%3Cpath d='M2 7h12M5 1.5v3M11 1.5v3' stroke='%238B1B3F' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center!important;border:0!important}
+table.dxeButtonEdit.iris-combo td.dxeButton{background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238B1B3F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center!important;border:0!important}
+table.dxeButtonEdit.iris-date td.dxeButton img,table.dxeButtonEdit.iris-combo td.dxeButton img{display:none!important}
+.dxpcDropDown{background:#fff!important;border:1px solid var(--border-subtle)!important;border-radius:12px!important;box-shadow:0 8px 28px rgba(35,55,70,.18);padding:8px!important}
+.dxpcDropDown .dxpc-mainDiv{background:#fff!important;border:0!important;border-radius:12px!important;box-shadow:none!important}
+.dxeCalendarDayHeader,.dxeCalendarWeekNumber{color:var(--text-muted)!important;font-size:12px!important}
+.dxeCalendar td.dxeCalendarOtherMonth{color:var(--text-muted,#6b6b6b)!important}
+.dxeCalendarHeader{font-weight:600;color:var(--iss-navy)}
+.dxeCalendarButton{color:var(--iss-maroon)!important;font-weight:600}
+.dxeCalendar{background:#fff!important;border:0!important;border-radius:12px;font:400 13px var(--iss-font);color:var(--iss-charcoal)}
+.dxeCalendar td{text-align:center;width:34px;height:34px;box-sizing:border-box;padding:0}
+.dxeCalendar td.dxeCalendarSelected{background:var(--iss-maroon)!important;color:#fff!important;border-radius:50%!important}
+.dxeCalendar td.dxeCalendarToday{border:1px solid var(--iss-maroon)!important;border-radius:50%!important}
+@media (max-width:700px){.iris-btn,.iris-btn.iris-sm{height:44px}.iris-toolbar{padding:10px 12px}}
+@media (max-width:1099.98px){.iris-head.iris-rec{top:52px}}`;
+  document.head.append(h('style', { id: 'iris-skin-r4', text: R4_CSS }));
+
+  // =====================================================================
+  // Release 4 (D92, proposals/aims-components.md K0 to K17): one component set for page content. Mostly CSS (R4_CSS); the
+  // pieces below add what CSS cannot: status badges, the bulk toolbar, the open search field, lookup buttons, the record
+  // header. Nothing is moved and no value is changed; every added control clicks AIMS's own control, found at click time.
+  // =====================================================================
+  const SVG_SEARCH = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = '<circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'; return s; };
+  const aimsGrids = () => $$('.dxgvControl').filter(notOurs);
+  const gridPrefix = (id) => { const p = String(id || '').replace(/GVResult$/, ''); return p !== id ? p : String(id || '').replace(/[^_]+$/, ''); };
+  // a click on a guarded AIMS control that our own button already confirmed goes straight through AIMS's document guard
+  function passThrough(t) { t.__irisArmed = { at: Date.now(), note: document.createComment('') }; t.click(); }
+  // A second-click button (bulk toolbar, record header): the first click only arms it, the second within 5 s clicks AIMS's control.
+  function guardBtn(find, label, armedLabel, cls) {
+    const target = find(); const off = !target || isOff(target);
+    const b = h('button', { type: 'button', class: 'iris-btn ' + cls, disabled: off ? true : null, title: !target ? 'Not available on this page in AIMS' : (off ? 'AIMS has this switched off at this step' : null) }, label);
+    let timer = null;
+    const reset = () => { clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove('iris-armed'); };
+    b.addEventListener('click', () => {
+      if (timer) { reset(); const t = find(); if (t && !isOff(t)) passThrough(t); return; }
+      b.textContent = armedLabel; b.classList.add('iris-armed'); timer = setTimeout(reset, GUARD_MS);
+    });
+    return b;
+  }
+  const statusMap = () => { const m = {}; $$('select[id$="_cboRStatus"],select[id$="_cboStatus"]').forEach(s => Array.from(s.options).forEach(o => { const x = /^\s*([A-Za-z0-9])\s*-\s*(.+?)\s*$/.exec(o.text); if (x && !(x[1].toUpperCase() in m)) m[x[1].toUpperCase()] = x[2]; })); return m; };
+  const NUM_SKIP = /(^|\s)(id|code|tel|phone|nric.*|passport.*|e-?mail)(\s|$)/i;
+  function enhanceGrid(g) {
+    const cols = gridCols(g); const rows = $$('tr[id*="DXDataRow"]', g); const hdr = g.querySelector('tr[id*="DXHeadersRow"]');
+    const cellsAt = (i) => rows.map(r => r.cells[i]).filter(Boolean);
+    // S/No is only a row count
+    if ('S/No' in cols) { const i = cols['S/No']; if (hdr && hdr.cells[i]) hdr.cells[i].classList.add('iris-c-hide'); cellsAt(i).forEach(c => c.classList.add('iris-c-hide')); }
+    if (hdr) Array.from(hdr.cells).forEach((c, i) => {
+      const t = (c.textContent || '').replace(/\s+/g, ' ').trim(); if (!t || t === 'S/No') return;
+      const img = c.querySelector('img'); const alt = img ? (img.alt || '') + ' ' + img.className : '';
+      if (/ascending|sortup/i.test(alt) && !/descending/i.test(alt)) { c.classList.add('iris-sort-asc'); img.classList.add('iris-c-hide'); }
+      else if (/descending|sortdown/i.test(alt)) { c.classList.add('iris-sort-desc'); img.classList.add('iris-c-hide'); }
+      else if (!c.querySelector('input,[class*="CheckBox"]')) c.classList.add('iris-sortable');
+      const body = cellsAt(i); const vals = body.map(x => (x.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (vals.length && !NUM_SKIP.test(t) && vals.every(v => /^-?[\d,]+(\.\d+)?$/.test(v))) { c.classList.add('iris-num'); body.forEach(x => x.classList.add('iris-num')); }
+      body.forEach(x => { if (/^\d{1,2}-\d{1,2}-\d{4}(\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AP]M)?)?$/i.test((x.textContent || '').trim())) x.classList.add('iris-date'); });
+    });
+    // one-letter status codes show as a badge with AIMS's own label
+    const si = cols.Status;
+    if (si !== undefined) { const map = statusMap(); cellsAt(si).forEach(c => {
+      if (c.querySelector('.iris-st')) return; const t = (c.textContent || '').replace(/\s+/g, ' ').trim(); if (!/^[A-Za-z]$/.test(t)) return;
+      const nodes = Array.from(c.childNodes).filter(n => n.nodeType === 3 && n.nodeValue.trim()); if (nodes.length !== 1 || c.children.length) return;
+      nodes[0].nodeValue = ''; c.append(h('span', { class: 'iris-badge iris-st' }, map[t.toUpperCase()] || t)); }); }
+    $$('tr.dxgvFooter', g).forEach(f => f.classList.toggle('iris-empty-foot', !(f.textContent || '').trim()));
+    // empty grid, and the page summary as "Page 1 of 2 · 12 items"
+    $$('tr.dxgvEmptyDataRow', g).forEach(tr => { if (tr.querySelector('.iris-empty-c')) return; const td = tr.cells[0]; if (!td) return;
+      Array.from(td.children).forEach(c => c.classList.add('iris-c-hide')); td.append(h('div', { class: 'iris-empty-c' }, h('strong', {}, 'Nothing matches this search.'), h('span', {}, 'Change the search or filters above.'))); });
+    $$('.dxpLite .dxp-summary', g).forEach(b => { b.childNodes.forEach(n => { if (n.nodeType === 3) n.nodeValue = n.nodeValue.replace(/\s*\((\d[\d,]*)\s+(items?)\)/, ' · $1 $2'); }); });
+  }
+  // ---- bulk toolbar (K7) ----
+  const BULK = [['Active', 'Set active', 'iris-sec'], ['Archive', 'Archive', 'iris-sec'], ['Delete', 'Delete', 'iris-danger']];
+  // AIMS names the bottom links lBn<Key>Bot, and the bottom Active one lBnActiveTopBot
+  const bulkLinks = (pre, key) => $$('a[id^="' + pre + 'lBn' + key + '"]');
+  const bulkFind = (pre, key) => () => { const l = bulkLinks(pre, key); return l.find(e => /Top$/.test(e.id) && !isOff(e)) || l.find(e => !isOff(e)) || l[0] || null; };
+  function selected(g) {
+    const rows = $$('tr[id*="DXDataRow"]', g); let n = 0, known = false;
+    rows.forEach(r => { const c0 = r.querySelector('td.dxgvCommandColumn') || r; const cb = c0.querySelector('input[type=checkbox]'); const sp = c0.querySelector('[class*="CheckBoxChecked"],[class*="CheckBoxUnchecked"]');
+      if (cb) { known = true; if (cb.checked) n++; } else if (sp) { known = true; if (/CheckBoxChecked/.test(sp.className)) n++; } });
+    return known ? n : null;
+  }
+  function updateCount(tb, g) {
+    const n = selected(g); const t = tb.querySelector('.iris-tb-text'); if (!t) return;
+    const s = n ? n + ' selected' : 'Tick rows to set them active, archive or delete them';
+    if (t.textContent !== s) t.textContent = s; t.classList.toggle('iris-on', !!n);
+  }
+  function toolbarFor(g) {
+    const pre = gridPrefix(g.id); const acts = BULK.filter(([k]) => bulkLinks(pre, k).length);
+    const hasBox = selected(g) !== null;
+    let tb = g.previousElementSibling && g.previousElementSibling.classList.contains('iris-toolbar') ? g.previousElementSibling : null;
+    const sig = acts.map(a => a[0] + (bulkLinks(pre, a[0]).every(isOff) ? 0 : 1)).join(',') + '|' + hasBox;
+    if (!acts.length || !hasBox) { if (tb) tb.remove(); BULK.forEach(([k]) => bulkLinks(pre, k).forEach(e => e.classList.remove('iris-c-hide'))); return; }
+    // AIMS's own link rows go; the bars between the links go with them
+    BULK.forEach(([k]) => bulkLinks(pre, k).forEach(e => { e.classList.add('iris-c-hide');
+      [e.previousSibling, e.nextSibling].forEach(n => { if (n && n.nodeType === 3 && /\|/.test(n.nodeValue) && /^[\s|]+$/.test(n.nodeValue)) n.nodeValue = ' '; }); }));
+    if (tb && tb.dataset.sig === sig) { updateCount(tb, g); return; }
+    if (tb) tb.remove();
+    tb = h('div', { class: 'iris-toolbar' + (PAGE === 'list' ? ' iris-in-list' : ''), 'data-sig': sig, role: 'group', 'aria-label': 'Actions for ticked rows' }, h('span', { class: 'iris-tb-text', 'aria-live': 'polite' }, 'Tick rows to set them active, archive or delete them'),
+      h('div', { class: 'iris-tb-btns' }, acts.map(([k, label, cls]) => k === 'Active'
+        ? h('button', { type: 'button', class: 'iris-btn iris-sm ' + cls, onclick: () => { const t = bulkFind(pre, k)(); if (t && !isOff(t)) t.click(); } }, label)
+        : guardBtn(bulkFind(pre, k), label, 'Click again to ' + label.toLowerCase(), 'iris-sm ' + cls))));
+    g.before(tb); updateCount(tb, g);
+  }
+  // ---- open search field (K5) ----
+  function searchRows() {
+    $$('input[id$="_txtSearch1"]').filter(f => notOurs(f) && !inAimsChrome(f)).forEach(f => {
+      if (f.classList.contains('iris-search-field')) return;
+      const pre = f.id.replace(/txtSearch1$/, ''); const img = document.getElementById(pre + 'ImgBnSearch'); const sel = document.getElementById(pre + 'cboSearchKey1');
+      const cell = f.closest('td');
+      if (!img || img.type !== 'image') { warnText('ISS AIMS restyle: the Search button was not found, so the search row is shown as AIMS drew it.'); return; }
+      const names = sel ? Array.from(sel.options).map(o => o.text.trim()).filter(t => t && !/^--/.test(t)) : [];
+      const ph = !names.length ? 'Search' : 'Search by ' + (names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1]);
+      f.placeholder = ph; f.setAttribute('aria-label', 'Search'); f.classList.add('iris-search-field');
+      if (cell) { cell.classList.add('iris-search-cell'); const lab = cell.previousElementSibling; if (lab && /^Search\s*:?$/.test(txt(lab))) lab.classList.add('iris-c-hide'); }
+      img.classList.add('iris-c-hide');
+      const go = () => { const t = document.getElementById(pre + 'ImgBnSearch'); if (t && !isOff(t)) t.click(); };
+      f.after(h('button', { type: 'button', class: 'iris-btn iris-sec iris-search-btn', onclick: go }, 'Search'));
+      f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    });
+  }
+  // ---- lookup buttons (K16) ----
+  function lookups() {
+    $$('input[type=image]').filter(i => i.id && notOurs(i) && !inAimsChrome(i) && !i.classList.contains('iris-c-hide') && /find\.gif/i.test(i.getAttribute('src') || '')).forEach(i => {
+      const row = i.closest('tr'); const lab = row && row.querySelector('td.clsFormLabelTD'); const name = lab ? txt(lab).replace(/\s*required$/i, '').replace(/[*:]+\s*$/, '').trim() : '';
+      const id = i.id; const label = 'Look up' + (name ? ' ' + name : '');
+      const b = h('button', { type: 'button', class: 'iris-lookup', 'aria-label': label, title: label, onclick: () => { const t = id ? document.getElementById(id) : null; if (t && !isOff(t)) t.click(); } }, SVG_SEARCH());
+      i.classList.add('iris-c-hide'); i.after(b);
+    });
+  }
+  // ---- buttons (K8): AIMS's own buttons get the four variants in two sizes ----
+  function aimsButtons() {
+    $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && !inAimsChrome(b) && !b.closest('#iris-nav,#iris-set,#iris-topbar,.iris-toolbar') && !b.classList.contains('iris-btn') && !b.classList.contains('iris-lookup') && !b.classList.contains('iris-chip')).forEach(b => {
+      const l = ctlLabel(b).trim(); let v = 'iris-sec iris-sm';
+      if (/^(save|generate|new\b|approve)/i.test(l)) v = 'iris-pri'; else if (/^(delete|reject)/i.test(l)) v = 'iris-danger'; else if (/^(clear|cancel|refresh|back)/i.test(l)) v = 'iris-ghost';
+      b.classList.add('iris-btn'); v.split(' ').forEach(c => b.classList.add(c));
+    });
+  }
+  // ---- required marks and section bars (K10, K11) ----
+  function forms() {
+    $$('.clsFormLabelCompCPE,td.clsFormLabelTD').filter(notOurs).forEach(l => {
+      if (l.querySelector('.iris-req') || (l.matches('td') && l.querySelector('.clsFormLabelCompCPE'))) return;
+      const w = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); let last = null, n; while ((n = w.nextNode())) if (n.nodeValue.trim()) last = n;
+      if (!last || !/\*\*\s*$/.test(last.nodeValue)) return;
+      last.nodeValue = last.nodeValue.replace(/\s*\*\*\s*$/, ' ');
+      l.append(h('span', { class: 'iris-req', 'aria-hidden': 'true' }, '*'), h('span', { class: 'iris-vh' }, ' required'));
+    });
+    $$('table.dxeButtonEdit').filter(notOurs).forEach(t => { const btns = t.querySelectorAll('td.dxeButton'); if (btns.length !== 1 || t.classList.contains('iris-date') || t.classList.contains('iris-combo')) return;
+      const k = document.getElementById(t.id + '_DDD_C') || /date/i.test(t.id) ? 'iris-date' : (document.getElementById(t.id + '_DDD_L') ? 'iris-combo' : ''); if (k) t.classList.add(k); });
+    $$('td.clsFormHeaderTable').filter(notOurs).slice(1).forEach(td => td.classList.add('iris-subhead'));
+  }
+  function components() {
+    aimsGrids().forEach(g => { try { enhanceGrid(g); toolbarFor(g); } catch (e) { warnText('ISS AIMS restyle: a table could not be restyled (' + (e && e.message) + ').'); } });
+    searchRows(); lookups(); aimsButtons(); forms();
+  }
+  const recount = () => setTimeout(() => $$('.iris-toolbar').forEach(tb => { const g = tb.nextElementSibling; if (g) updateCount(tb, g); }), 40);
+  document.addEventListener('click', recount); document.addEventListener('change', recount);
+
   // ---------- layout render, rebuilt after AIMS's partial updates ----------
   const LAYOUTS = {
     find: [readFind, applyFind, buildFind], report: [readReport, applyReport, buildReport], record: [readRecord, applyRecord, buildRecord],
-    home: [readHome, null, buildHome], family: [readFamily, applyFamily, buildFamily], intake: [readIntake, applyFind, buildIntake], enrolList: [readEnrolList, applyEnrolList, buildEnrolList], enrolRecord: [readEnrolRecord, applyEnrolRecord, buildEnrolRecord] };
+    home: [readHome, null, buildHome], family: [readFamily, applyFamily, buildFamily], intake: [readIntake, applyFind, buildIntake], enrolList: [readEnrolList, applyEnrolList, buildEnrolList], enrolRecord: [readEnrolRecord, applyEnrolRecord, buildEnrolRecord], plainRecord: [readPlain, applyPlain, buildPlain] };
   let genEls = [], genSig = null;
   function renderLayout(kind) {
     const [read, apply, build] = LAYOUTS[kind];
@@ -1060,7 +1372,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const main = $('table[id$="_CtrlAppSearch1_GVResult_DXMainTable"]');
     const appStatus = $('select[id$="_CtrlAppSearch1_cboAppStatus"]');
     if (!grid || !hdrRow || !main || !appStatus) return { missing: !grid || !main ? 'the applications grid' : (!hdrRow ? 'the grid headers' : 'the Application Status filter') };
-    const cols = {}; Array.from(hdrRow.cells).forEach((c, i) => { const t = txt(c); if (t && !(t in cols)) cols[t] = i; });
+    const cols = {}; Array.from(hdrRow.cells).forEach((c, i) => { const t = htxt(c); if (t && !(t in cols)) cols[t] = i; });
     const need = ['App ID', 'Date', 'Full Name', 'Intake ID', 'Mode of Application', 'Approval', 'Cond. Offer', 'Confirmation', 'App Status'];
     const lack = need.filter(n => !(n in cols)); if (lack.length) return { missing: 'grid columns ' + lack.join(', ') };
     const rows = $$('tr[id*="_GVResult_DXDataRow"]', main).map((tr) => {
@@ -1122,7 +1434,8 @@ body:not(.iris-show-filters) td.legacy-grid-mobile-host > div[id$="_PnProgType"]
 body:not(.iris-show-filters) td.legacy-grid-mobile-host > div[id$="_PnCboAppStatus"],
 body:not(.iris-show-filters) td.legacy-grid-mobile-host > div[id$="_PnSalesConsultant"],
 body:not(.iris-show-grid) table[id$="_CtrlAppSearch1_GVResult"]{display:none!important}
-td.legacy-grid-mobile-host > table#Table1{display:none}`;
+td.legacy-grid-mobile-host > table#Table1{display:none}
+body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:not(.iris-show-grid) input[id$="_CtrlAppSearch1_BnNewTop"]{display:none!important}`;
 
   // ---------- application record ----------
   const PATH = [
@@ -1142,7 +1455,7 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
     const tabs = {}; for (let i = 0; i < 40; i++) { const t = document.getElementById(tc.id + '_T' + i + 'T') || document.getElementById(tc.id + '_AT' + i); if (t) { const n = txt(t) || t.textContent.trim(); if (n) tabs[n.replace(/\s+/g, ' ')] = i; } }
     const ctr = (() => {
       const hdr = $('[id*="CtrlAppStudContract1"][id*="DXHeadersRow0"]'); const cols = {};
-      if (hdr) Array.from(hdr.cells).forEach((c, i) => { const t = txt(c); if (t && !(t in cols)) cols[t] = i; });
+      if (hdr) Array.from(hdr.cells).forEach((c, i) => { const t = htxt(c); if (t && !(t in cols)) cols[t] = i; });
       return $$('tr[id*="CtrlAppStudContract1"][id*="DXDataRow"]').map(tr => { const g = (n) => cols[n] !== undefined ? txt(tr.cells[cols[n]]) : '';
         return { no: g('Contract No.'), appr: g('Approval Status'), signed: g('Signed Date'), void: /^y/i.test(g('Void?')) }; });
     })();
@@ -1275,7 +1588,7 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
   }
   function dropPanel() { $$('#iris-list-panel,#iris-app-panel,.iris-slot').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; }
   // Any failure falls back to AIMS as AIMS drew it.
-  function safeRender() { try { render(); } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
+  function safeRender() { try { render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
   // ---------- start ----------
   try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,#iris-set,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || PAGE === 'app' ? 'r1' : detectKind();
@@ -1283,7 +1596,7 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
   let timer = null;
   const form = document.forms[0] || document.body;
   new MutationObserver((muts) => {
-    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-gen,.iris-armed-note'))) return;
+    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c'))) return;
     clearTimeout(timer); timer = setTimeout(safeRender, 120);
   }).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   // Rebuilds follow AIMS's own updates (postbacks, a control switched on), not typing: the path shows what AIMS shows.
