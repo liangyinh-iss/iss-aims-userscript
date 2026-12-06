@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.2.1
+// @version      1.3.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -185,7 +185,8 @@ body:not(.iris-more) .iris-fold{display:none!important}
 body:not(.iris-show-filters) .iris-efilter{display:none!important}
 body:not(.iris-show-grid) .iris-egrid{display:none!important}
 body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,body.iris-has-nav #adminMobileMenuPanel{display:none!important}
-#iris-nav{position:fixed;left:0;top:0;bottom:0;width:248px;box-sizing:border-box;z-index:1000;background:var(--iss-maroon);color:#fff;font-family:var(--iss-font);display:flex;flex-direction:column;overflow-y:auto;padding:16px 12px 24px}
+#iris-nav{position:fixed;left:0;top:0;bottom:0;width:248px;box-sizing:border-box;z-index:1000;background:var(--iss-maroon);color:#fff;font-family:var(--iss-font);display:flex;flex-direction:column;padding:16px 12px 12px}
+#iris-nav .iris-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -4px;padding:0 4px}
 #iris-nav .iris-nav-brand{font-weight:700;font-size:15px;letter-spacing:.02em;margin:0 4px 12px}
 #iris-nav input[type=search]{width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font);color:var(--iss-charcoal);background:#fff}
 #iris-nav .iris-find-count{font-size:12px;margin:8px 4px 4px;min-height:0;color:#fff}
@@ -203,6 +204,50 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
 #iris-nav .iris-sep{height:1px;background:rgba(255,255,255,.2);margin:8px 8px}
 #iris-nav .iris-rpath{display:block;font-size:11px;opacity:.75;padding:0 8px 6px}
 #iris-nav.iris-filtering .iris-groups{display:none}
+#iris-nav .iris-findrow{position:relative;display:flex;gap:6px;align-items:center}
+#iris-nav .iris-findrow .iris-pop{left:auto;right:0;min-width:200px}
+#iris-set [hidden]{display:none!important}
+#iris-nav .iris-findrow input{flex:1 1 auto;min-width:0}
+#iris-nav .iris-plus{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.18);color:#fff;font:600 20px/1 var(--iss-font);cursor:pointer}
+#iris-nav .iris-plus:hover{background:var(--iss-maroon-deep)}
+#iris-nav .iris-foot{flex:none;position:relative;border-top:1px solid rgba(255,255,255,.25);margin-top:8px;padding-top:8px}
+#iris-nav .iris-footbtn{width:100%;display:flex;align-items:center;gap:10px;background:none;border:0;color:#fff;font:600 14px var(--iss-font);padding:8px;border-radius:8px;cursor:pointer;text-align:left}
+#iris-nav .iris-footbtn:hover,#iris-nav .iris-footbtn[aria-expanded=true]{background:var(--iss-maroon-deep)}
+#iris-nav .iris-footbtn[aria-current=page]{background:#fff;color:var(--iss-maroon)}
+#iris-nav .iris-footbtn .iris-fgrow{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+#iris-nav .iris-footbtn small{font:500 12px var(--iss-font);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#iris-nav .iris-avatar{flex:none;width:30px;height:30px;border-radius:50%;background:#fff;color:var(--iss-maroon);display:flex;align-items:center;justify-content:center;font:700 12px var(--iss-font)}
+#iris-nav .iris-gear{flex:none;width:30px;text-align:center;font-size:17px}
+.iris-pop{position:absolute;z-index:1002;left:0;right:0;background:#fff;color:var(--iss-charcoal);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.28);padding:6px;font-family:var(--iss-font)}
+.iris-pop.iris-up{bottom:calc(100% + 6px)}
+.iris-pop.iris-down{top:calc(100% + 6px)}
+#iris-nav .iris-pop button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:9px 10px;font:500 14px var(--iss-font);color:var(--iss-charcoal);cursor:pointer;min-height:36px}
+#iris-nav .iris-pop button:hover,#iris-nav .iris-pop button:focus-visible{background:var(--tint-maroon);outline:none}
+#iris-nav .iris-pop hr{border:0;border-top:1px solid var(--border-subtle);margin:4px 2px}
+#iris-nav .iris-pop :focus-visible{outline:2px solid var(--iss-maroon)}
+#iris-nav .iris-pop .iris-who{padding:6px 10px 8px;font-size:12px;color:var(--text-muted)}
+#iris-set[hidden],#iris-scrim[hidden],.iris-pop[hidden]{display:none!important}
+#iris-scrim{position:fixed;inset:0 0 0 248px;z-index:1001;background:rgba(0,0,0,.12)}
+#iris-set{position:fixed;z-index:1003;left:248px;top:0;bottom:0;width:min(940px,calc(100vw - 248px));box-sizing:border-box;background:#fff;color:var(--iss-charcoal);font-family:var(--iss-font);display:flex;flex-direction:column;box-shadow:6px 0 28px rgba(0,0,0,.2)}
+#iris-set .iris-set-head{flex:none;display:flex;gap:12px;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
+#iris-set h2{margin:0;font-size:20px;color:var(--iss-maroon);font-weight:600}
+#iris-set .iris-set-head input{flex:1 1 auto;min-width:0;border:1.5px solid var(--border-strong);border-radius:8px;padding:9px 10px;font:500 14px var(--iss-font)}
+#iris-set .iris-set-x{flex:none;width:36px;height:36px;border:0;border-radius:8px;background:var(--tint-navy);color:var(--iss-navy);font:600 20px/1 var(--iss-font);cursor:pointer}
+#iris-set .iris-set-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 20px 24px}
+#iris-set .iris-cols{columns:3 240px;column-gap:28px}
+#iris-set section{break-inside:avoid;margin:12px 0 18px}
+#iris-set h3{margin:0;font-size:15px;color:var(--iss-maroon);font-weight:700}
+#iris-set section>p{margin:2px 0 6px;font-size:12px;color:var(--text-muted)}
+#iris-set ul{list-style:none;margin:0;padding:0}
+#iris-set li{padding:0}
+#iris-set li a{display:block;padding:5px 8px;margin:0 -8px;border-radius:6px;font:500 14px/1.35 var(--iss-font);color:var(--iss-navy);text-decoration:none}
+#iris-set li a:hover{background:var(--tint-maroon)}
+#iris-set li small{display:block;margin:-2px 0 4px;font-size:12px;color:var(--text-muted)}
+#iris-set .iris-set-none{padding:16px 0;color:var(--text-muted);font-size:14px}
+#iris-set :focus-visible{outline:2px solid var(--iss-maroon);outline-offset:1px}
+.iris-kicker button{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
+body.iris-has-account .main-header .user-bar,body.iris-has-account #v4MobileAccountButton,body.iris-has-account #v4MobileAccountPanel{display:none!important}
+body.iris-has-plus .main-header .shortcut-menu,body.iris-has-plus #v4MobileQuickButton,body.iris-has-plus #v4MobileQuickPanel{display:none!important}
 #iris-nav :focus-visible{outline:2px solid #fff;outline-offset:1px}
 #iris-topbar{display:none}
 @media (min-width:1100px){body.iris-has-nav{padding-left:264px!important}}
@@ -211,6 +256,10 @@ body.iris-has-nav .desktop-menu-panel,body.iris-has-nav #adminMobileMenuButton,b
  #iris-topbar button{background:#fff;color:var(--iss-maroon);border:0;border-radius:999px;font:700 14px var(--iss-font);padding:8px 16px;min-height:36px;cursor:pointer}
  #iris-topbar .iris-here{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #iris-nav{display:none;top:52px;width:min(320px,88vw);box-shadow:4px 0 24px rgba(0,0,0,.25)}
+ #iris-set{left:0;right:0;top:52px;width:auto;box-shadow:none}
+ #iris-scrim{inset:0}
+ #iris-set .iris-set-head{flex-wrap:wrap}
+ #iris-set .iris-cols{columns:1}
  body.iris-nav-open #iris-nav{display:flex}}
 .iris-head{font-family:var(--iss-font);margin:12px 0 12px;max-width:1280px}
 .iris-headrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
@@ -262,7 +311,20 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
 
   // ---------- side menu (B1 to B9) ----------
-  const GROUPS = ['Home', 'Applications', 'Families', 'Places', 'Contracts', 'Enrolments', 'Agents', 'Messages', 'Reports', 'Admin', 'Other'];
+  const GROUPS = ['Home', 'Applications', 'Families', 'Places', 'Contracts', 'Enrolments', 'Agents', 'Messages', 'Reports', 'Other'];
+  // D90: Admin's pages are Settings (the 'Settings' group is not in the daily menu). Mapped by AIMS's link label.
+  const SETTING_GROUPS = [
+    ['People and access', 'Who can sign in and what they can do, and the record of changes', ['User Role', 'Staff Profile', 'Trainer Profile', 'Audit Log']],
+    ['Programmes and intakes', 'What ISS teaches and how intakes are set up', ['Programme Category', 'Programme Level', 'Programme Certificate', 'Subject/Module Group', 'Award', 'Faculty', 'Institute', 'Grant Scheme', 'Intake Type']],
+    ['Fees and payments', 'Fee schemes, fee parts and payment options', ['Fee Scheme Type', 'Fee Component', 'Bank', 'Credit Card', 'FPS Provider']],
+    ['Family and student lists', 'The choices offered on family and student forms', ['Country', 'Nationality', 'Language', 'Dialect', 'Race', 'Religion', 'Relation', 'Resident Status', 'Qualification']],
+    ['Campus and calendar', 'Centres, rooms, venues and holidays', ['Centre', 'Room', 'Venue', 'Holiday']],
+    ['Folders, notes and marketing', 'Folder, note and marketing categories', ['Customer/Applicant Folder Category', 'Company Folder Category', 'Company Staff Folder Category', 'Staff Folder Category', 'Notes Type', 'Notes Category', 'Marketing Media', 'Marketing Media Category']],
+    ['Company and agent lists', 'The choices offered on company and agent records', ['Company Type', 'Industry', 'Company Annual Turnover', 'Company Staff Size']],
+    ['System', 'AIMS-wide settings', ['System Configuration']]];
+  const OTHER_SETTINGS = 'Other settings';
+  const SETTING_NOTE = { reload: 'reloads AIMS’s settings when opened' };
+  const settingGroupOf = (labels) => { const n = labels.map(x => x.toLowerCase()); const g = SETTING_GROUPS.find(([, , ls]) => ls.some(l => n.includes(l.toLowerCase()))); return g ? g[0] : OTHER_SETTINGS; };
   function readTree() {
     const root = $('#adminMobileMenuPanel ul.mobile-accordion'); if (!root) return [];
     const out = [];
@@ -288,7 +350,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     if (top === 'Agent') return 'Agents';
     if (top === 'Tools') return c[1] === 'E-Mail' ? 'Messages' : 'Other';
     if (top === 'Reports') return 'Reports';
-    if (top === 'Admin') return c[1] === 'Setup' && /^(E-Mail Template|Document\/ ?Letter)$/i.test(l.label) ? 'Messages' : 'Admin';
+    if (top === 'Admin') return c[1] === 'Setup' && /^(E-Mail Template|Document\/ ?Letter)$/i.test(l.label) ? 'Messages' : 'Settings';
     return 'Other';
   }
   function menuItems(tree) {
@@ -299,9 +361,11 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       if (seen.has(l.path)) { seen.get(l.path).alt.push(l.label); return; }
       const group = groupOf(l);
       const label = group === 'Applications' && !l.chain.length ? 'New non-academic application' : l.label;
-      const it = { label, href: l.href, path: l.path, group, subs: group === 'Reports' || group === 'Admin' ? l.chain.slice(1) : [], alt: [l.label] };
+      const it = { label, href: l.href, path: l.path, group, subs: group === 'Reports' ? l.chain.slice(1) : [], alt: [l.label] };
+      if (group === 'Settings') it.sgroup = settingGroupOf([l.label]);
       seen.set(l.path, it); items.push(it);
     });
+    items.forEach(i => { if (i.group === 'Settings') i.sgroup = settingGroupOf(i.alt); });
     const homeA = $('.shortcut-menu a[title="Home"]') || $('.header-left a[href]');
     items.unshift({ label: 'Home', href: homeA ? homeA.getAttribute('href') : '/aimsweb/admin/AdminHomeV4.aspx', path: '', group: 'Home', subs: [], alt: [], home: true });
     return items;
@@ -317,6 +381,14 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   // pages that act as soon as they open (System Configuration reloads AIMS's settings) are never a default target
   const actsOnOpen = (i) => /reload/i.test(i.path);
   let MENU = null;
+  // AIMS's own account and Quick Access links, found fresh each time (AIMS replaces its elements on postbacks)
+  const aimsLink = (id, re) => document.getElementById(id) || $$('.main-header a[href]').find(a => re.test(pathOf(a.href))) || null;
+  const aimsLogout = () => aimsLink('ctl00_lnkLogout', /\/frmlogout\.aspx$/);
+  const aimsChgPwd = () => aimsLink('ctl00_lnkChangePassword', /\/frmchgpwd[^/]*\.aspx$/);
+  const aimsHelp = () => aimsLink('ctl00_lnkHelp', /^\/aimshelp\//);
+  const QUICK = [['New Application', /\/frmappaca\.aspx$/], ['New Enrolment', /\/frmenrolaca\.aspx$/]];
+  const quickLink = (re) => $$('.main-header a[href]').find(a => re.test(pathOf(a.href))) || null;
+  const pluralPages = (n) => n + (n === 1 ? ' page' : ' pages');
   function buildMenu() {
     const tree = readTree(); const items = tree.length ? menuItems(tree) : null;
     if (!items) {
@@ -324,6 +396,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       return null;
     }
     const cur = currentItem(items);
+    const settings = items.filter(i => i.group === 'Settings');
     const nav = h('nav', { id: 'iris-nav', 'aria-label': 'AIMS pages' });
     const box = h('input', { type: 'search', id: 'iris-find', placeholder: 'Find a page  ( / )', 'aria-label': 'Find a page', autocomplete: 'off', spellcheck: 'false' });
     const count = h('p', { class: 'iris-find-count', 'aria-live': 'polite' });
@@ -344,42 +417,155 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       btn.addEventListener('click', () => { const on = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(on)); ul.hidden = !on; });
       groupsUl.append(h('li', {}, btn, ul));
     });
-    const hay = (i) => [i.label, ...i.alt, ...i.subs, i.group].join(' | ').toLowerCase();
+    const hay = (i) => [i.label, ...i.alt, ...i.subs, i.group, i.sgroup || '', i.group === 'Settings' ? 'admin' : ''].join(' | ').toLowerCase();
     const filter = () => {
       const q = box.value.trim().toLowerCase(); results.replaceChildren(); count.textContent = '';
       nav.classList.toggle('iris-filtering', !!q); if (!q) return;
       const hits = items.filter(i => hay(i).includes(q));
       count.textContent = hits.length ? hits.length + (hits.length === 1 ? ' page' : ' pages') : 'No AIMS page matches';
-      hits.forEach(i => results.append(h('li', {}, h('a', { href: i.href }, i.label), h('span', { class: 'iris-rpath' }, [i.group, ...i.subs].join(' › ')))));
+      hits.forEach(i => results.append(h('li', {}, h('a', { href: i.href }, i.label), h('span', { class: 'iris-rpath' }, (i.group === 'Settings' ? ['Settings', i.sgroup] : [i.group, ...i.subs]).join(' › ')))));
     };
     box.addEventListener('input', filter);
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); box.value = ''; filter(); }
       else if (e.key === 'Enter') { const a = $$('a[href]', results).find(x => !/reload/i.test(pathOf(x.href))); e.preventDefault(); if (a) location.assign(a.href); }
     });
-    nav.append(h('div', { class: 'iris-nav-brand' }, 'AIMS'), box, count, results, groupsUl);
+
+    // ---- pop-up menus (account row, +): closed by Escape, a click elsewhere or choosing an item (D90) ----
+    const pops = [];
+    const closePops = () => pops.forEach(p => p.close(false));
+    function makePop(btn, menu) {
+      const p = { btn, menu, close(focus) { if (menu.hidden) return; menu.hidden = true; if (focus) btn.focus(); } };
+      btn.setAttribute('aria-haspopup', 'menu'); menu.hidden = true;
+      btn.addEventListener('click', () => { const was = menu.hidden; closePops(); if (!was) return; closeSettings(false); menu.hidden = false; const bs = $$('button', menu); if (bs.length > 1) bs[0].focus(); else { menu.tabIndex = -1; menu.focus(); } });
+      menu.addEventListener('keydown', (e) => {
+        const bs = $$('button', menu); const i = bs.indexOf(document.activeElement); let to = -1;
+        if (e.key === 'ArrowDown') to = (i + 1) % bs.length; else if (e.key === 'ArrowUp') to = (i - 1 + bs.length) % bs.length; else if (e.key === 'Home') to = 0; else if (e.key === 'End') to = bs.length - 1;
+        if (to >= 0) { e.preventDefault(); bs[to].focus(); }
+      });
+      pops.push(p); return p;
+    }
+    // an item that clicks AIMS's own link, looked up again at click time
+    const proxyItem = (label, find) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closePops(); const t = find(); if (t) t.click(); } }, label);
+
+    // ---- Find a page row, with + for New Application / New Enrolment ----
+    const findRow = h('div', { class: 'iris-findrow' }, box);
+    const quicks = QUICK.filter(([, re]) => quickLink(re));
+    if (quicks.length) {
+      const plus = h('button', { type: 'button', class: 'iris-plus', 'aria-label': 'New application or enrolment', title: 'New application or enrolment' }, '+');
+      const menu = h('div', { class: 'iris-pop iris-down', role: 'menu', 'aria-label': 'New' }, quicks.map(([t, re]) => proxyItem(t, () => quickLink(re))));
+      findRow.append(plus, menu); makePop(plus, menu);
+      document.body.classList.add('iris-has-plus');
+    }
+
+    // ---- footer: Settings and the account row, pinned below the groups ----
+    const foot = h('div', { class: 'iris-foot' });
+    let setBtn = null, setPanel = null, scrim = null;
+    function closeSettings(focus) {
+      if (!setPanel || setPanel.hidden) return;
+      setPanel.hidden = true; scrim.hidden = true;
+      if (focus) { const o = opener && opener.isConnected && opener.getClientRects().length ? opener : setBtn; o.focus(); }
+    }
+    let openSettings = null, opener = null;
+    if (settings.length) {
+      const onSetting = !!cur && cur.group === 'Settings';
+      setBtn = h('button', { type: 'button', class: 'iris-footbtn', id: 'iris-settings-btn', 'aria-haspopup': 'dialog', 'aria-controls': 'iris-set', 'aria-current': onSetting ? 'page' : null },
+        h('span', { class: 'iris-gear', 'aria-hidden': 'true' }, '⚙'), h('span', { class: 'iris-fgrow' }, h('span', {}, 'Settings'), h('small', {}, onSetting ? cur.label : pluralPages(settings.length))));
+      const sbox = h('input', { type: 'search', id: 'iris-set-find', placeholder: 'Find a setting', 'aria-label': 'Find a setting', autocomplete: 'off', spellcheck: 'false' });
+      const x = h('button', { type: 'button', class: 'iris-set-x', 'aria-label': 'Close settings' }, '×');
+      const body = h('div', { class: 'iris-set-body' });
+      const none = h('p', { class: 'iris-set-none', hidden: true, role: 'status' }, 'No setting matches');
+      const secs = [...SETTING_GROUPS.map(([n, why]) => [n, why]), [OTHER_SETTINGS, 'Pages AIMS has that this menu does not name yet']].map(([n, why]) => {
+        const its = settings.filter(i => i.sgroup === n); if (!its.length) return null;
+        const lis = its.map(i => ({ i, li: h('li', {}, h('a', { href: i.href }, i.label), actsOnOpen(i) ? h('small', {}, SETTING_NOTE.reload) : null) }));
+        const head = h('h3', {}, n);
+        return { n, head, lis, el: h('section', {}, head, h('p', {}, why), h('ul', {}, lis.map(l => l.li))) };
+      }).filter(Boolean);
+      body.append(h('div', { class: 'iris-cols' }, secs.map(sc => sc.el)), none);
+      const sfilter = () => {
+        const q = sbox.value.trim().toLowerCase(); let any = false;
+        secs.forEach(sc => { const gm = !!q && sc.n.toLowerCase().includes(q); let on = false;
+          sc.lis.forEach(l => { const m = !q || gm || [l.i.label, ...l.i.alt].join(' | ').toLowerCase().includes(q); l.li.hidden = !m; if (m) on = true; });
+          sc.el.hidden = !on; if (on) any = true; });
+        none.hidden = any;
+      };
+      sbox.addEventListener('input', sfilter);
+      sbox.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return; e.preventDefault(); if (!sbox.value.trim()) return;
+        const a = secs.flatMap(sc => sc.lis).filter(l => !l.li.hidden && !actsOnOpen(l.i)).map(l => $('a', l.li))[0]; if (a) location.assign(a.href);
+      });
+      setPanel = h('div', { id: 'iris-set', role: 'dialog', 'aria-label': 'Settings', hidden: true }, h('div', { class: 'iris-set-head' }, h('h2', {}, 'Settings'), sbox, x), body);
+      scrim = h('div', { id: 'iris-scrim', hidden: true });
+      x.addEventListener('click', () => closeSettings(true));
+      scrim.addEventListener('click', () => closeSettings(false));
+      openSettings = (groupName) => {
+        opener = document.activeElement; closePops(); setPanel.hidden = false; scrim.hidden = false;
+        sbox.value = ''; sfilter(); body.scrollTop = 0; sbox.focus({ preventScroll: true });
+        const sc = groupName && secs.find(z => z.n === groupName); if (sc) body.scrollTop = Math.max(0, body.scrollTop + sc.head.getBoundingClientRect().top - body.getBoundingClientRect().top - 8);
+      };
+      setBtn.addEventListener('click', () => { if (setPanel.hidden) openSettings(); else closeSettings(true); });
+      foot.append(setBtn);
+      document.body.append(scrim, setPanel);
+    }
+    if (aimsLogout()) {
+      const nameEl = $('.v4-desktop-user-name') || $('.v4-mobile-user-name'); const roleEl = $('.role-section strong');
+      const name = (nameEl ? txt(nameEl) : '') || 'Account'; const role = roleEl ? txt(roleEl) : '';
+      const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+      const acct = h('button', { type: 'button', class: 'iris-footbtn', id: 'iris-account-btn' }, h('span', { class: 'iris-avatar', 'aria-hidden': 'true' }, initials),
+        h('span', { class: 'iris-fgrow' }, h('span', {}, name), role ? h('small', {}, role) : null), h('span', { 'aria-hidden': 'true' }, '⋯'));
+      const menu = h('div', { class: 'iris-pop iris-up', role: 'menu', 'aria-label': 'Account' },
+        aimsChgPwd() ? proxyItem('Change password', aimsChgPwd) : null, aimsHelp() ? proxyItem('Help', aimsHelp) : null, aimsChgPwd() || aimsHelp() ? h('hr', { role: 'separator' }) : null, proxyItem('Log out', aimsLogout));
+      foot.append(acct, menu); makePop(acct, menu);
+      document.body.classList.add('iris-has-account');
+    } else warnText('ISS AIMS restyle: AIMS’s Logout link was not found, so AIMS’s own account links stay in its header.');
+
+    const scroll = h('div', { class: 'iris-scroll' }, results, groupsUl);
+    nav.append(h('div', { class: 'iris-nav-brand' }, 'AIMS'), findRow, count, scroll);
+    if (foot.children.length) nav.append(foot);
     const menuBtn = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'iris-nav' }, 'Menu');
     menuBtn.addEventListener('click', () => { const on = document.body.classList.toggle('iris-nav-open'); menuBtn.setAttribute('aria-expanded', String(on)); });
     const top = h('div', { id: 'iris-topbar' }, menuBtn, h('span', { class: 'iris-here' }, cur ? cur.label : ''));
     document.body.prepend(top, nav);
     document.body.classList.add('iris-has-nav');
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const op = pops.find(p => !p.menu.hidden);
+        if (op) { e.preventDefault(); op.close(true); } else if (setPanel && !setPanel.hidden) { e.preventDefault(); closeSettings(true); }
+        return;
+      }
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       e.preventDefault();
       if (getComputedStyle(nav).display === 'none') { document.body.classList.add('iris-nav-open'); menuBtn.setAttribute('aria-expanded', 'true'); }
       box.focus();
     });
-    return { items, cur };
+    document.addEventListener('click', (e) => {
+      const t = e.target; if (!t || !t.closest) return;
+      pops.forEach(p => { if (!p.menu.hidden && !p.menu.contains(t) && !p.btn.contains(t)) p.close(false); });
+      if (setPanel && !setPanel.hidden && nav.contains(t) && !(setBtn && setBtn.contains(t))) closeSettings(false);
+    });
+    return { items, cur, openSettings };
   }
   // B9: links to the other pages of a small group, above the page title
   function siblingTabs() {
     if (!MENU || !MENU.cur || MENU.cur.home) return null;
+    if (MENU.cur.group === 'Settings') {
+      const its = MENU.items.filter(i => i.group === 'Settings' && i.sgroup === MENU.cur.sgroup); if (its.length < 2) return null;
+      return h('nav', { class: 'iris-tabs', 'aria-label': 'Pages in ' + MENU.cur.sgroup }, its.map(i => h('a', { href: i.href, 'aria-current': i === MENU.cur ? 'page' : null }, i.label)));
+    }
     const its = MENU.items.filter(i => i.group === MENU.cur.group);
     if (its.length < 2 || its.length > 6 || its.some(i => i.subs.length)) return null;
     return h('nav', { class: 'iris-tabs', 'aria-label': 'Pages in ' + MENU.cur.group }, its.map(i => h('a', { href: i.href, 'aria-current': i === MENU.cur ? 'page' : null }, i.label)));
   }
-  const kicker = () => (MENU && MENU.cur && !MENU.cur.home ? MENU.cur.group : '');
+  // the line above a page title: the menu group, or "Settings › group" with the group reopening the Settings panel there
+  function kickerEl() {
+    if (!MENU || !MENU.cur || MENU.cur.home) return null;
+    if (MENU.cur.group === 'Settings') {
+      const g = MENU.cur.sgroup; const o = MENU.openSettings;
+      return h('p', { class: 'iris-kicker' }, 'Settings › ', o ? h('button', { type: 'button', onclick: () => o(g) }, g) : g);
+    }
+    return h('p', { class: 'iris-kicker' }, MENU.cur.group);
+  }
 
   // ---------- which layout this page gets ----------
   const titleTd = () => $$('td.clsFormHeaderTable').find(notOurs) || null;
@@ -402,7 +588,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   // ---------- shared pieces ----------
   function headBlock(title, action) {
     return h('div', { class: 'iris-gen iris-head' }, siblingTabs(),
-      h('div', { class: 'iris-headrow' }, h('div', {}, kicker() ? h('p', { class: 'iris-kicker' }, kicker()) : null, h('h1', {}, title)), action ? h('div', { class: 'iris-headact' }, action) : null));
+      h('div', { class: 'iris-headrow' }, h('div', {}, kickerEl(), h('h1', {}, title)), action ? h('div', { class: 'iris-headact' }, action) : null));
   }
   // The AIMS title: hide its table when it holds only the title, else only its row
   function hideTitle(td) {
@@ -1091,7 +1277,7 @@ td.legacy-grid-mobile-host > table#Table1{display:none}`;
   // Any failure falls back to AIMS as AIMS drew it.
   function safeRender() { try { render(); } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
   // ---------- start ----------
-  try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
+  try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,#iris-set,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || PAGE === 'app' ? 'r1' : detectKind();
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   let timer = null;
