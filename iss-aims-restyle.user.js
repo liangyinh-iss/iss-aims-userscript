@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.6.1
+// @version      1.6.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1424,6 +1424,14 @@ body.iris-apprec .iris-ar-hidebar{display:none!important}
 /* AIMS fixes the table-cell height, which ends the sticky overview and panel after one screen: let the wrapper tables grow with the grid */
 body.iris-apprec table:has(>tbody>tr>td.legacy-grid-mobile-host),body.iris-apprec table:has(>tbody>tr>td.legacy-grid-mobile-host)>tbody,body.iris-apprec table:has(>tbody>tr>td.legacy-grid-mobile-host)>tbody>tr{display:block!important;height:auto!important}
 body.iris-apprec td.legacy-grid-mobile-host{height:auto!important}
+/* the end-of-page space belongs to the form column, so the sticky panel keeps its place to the very end */
+body.iris-apprec:not(.iris-apprec-narrow) td.legacy-grid-mobile-host{padding-bottom:0}
+body.iris-apprec:not(.iris-apprec-narrow) .iris-ar-up{margin-bottom:120px}
+body.iris-apprec td.iris-hashcell{font-size:0!important;line-height:0}
+body.iris-apprec td.iris-hashcell input{font-size:14px;line-height:normal}
+body.iris-apprec .iris-cd td>input[type=text]:has(+br),body.iris-apprec .iris-tab-card td>input[type=text]:has(+br){margin-bottom:8px}
+body.iris-apprec :is(.iris-cd,.iris-tab-card) tr:has(textarea)>td[class*="Label"]:not([colspan]){vertical-align:top;padding-top:14px!important}
+body.iris-apprec :is(.iris-cd,.iris-tab-card) tr:has(textarea)>td[class*="Label"]+td{vertical-align:top}
 ` }));
 
   // =====================================================================
@@ -2018,6 +2026,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     [A('BnSaveT')(), A('BnCancel')()].forEach(b => { const tb = b && b.closest('table'); if (!tb) return;
       const live = $$('input,select,textarea,a,button,img', tb).some(e => !e.classList.contains('iris-c-hide') && !e.closest('.iris-c-hide'));
       tb.classList.toggle('iris-ar-hidebar', !live); });
+    // a bare "#" typed before Unit No hangs above the box: hide the text, keep the field
+    $$('td', up || document).forEach(td => { const f = td.firstChild; if (f && f.nodeType === 3 && f.nodeValue.trim() === '#' && td.querySelector('input')) td.classList.add('iris-hashcell'); });
     // joined cards
     $$('.iris-cd,.iris-cd-first,.iris-cd-last').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last'));
     runCache = [];
