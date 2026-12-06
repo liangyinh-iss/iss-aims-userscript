@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.4.3
+// @version      1.5.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -27,6 +27,9 @@
   const PAGE = /frmAppSearch\.aspx$/i.test(location.pathname) ? 'list'
     : /frmAppACA\.aspx$/i.test(location.pathname) ? 'app'
     : /frmStudContractApprMgt\.aspx$/i.test(location.pathname) ? 'contractApproval' : 'other';
+
+  const IS_POPUP = (!!window.opener || /\/frm\w*search\w*\.aspx$/i.test(location.pathname)) && !document.querySelector('.main-header,#ctl00_divV4,.desktop-menu-panel,#adminMobileMenuPanel');
+  if (IS_POPUP) document.body.classList.add('iris-popup');
 
   // ---------- helpers ----------
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -696,12 +699,14 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
       }); });
     const twins = newCtl ? ctls.filter(e => ctlLabel(e).trim() === ctlLabel(newCtl).trim()) : [];
     const summary = PAGE === 'contractApproval' ? contractSummary() : null;
-    return { summary, title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchRow, filters: filters.length, chips,
+    const closeBtns = IS_POPUP ? $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && /^close$/i.test(ctlLabel(b).trim()) && b.id) : [];
+    return { popup: IS_POPUP, closeId: closeBtns.length ? closeBtns[0].id : '', _close: closeBtns, summary, title: txt(td), newId: newCtl ? newCtl.id : '', newLabel: newCtl ? ctlLabel(newCtl).trim() : '', hasSearch: !!searchRow, filters: filters.length, chips,
       _td: td, _new: twins, _search: searchRow, _filters: filters };
   }
   function applyFind(m) {
     hideTitle(m._td);
     m._new.forEach(e => e.classList.add('iris-hide'));
+    (m._close || []).forEach(e => e.classList.add('iris-hide'));
     m._filters.forEach(tr => {
       if (!tr.querySelector('input[type=submit],input[type=button],input[type=image],button')) { tr.classList.add('iris-fold'); return; }
       // a row that also holds Search or Clear keeps those buttons; only its label and fields fold
@@ -711,7 +716,8 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   }
   function buildFind(m) {
     const find = () => (m.newId ? document.getElementById(m.newId) : null);
-    const els = [headBlock(m.title, m.newId ? proxy(find, m.newLabel || 'New', { primary: true }) : null)];
+    const closeEl = () => (m.closeId ? document.getElementById(m.closeId) : null);
+    const els = [headBlock(m.title, [m.newId ? proxy(find, m.newLabel || 'New', { primary: !m.popup }) : null, m.popup && m.closeId ? proxy(closeEl, 'Close', { cls: 'iris-sec' }) : null].filter(Boolean))];
     m._td.closest('table').before(els[0]);
     if (m._search && m.filters) {
       const on = document.body.classList.contains('iris-more');
@@ -1124,7 +1130,7 @@ input.iris-btn,button.iris-btn{margin:2px 6px 2px 0}
 .iris-badge,.iris-state{font-size:12px;font-weight:600}
 .iris-c-hide{display:none!important}
 /* forms: K10 K11 */
-body input[type=text],body input[type=password],body input[type=email],body input[type=number],body input:not([type]),body select:not([multiple]):not([size]){height:36px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:0 10px;font:400 14px var(--iss-font);color:var(--iss-charcoal);background-color:#fff}
+body input[type=text],body input[type=password],body input[type=email],body input[type=number],body input:not([type]),body select:not([multiple]):not([size]){height:40px;box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:0 10px;font:400 14px var(--iss-font);color:var(--iss-charcoal);background-color:#fff}
 body textarea{box-sizing:border-box;border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font:400 14px var(--iss-font);color:var(--iss-charcoal);background:#fff}
 body select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238B1B3F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
 body input.dxeEditArea,body input.dxeEditAreaSys{height:auto;border:0!important;border-radius:0;padding:0 10px;box-shadow:none!important;background:transparent}
@@ -1225,9 +1231,9 @@ ul:has(>.dxtc-tab),ul:has(>.dxtc-activeTab),.dxtc-strip{display:flex!important;f
 .dxtc-activeTab{border-bottom-color:var(--iss-maroon)!important}
 .dxtc-activeTab,.dxtc-activeTab *{font:600 14px var(--iss-font)!important;color:var(--iss-maroon)!important}
 /* date edit and calendar: K12 */
-table.dxeButtonEdit{height:36px;box-sizing:border-box;border:1px solid var(--border-strong)!important;border-radius:8px!important;border-collapse:separate!important;border-spacing:0;background:#fff!important;overflow:hidden}
+table.dxeButtonEdit{height:40px;box-sizing:border-box;border:1px solid var(--border-strong)!important;border-radius:8px!important;border-collapse:separate!important;border-spacing:0;background:#fff!important;overflow:hidden}
 table.dxeButtonEdit td.dxic{border:0!important;background:transparent!important;padding:0}
-table.dxeButtonEdit td.dxeButton{width:36px;cursor:pointer}
+table.dxeButtonEdit td.dxeButton{width:38px;cursor:pointer}
 table.dxeButtonEdit:focus-within{border-color:var(--iss-maroon)!important;box-shadow:0 0 0 3px rgba(139,27,63,.18)}
 table.dxeButtonEdit.iris-date td.dxeButton{background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='12' height='11' rx='2' fill='none' stroke='%238B1B3F' stroke-width='1.5'/%3E%3Cpath d='M2 7h12M5 1.5v3M11 1.5v3' stroke='%238B1B3F' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center!important;border:0!important}
 table.dxeButtonEdit.iris-combo td.dxeButton{background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238B1B3F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center!important;border:0!important}
@@ -1245,6 +1251,74 @@ table.dxeButtonEdit.iris-date td.dxeButton img,table.dxeButtonEdit.iris-combo td
 @media (max-width:700px){.iris-btn,.iris-btn.iris-sm{height:44px}.iris-toolbar{padding:10px 12px}}
 @media (max-width:1099.98px){.iris-head.iris-rec{top:52px}}`;
   document.head.append(h('style', { id: 'iris-skin-r4', text: R4_CSS }));
+
+  // ---------- release 5 (D94, proposals/aims-layout.md L0 to L12): one layout grid, modern forms, lookups and pop-ups ----------
+  const LAB = 'td[class*="clsForm"][class*="Label"]';
+  const R5_CSS = `
+/* ===== Release 5 (D94): spacing scale 4 8 12 16 24 32 48; label beside the field; 40 px fields in three widths ===== */
+body .clsTableDefault td,body .clsTableSearchDefault td{height:auto}
+body .clsTableDefault td td,body .clsTableSearchDefault td td,body .clsTableDefault td td td{height:auto}
+body table.clsTableDefault:has(${LAB}){max-width:1200px;width:100%}
+body ${LAB}:not([colspan]){box-sizing:border-box;width:200px!important;min-width:200px;max-width:200px;background:transparent!important;border:0!important;border-bottom:0!important;padding:14px 0 4px 0!important;vertical-align:top;font:500 13px/20px var(--iss-font)!important;color:#4a4a4a!important;text-align:left}
+body ${LAB} :is(span,font,b,i,label,strong,u):not(.iris-req):not(.iris-vh){color:#4a4a4a!important;font:500 13px/20px var(--iss-font)!important;background:transparent!important}
+body ${LAB} .iris-req{color:var(--iss-maroon)!important;font-weight:600}
+body ${LAB}+td:not([class*="Label"]){padding:4px 0 4px 16px!important;vertical-align:top;border:0!important;width:auto!important}
+body td.clsFormUI2ColTD,body td.clsFormUITD{width:auto!important}
+body ${LAB}+td.iris-ro,body td.iris-ro{padding:14px 0 4px 16px!important;font:400 13px/20px var(--iss-font);color:var(--text-muted)}
+body td.iris-ro::first-line{font-size:14px;color:var(--iss-charcoal)}
+/* fields: three widths from AIMS's own width */
+body input.iris-w-s,body select.iris-w-s{width:180px!important}
+body input.iris-w-m,body select.iris-w-m{width:320px!important}
+body input.iris-w-l,body select.iris-w-l{width:640px!important}
+body textarea.iris-w-l,body textarea.iris-w-m,body textarea.iris-w-s{width:640px!important;min-height:96px}
+body input.iris-joined{border-top-right-radius:0;border-bottom-right-radius:0;vertical-align:top;margin-right:0}
+body input.iris-joined.iris-w-s,body select.iris-joined.iris-w-s{width:142px!important}
+body input.iris-joined.iris-w-m,body select.iris-joined.iris-w-m{width:282px!important}
+body input.iris-joined.iris-w-l,body select.iris-joined.iris-w-l{width:602px!important}
+body input[type=text],body select:not([multiple]):not([size]){vertical-align:top}
+body input[type=radio]+label,body input[type=checkbox]+label{margin-right:16px}
+/* date edit: 180 x 40, the calendar button keeps its 38 px, the format hint is small and muted */
+body table.dxeButtonEdit.iris-date{width:180px!important;table-layout:fixed;border-spacing:0}
+body table.dxeButtonEdit td.dxic{width:auto!important;overflow:hidden}
+body table.dxeButtonEdit td.dxeButton{width:38px!important;min-width:38px;padding:0}
+body table.dxeButtonEdit input.dxeEditArea{width:100%!important;min-width:0;box-sizing:border-box;height:38px;line-height:38px}
+body table.dxeButtonEdit.dxeDisabled,body table.dxeButtonEdit.dxeDisabled *{cursor:not-allowed!important}
+body table.dxeButtonEdit.dxeDisabled td.dxeButton{background-color:transparent!important;opacity:.5}
+td.iris-fmt{font:400 12px/16px var(--iss-font)!important;color:#6b6b6b!important;padding-left:8px!important;white-space:nowrap}
+td.iris-to{font-size:0!important;padding:0 8px!important;white-space:nowrap}
+td.iris-to::before{content:'to';font:400 13px/20px var(--iss-font);color:#6b6b6b}
+/* buttons size to their words */
+body .iris-btn{width:auto!important;min-width:0!important;white-space:nowrap}
+/* lookups: joined to the field, or a standalone round button */
+.iris-lookup{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;box-sizing:border-box;padding:0;border:1px solid var(--border-strong);border-radius:50%;background:#fff;color:var(--iss-maroon);cursor:pointer;vertical-align:top;margin:0 0 0 8px}
+.iris-lookup:hover{background:var(--tint-maroon)}
+.iris-lookup svg{width:18px;height:18px}
+.iris-lookup.iris-join{width:38px;height:40px;margin:0;border-left:0;border-radius:0 8px 8px 0}
+/* find rows: select as prefix of its field, two boxes joined by "and", then Search */
+body td.iris-search-cell{display:flex;flex-wrap:wrap;align-items:center;column-gap:0;row-gap:8px;padding:4px 0!important;font:400 13px/20px var(--iss-font);color:#6b6b6b;height:auto!important}
+body td.iris-search-cell>br{display:none}
+body td.iris-search-cell>select.iris-sf-sel{order:var(--o);border-radius:8px 0 0 8px;border-right:0;max-width:200px;width:auto!important}
+body td.iris-search-cell>input.iris-search-field{order:calc(var(--o) + 1);width:320px!important;min-width:0;margin-right:12px}
+body td.iris-search-cell>select.iris-sf-sel+input.iris-search-field,body td.iris-search-cell>input.iris-search-field.iris-has-sel{border-radius:0 8px 8px 0}
+body td.iris-search-cell>select.iris-sf-sel.iris-sf-2{margin-left:12px}
+body td.iris-search-cell.iris-two>input.iris-search-field{width:260px!important}
+.main-header input[type=text],.main-header input[type=search],header input[type=text]{height:36px}
+body td.iris-search-cell>.iris-search-btn{order:9}
+/* record header, pop-up, page grid */
+body.iris-popup{margin:0!important;padding:24px!important;box-sizing:border-box}
+body.iris-popup .iris-head{margin-top:0}
+body.iris-popup table.clsTableSearchDefault{width:100%}
+body.iris-has-nav td.legacy-grid-mobile-host{padding:0 24px 32px 6px}
+body td.clsFormHeaderTable.iris-titlebar{background:transparent!important;color:var(--iss-maroon)!important;font:600 24px/1.2 var(--iss-font)!important;padding:12px 0 8px!important;text-align:left}
+body td.iris-titlebar *{color:inherit!important}
+@media (max-width:700px){
+body ${LAB}{display:block;width:100%!important;max-width:none;min-width:0;padding:12px 0 4px!important}
+body ${LAB}+td:not([class*="Label"]){display:block;width:100%!important;padding:0 0 4px!important}
+body tr:has(> ${LAB}){display:block}
+body input.iris-w-s,body input.iris-w-m,body input.iris-w-l,body select.iris-w-s,body select.iris-w-m,body select.iris-w-l,body textarea.iris-w-l{width:100%!important;max-width:100%}
+body input.iris-joined.iris-w-s,body input.iris-joined.iris-w-m,body input.iris-joined.iris-w-l{width:calc(100% - 38px)!important}
+}`;
+  document.head.append(h('style', { id: 'iris-skin-r5', text: R5_CSS }));
 
   // =====================================================================
   // Release 4 (D92, proposals/aims-components.md K0 to K17): one component set for page content. Mostly CSS (R4_CSS); the
@@ -1336,52 +1410,89 @@ table.dxeButtonEdit.iris-date td.dxeButton img,table.dxeButtonEdit.iris-combo td
         : guardBtn(bulkFind(pre, k), label, 'Click again to ' + label.toLowerCase(), 'iris-sm ' + cls))));
     g.before(tb); updateCount(tb, g);
   }
-  // ---- open search field (K5) ----
+  // ---- open search field (K5, L10): each select and field is one 40 px search box (select as prefix), then Search ----
   function searchRows() {
     $$('input[id$="_txtSearch1"]').filter(f => notOurs(f) && !inAimsChrome(f)).forEach(f => {
       if (f.classList.contains('iris-search-field')) return;
-      const pre = f.id.replace(/txtSearch1$/, ''); const img = document.getElementById(pre + 'ImgBnSearch'); const sel = document.getElementById(pre + 'cboSearchKey1');
+      const pre = f.id.replace(/txtSearch1$/, ''); const img = document.getElementById(pre + 'ImgBnSearch');
       const cell = f.closest('td');
       if (!img || img.type !== 'image') { warnText('ISS AIMS restyle: the Search button was not found, so the search row is shown as AIMS drew it.'); return; }
-      const names = sel ? Array.from(sel.options).map(o => o.text.trim()).filter(t => t && !/^--/.test(t)) : [];
-      const ph = !names.length ? 'Search' : 'Search by ' + (names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1]);
-      f.placeholder = ph; f.setAttribute('aria-label', 'Search'); f.classList.add('iris-search-field');
-      if (cell) { cell.classList.add('iris-search-cell'); const lab = cell.previousElementSibling; if (lab && /^Search\s*:?$/.test(txt(lab))) lab.classList.add('iris-c-hide'); }
-      img.classList.add('iris-c-hide');
       const go = () => { const t = document.getElementById(pre + 'ImgBnSearch'); if (t && !isOff(t)) t.click(); };
-      f.after(h('button', { type: 'button', class: 'iris-btn iris-sec iris-search-btn', onclick: go }, 'Search'));
-      f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      [1, 2].forEach(n => {
+        const fld = document.getElementById(pre + 'txtSearch' + n); const sel = document.getElementById(pre + 'cboSearchKey' + n); if (!fld) return;
+        const names = sel ? Array.from(sel.options).map(o => o.text.trim()).filter(t => t && !/^--/.test(t) && t !== 'NA') : [];
+        const ph = !names.length ? 'Search' : 'Search by ' + (names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1]);
+        fld.placeholder = document.getElementById(pre + 'txtSearch2') ? 'Search' : ph; fld.setAttribute('aria-label', n === 1 ? 'Search' : 'And search'); fld.classList.add('iris-search-field');
+        fld.style.setProperty('--o', n === 1 ? '-2' : '1');
+        if (sel) { fld.classList.add('iris-has-sel'); sel.classList.add('iris-sf-sel'); if (n === 2) sel.classList.add('iris-sf-2'); sel.style.setProperty('--o', n === 1 ? '-2' : '1'); sel.setAttribute('aria-label', n === 1 ? 'Search in' : 'And search in'); }
+        fld.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      });
+      if (cell) { cell.classList.add('iris-search-cell'); if (document.getElementById(pre + 'txtSearch2')) cell.classList.add('iris-two'); const lab = cell.previousElementSibling; if (lab && /^Search\s*:?$/.test(txt(lab))) lab.classList.add('iris-c-hide'); }
+      img.classList.add('iris-c-hide');
+      (cell || f.parentElement).append(h('button', { type: 'button', class: 'iris-btn iris-sec iris-search-btn', onclick: go }, 'Search'));
     });
   }
-  // ---- lookup buttons (K16) ----
+  // ---- lookup buttons (K16, L7): joined to the field before them, or a standalone round button ----
+  const isLabelCell = (td) => !!td && td.tagName === 'TD' && Array.from(td.classList).some(c => /^clsForm/.test(c) && /Label/.test(c));
+  function labelOf(el) {
+    for (let td = el.closest('td'); td; td = td.parentElement && td.parentElement.closest('td')) {
+      const kids = Array.from(td.parentElement.children);
+      const lab = kids.slice(0, kids.indexOf(td)).reverse().find(isLabelCell);
+      if (lab) return txt(lab).replace(/\s*required$/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/[*:]+\s*$/, '').trim();
+    }
+    return '';
+  }
+  const SEARCH_BTN = /ImgBnSearch$/;
   function lookups() {
-    $$('input[type=image]').filter(i => i.id && notOurs(i) && !inAimsChrome(i) && !i.classList.contains('iris-c-hide') && /find\.gif/i.test(i.getAttribute('src') || '')).forEach(i => {
-      const row = i.closest('tr'); const lab = row && row.querySelector('td.clsFormLabelTD'); const name = lab ? txt(lab).replace(/\s*required$/i, '').replace(/[*:]+\s*$/, '').trim() : '';
-      const id = i.id; const label = 'Look up' + (name ? ' ' + name : '');
-      const b = h('button', { type: 'button', class: 'iris-lookup', 'aria-label': label, title: label, onclick: () => { const t = id ? document.getElementById(id) : null; if (t && !isOff(t)) t.click(); } }, SVG_SEARCH());
-      i.classList.add('iris-c-hide'); i.after(b);
+    $$('input[type=image],img').filter(i => i.id && notOurs(i) && !inAimsChrome(i) && !i.classList.contains('iris-c-hide') && !SEARCH_BTN.test(i.id) && !i.closest('.dxgvControl') && /find\.gif/i.test(i.getAttribute('src') || '')).forEach(i => {
+      const name = labelOf(i); const id = i.id; const sib = $$('.iris-lookup', i.closest('td') || document).length; const label = 'Look up' + (name ? ' ' + name : '') + (sib ? ' (' + (sib + 1) + ')' : '');
+      const prev = i.previousElementSibling;
+      const joinable = prev && prev.matches('input[type=text],input:not([type])') && !prev.classList.contains('iris-joined') && !prev.classList.contains('iris-search-field');
+      const b = h('button', { type: 'button', class: 'iris-lookup' + (joinable ? ' iris-join' : ''), 'aria-label': label, title: label, onclick: (e) => { e.stopPropagation(); const t = id ? document.getElementById(id) : null; if (t && !isOff(t)) t.click(); } }, SVG_SEARCH());
+      i.classList.add('iris-c-hide');
+      if (joinable) { prev.classList.add('iris-joined'); prev.after(b); } else i.after(b);
     });
   }
   // ---- buttons (K8): AIMS's own buttons get the four variants in two sizes ----
   function aimsButtons() {
     $$('input[type=submit],input[type=button],button').filter(b => notOurs(b) && !inAimsChrome(b) && !b.closest('#iris-nav,.iris-sheet,#iris-topbar,.iris-toolbar') && !b.classList.contains('iris-btn') && !b.classList.contains('iris-lookup') && !b.classList.contains('iris-chip')).forEach(b => {
       const l = ctlLabel(b).trim(); let v = 'iris-sec iris-sm';
-      if (/^(save|generate|new\b|approve)/i.test(l)) v = 'iris-pri'; else if (/^(delete|reject)/i.test(l)) v = 'iris-danger'; else if (/^(clear|cancel|refresh|back)/i.test(l)) v = 'iris-ghost';
+      if (/before continuing|^add\s*\//i.test(l)) v = 'iris-sec iris-sm'; else if (/^(save|generate|new\b|approve)/i.test(l)) v = 'iris-pri'; else if (/^(delete|reject)/i.test(l)) v = 'iris-danger'; else if (/^(clear|cancel|refresh|back)/i.test(l)) v = 'iris-ghost';
       b.classList.add('iris-btn'); v.split(' ').forEach(c => b.classList.add(c));
     });
   }
-  // ---- required marks and section bars (K10, K11) ----
+  // ---- required marks and section bars (K10, K11), field sizes and small marks (L2 to L6) ----
   function forms() {
-    $$('.clsFormLabelCompCPE,td.clsFormLabelTD').filter(notOurs).forEach(l => {
+    $$('.clsFormLabelCompCPE,td').filter(l => notOurs(l) && (l.tagName !== 'TD' || isLabelCell(l))).forEach(l => {
       if (l.querySelector('.iris-req') || (l.matches('td') && l.querySelector('.clsFormLabelCompCPE'))) return;
-      const w = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); let last = null, n; while ((n = w.nextNode())) if (n.nodeValue.trim()) last = n;
-      if (!last || !/\*\*\s*$/.test(last.nodeValue)) return;
-      last.nodeValue = last.nodeValue.replace(/\s*\*\*\s*$/, ' ');
+      const w = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); let last = null, n; while ((n = w.nextNode())) if (n.nodeValue.trim() && !(n.parentElement && n.parentElement.closest('[controltovalidate],[evaluationfunction],.clsErrMsg'))) last = n;
+      if (!last || !/\*+\s*$/.test(last.nodeValue)) return;
+      last.nodeValue = last.nodeValue.replace(/\s*\*+\s*$/, ' ');
       l.append(h('span', { class: 'iris-req', 'aria-hidden': 'true' }, '*'), h('span', { class: 'iris-vh' }, ' required'));
     });
     $$('table.dxeButtonEdit').filter(notOurs).forEach(t => { const btns = t.querySelectorAll('td.dxeButton'); if (btns.length !== 1 || t.classList.contains('iris-date') || t.classList.contains('iris-combo')) return;
       const k = document.getElementById(t.id + '_DDD_C') || /date/i.test(t.id) ? 'iris-date' : (document.getElementById(t.id + '_DDD_L') ? 'iris-combo' : ''); if (k) t.classList.add(k); });
-    $$('td.clsFormHeaderTable').filter(notOurs).slice(1).forEach(td => td.classList.add('iris-subhead'));
+    $$('td.clsFormHeaderTable').filter(notOurs).forEach((td, i) => td.classList.add(i ? 'iris-subhead' : 'iris-titlebar'));
+    layoutMarks();
+  }
+  // L5: a field takes one of three widths from AIMS's own; L4 read-only values; L6 the date hint and "to"
+  function inFormRow(f) {
+    for (let td = f.closest('td'); td; td = td.parentElement && td.parentElement.closest('td')) { if (Array.from(td.parentElement.children).some(c => c !== td && isLabelCell(c))) return true; }
+    return false;
+  }
+  function layoutMarks() {
+    $$('input[type=text],input:not([type]),input[type=email],input[type=tel],input[type=number],input[type=password],select:not([multiple]):not([size]),textarea').filter(f =>
+      notOurs(f) && !inAimsChrome(f) && (f.offsetWidth > 0 || /px$/.test(f.style.width)) && !/(^|\s)iris-w-[sml](\s|$)/.test(f.className) && !f.classList.contains('dxeEditArea') && !f.closest('.dxgvControl,.dxeButtonEdit,.iris-toolbar,.iris-filterbar') && !f.classList.contains('iris-search-field') && inFormRow(f)).forEach(f => {
+      const sw = parseFloat(f.style.width); const w = isFinite(sw) && /px$/.test(f.style.width) ? sw : (f.getBoundingClientRect().width || 0);
+      f.classList.add(f.tagName === 'TEXTAREA' || w > 350 ? 'iris-w-l' : (w > 160 ? 'iris-w-m' : 'iris-w-s'));
+    });
+    $$('td').filter(td => notOurs(td) && !td.classList.contains('iris-fmt')).forEach(td => {
+      if (Array.from(td.childNodes).some(n => n.nodeType === 3 && /^\s*\(dd-mm-yyyy\)\s*$/.test(n.nodeValue)) && !td.querySelector('input,select,table')) td.classList.add('iris-fmt');
+    });
+    $$('td').filter(td => notOurs(td) && !td.classList.contains('iris-to') && !td.children.length && /^\s*-\s*$/.test(td.textContent)).forEach(td => {
+      const p = td.previousElementSibling, n = td.nextElementSibling; if (p && n && p.querySelector('table.dxeButtonEdit') && n.querySelector('table.dxeButtonEdit')) td.classList.add('iris-to');
+    });
+    $$('td[class*="EnrolProgLabel"]+td').filter(td => notOurs(td) && !td.classList.contains('iris-ro') && !td.querySelector('input,select,textarea,table')).forEach(td => td.classList.add('iris-ro'));
   }
   function components() {
     aimsGrids().forEach(g => { try { enhanceGrid(g); toolbarFor(g); } catch (e) { warnText('ISS AIMS restyle: a table could not be restyled (' + (e && e.message) + ').'); } });
@@ -1657,7 +1768,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function safeRender() { try { render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
   // ---------- start ----------
   try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,.iris-sheet,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
-  const KIND = PAGE === 'list' || PAGE === 'app' ? 'r1' : detectKind();
+  const KIND = PAGE === 'list' || (PAGE === 'app' && STRID) ? 'r1' : detectKind();
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   let timer = null;
   const form = document.forms[0] || document.body;
