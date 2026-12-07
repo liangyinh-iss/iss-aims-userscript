@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.9.0
+// @version      1.10.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -14,11 +14,15 @@
 // ==/UserScript==
 /* Rules (D84, proposals/aims-userscript.md):
    - Never change a form value, submit a form, call the network or move an AIMS element.
+     One exception (D99): "Drive folder, Open or make" posts the application's App ID, Applicant ID, name, date of birth and
+     intake to DRIVE_APP_URL in a new tab, on Liang's click only, by a form the script makes (never AIMS's form).
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
 (function () {
   'use strict';
+  // D99: the Apps Script web app that makes an applicant's Drive folder and ARC (apps-script/drive-arc.gs). Set once, after Liang deploys it.
+  const DRIVE_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/DEPLOYMENT_ID/exec';
   if (location.hostname !== 'isstest.aimsapp.com' || !/^\/aimsweb\//i.test(location.pathname)) return;
   const root = document.documentElement;
   if (root.hasAttribute('data-iss-restyle')) return; // already running on this page
@@ -2243,6 +2247,23 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       ol, h('p', { class: 'iris-trk-next' }, next));
   }
   const initialsOf = (n) => { const w = String(n || '').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return ((w[0] || '')[0] || '') + ((w[1] || '')[0] || ''); };
+  // D99: the Drive folder row. AIMS can't know whether the folder exists, so the words are the same either way; the web app
+  // page says what it will make and makes nothing before Liang presses its button.
+  function driveRow(m) {
+    const v = m.isNew ? h('span', { class: 'iris-pf-none' }, 'After the first save') : !m.intake ? h('span', { class: 'iris-pf-none' }, 'Add an intake first')
+      : h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: openDriveFolder }, 'Open or make ↗');
+    return [h('dt', {}, 'Drive folder'), h('dd', {}, v)];
+  }
+  // Read the application fresh at click time (AIMS's partial updates replace its elements), then post it in a new tab.
+  function openDriveFolder() {
+    const d = real(val(A('ASPxDateEdDOB_I')())); const nameEl = A('txtFullname')();
+    const f = { step: 'preview', appId: val(A('txtAppID')()), applicantId: val(A('txtURID')()), fullName: nameEl ? String(nameEl.value || '').trim() : '',
+      dob: d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '', intake: txt(T('lblIntakeID')()) };
+    if (!f.appId) return;
+    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: '_blank', rel: 'noopener', hidden: true, class: 'iris-drive-post' },
+      Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+  }
   function profileEl(m, cur) {
     const age = ageOf(m.dob); const d = parseDate(m.dob);
     const born = d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
@@ -2251,7 +2272,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('dt', {}, 'App ID'), dd(m.appId), h('dt', {}, 'Intake'), dd(m.intake, m.prog),
       h('dt', {}, 'Born'), dd(born), h('dt', {}, 'Nationality'), dd(m.nat), h('dt', {}, 'Resident'), dd(m.res),
       h('dt', {}, 'Parent'), dd(m.parent), h('dt', {}, 'E-mail'), dd(m.email, '', true), h('dt', {}, 'Mobile'), dd(m.mobile, '', true),
-      h('dt', {}, 'Folder'), h('dd', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: () => jumpToTab('Folder') }, plur(m.docs, 'document')) : h('span', { class: 'iris-pf-none' }, '–')));
+      h('dt', {}, 'Folder'), h('dd', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: () => jumpToTab('Folder') }, plur(m.docs, 'document')) : h('span', { class: 'iris-pf-none' }, '–')),
+      driveRow(m));
+    const newFacts = m.isNew ? h('dl', { class: 'iris-pf-facts' }, driveRow(m)) : null;
     const secGo = (s) => () => { const mm = readApp(); const g = !mm.missing && mm.isNew && mm._gapList.find(x => x.section === s.name); if (g) jumpToCtl(g.ctl); else jumpToRun(s.name); };
     const items = [...m.sections.map(s => ({ name: s.name, n: s.empty, go: secGo(s) })), ...(m.hasProg ? [{ name: 'Programme', n: m.progGap ? 1 : 0, go: jumpToProg }] : []),
       { name: 'Records', n: m.records.reduce((a, r) => a + r.empty, 0), go: jumpToRecords, off: m.isNew }];
@@ -2265,7 +2288,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('div', { class: 'iris-pf-id' }, h('h2', { class: 'iris-pf-name' }, m.isNew ? (m.name || 'New application') : (m.name || m.appId)),
         h('div', { class: 'iris-pf-chips' }, m.isNew ? h('span', { class: 'iris-pf-chip' }, 'Not saved') : h('span', { class: 'iris-pf-chip ' + (/reject|cancel/i.test(m.appr) ? 'iris-pf-st-r' : /approv/i.test(m.appr) && !/pending/i.test(m.appr) ? 'iris-pf-st-a' : '') }, m.appr || 'No approval status'), m.cond ? h('span', { class: 'iris-pf-chip iris-pf-cond' }, 'Conditional') : null)));
     return h('aside', { class: 'iris-pf', 'aria-label': 'Application profile' }, head,
-      h('div', { class: 'iris-pf-body' }, facts, h('h3', { class: 'iris-pf-h3' }, 'On this page'), toc,
+      h('div', { class: 'iris-pf-body' }, facts || newFacts, h('h3', { class: 'iris-pf-h3' }, 'On this page'), toc,
         h('button', { type: 'button', class: 'iris-link iris-pf-go', onclick: () => { const t = $('.iris-rp-h'); if (t) t.focus(); } }, 'Go to ' + stepLab)), footEl(m));
   }
   function stageEl(m, step, cur) {
