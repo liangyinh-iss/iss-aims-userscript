@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.7.0
+// @version      1.7.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1236,7 +1236,7 @@ body:not(.iris-show-grid) .iris-toolbar.iris-in-list{display:none!important}
 .iris-head.iris-rec{position:sticky;top:0;z-index:20;background:var(--tint-warm);padding:8px 0}
 .iris-head .iris-headact{display:flex;gap:8px;flex-wrap:wrap}
 /* tabs: K14 */
-li.dxtc-spacer,li.dxtc-leftIndent{display:none!important}
+li.dxtc-spacer,li.dxtc-leftIndent,li.dxtc-rightIndent{display:none!important}
 ul:has(>.dxtc-tab),ul:has(>.dxtc-activeTab),.dxtc-strip{display:flex!important;flex-wrap:wrap;gap:4px;list-style:none;margin:0 0 12px!important;padding:0!important;border-bottom:1px solid var(--border-subtle)!important;background:transparent!important}
 .dxtc-tab,.dxtc-activeTab{background:none!important;background-image:none!important;border:0!important;border-bottom:3px solid transparent!important;border-radius:0!important;padding:0!important;margin:0!important}
 .dxtc-tab *,.dxtc-link,.dxtc-link *{font:600 14px var(--iss-font)!important;color:var(--iss-navy)!important;text-decoration:none!important}
@@ -1372,7 +1372,7 @@ body.iris-apprec .iris-tab-card{box-sizing:border-box;width:100%;max-width:1200p
 body.iris-apprec .iris-tab-card table.clsTableDefault{margin:0}
 body.iris-apprec .iris-tab-card td.clsFormSubHeader{border-top:1px solid var(--border-subtle)!important;padding:24px 0 12px!important}
 body.iris-apprec .iris-tab-card [id*="_ASPxPageTabMain_C"]>table:first-child tr:first-child td.clsFormSubHeader{border-top:0!important;padding-top:0!important}
-body.iris-apprec .iris-blk-h{font:600 18px/24px var(--iss-font);color:var(--iss-navy);padding:0 0 12px}
+body.iris-apprec .iris-blk-h{display:block!important;font:600 18px/24px var(--iss-font);color:var(--iss-navy);padding:0 0 12px}
 /* label and field share one centre line, one left edge, 48 px rows */
 body.iris-apprec :is(.iris-cd,.iris-tab-card) td[class*="clsForm"][class*="Label"]:not([colspan]){vertical-align:middle;padding:4px 0!important;height:48px}
 body.iris-apprec :is(.iris-cd,.iris-tab-card) td[class*="clsForm"][class*="Label"]+td:not([class*="Label"]){vertical-align:middle;padding:4px 0 4px 16px!important}
@@ -1519,6 +1519,8 @@ body.iris-apprec .iris-tab-card [id$="_ASPxPageTabMain_CC"]{max-width:100%;min-w
 .iris-tab-n{display:inline-block;min-width:18px;border-radius:999px;padding:0 6px;font:700 11px/18px var(--iss-font);text-align:center;background:var(--tint-orange);color:#7a3d00}
 body.iris-apprec .iris-run-h{flex-direction:row}
 body.iris-apprec .iris-pane{max-width:100%;overflow-x:auto}
+/* AIMS lays a tab pane out as display:table, which turns the Course heading into a side column; shown panes are blocks (hidden ones keep AIMS's inline display:none) */
+body.iris-apprec .iris-pane:not([style*="display:none"]):not([style*="display: none"]){display:block!important}
 body.iris-apprec-narrow td.legacy-grid-mobile-host{grid-template-columns:minmax(0,1fr);row-gap:0;padding-bottom:120px}
 body.iris-apprec-narrow td.legacy-grid-mobile-host>.iris-ov{display:block;grid-column:1;grid-row:1}
 body.iris-apprec-narrow td.legacy-grid-mobile-host>.iris-ar-up{grid-column:1;grid-row:2}
@@ -2215,7 +2217,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       imp(tc, { display: 'block', width: '100%', 'max-width': '1200px', 'min-width': '0' });
       const strip = document.getElementById(tc.id + '_TC') || tc.querySelector('ul.dxtc-strip');
       if (strip) { imp(strip, { display: 'flex', 'flex-wrap': 'wrap', 'white-space': 'normal', float: 'none', width: 'auto', 'max-width': '100%' });
-        Array.from(strip.children).forEach(li => { if (li.tagName === 'LI' && li.style.display !== 'none') imp(li, { display: 'inline-flex', float: 'none', width: 'auto', 'min-width': '0' }); }); } }
+        Array.from(strip.children).forEach(li => { if (li.tagName !== 'LI') return; if (/dxtc-(spacer|leftIndent|rightIndent)/.test(li.className)) { imp(li, { display: 'none' }); return; } if (li.style.display !== 'none') imp(li, { display: 'inline-flex', float: 'none', width: 'auto', 'min-width': '0' }); }); } }
     // anything in a tab that cannot shrink scrolls inside the card, never under the panels (E2)
     Object.keys(m._panes).forEach(n => { const pn = m._panes[n].pane; if (pn) pn.classList.add('iris-pane'); });
     // a tab with empty required fields shows its count (E7); the count sits beside AIMS's tab link, never inside it
