@@ -1398,10 +1398,10 @@ body td.iris-fill{border:1px solid var(--iss-orange-text)!important;border-radiu
 body.iris-apprec .iris-tab-card [id$="_ASPxPageTabMain_CC"]{border:0!important;padding:0!important;margin:0!important;float:none!important;width:100%!important}
 body.iris-apprec .iris-tab-card .iris-pane:not([style*="display:none"]):not([style*="display: none"]){width:100%!important;box-sizing:border-box;padding-top:0}
 body.iris-apprec .iris-tab-card ul.dxtc-strip,body.iris-apprec .iris-tab-card [id$="_ASPxPageTabMain_TC"]{margin-bottom:13px!important}
-body.iris-apprec .iris-tab-card .iris-pane>div{display:block!important;width:100%;max-width:100%;box-sizing:border-box;min-width:0}
+body.iris-apprec .iris-tab-card .iris-pane>div:not([style*="display:none"]):not([style*="display: none"]){display:block!important;width:100%;max-width:100%;box-sizing:border-box;min-width:0}
 body.iris-apprec .iris-tab-card .iris-pane>div>br:first-child{display:none}
 body.iris-apprec .iris-tab-card .iris-pane .dxgvControl td{overflow-wrap:normal;word-break:normal}
-body.iris-apprec .iris-tab-card .iris-btn{height:32px;padding:0 14px;font:600 13px/1 var(--iss-font)}
+@media (min-width:701px){body.iris-apprec .iris-tab-card .iris-btn{height:32px;padding:0 14px;font:600 13px/1 var(--iss-font)}}
 body.iris-apprec .iris-tab-card .iris-print-only{margin-left:16px}
 body.iris-apprec .iris-tab-card .iris-rt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}
 body.iris-apprec .iris-tab-card .iris-rt-bar.iris-rt-inline{display:inline-flex;vertical-align:middle;margin:0 16px 8px 0}
@@ -1618,7 +1618,7 @@ body.iris-apprec-narrow .iris-bar-count.iris-link{margin-right:auto;font-size:13
     $$('tr.dxgvFooter', g).forEach(f => f.classList.toggle('iris-empty-foot', !(f.textContent || '').trim()));
     // empty grid, and the page summary as "Page 1 of 2 · 12 items"
     $$('tr.dxgvEmptyDataRow', g).forEach(tr => { if (tr.querySelector('.iris-empty-c')) return; const td = tr.cells[0]; if (!td) return;
-      Array.from(td.children).forEach(c => c.classList.add('iris-c-hide')); td.append(g.closest('[id*="_ASPxPageTabMain_C"]') ? h('div', { class: 'iris-empty-c iris-none' }, 'None yet.') : h('div', { class: 'iris-empty-c' }, h('strong', {}, 'Nothing matches this search.'), h('span', {}, 'Change the search or filters above.'))); });
+      Array.from(td.children).forEach(c => c.classList.add('iris-c-hide')); td.append((g.closest('.iris-tab-card .iris-pane') && !g.closest('.dxpc-content,.dxpcDropDown')) ? h('div', { class: 'iris-empty-c iris-none' }, 'None yet.') : h('div', { class: 'iris-empty-c' }, h('strong', {}, 'Nothing matches this search.'), h('span', {}, 'Change the search or filters above.'))); });
     $$('.dxpLite .dxp-summary', g).forEach(b => { b.childNodes.forEach(n => { if (n.nodeType === 3) n.nodeValue = n.nodeValue.replace(/\s*\((\d[\d,]*)\s+(items?)\)/, ' · $1 $2'); }); });
   }
   // ---- bulk toolbar (K7) ----
@@ -1741,46 +1741,47 @@ body.iris-apprec-narrow .iris-bar-count.iris-link{margin-right:auto;font-size:13
   }
 
   // ---- Records tab panes (D97): one bar of neutral buttons above each grid, Print only as a button, muted notes ----
-  const aimsOff = (a) => a.style.display === 'none' || a.hasAttribute('hidden');
+  const aimsOff = (a) => a.style.display === 'none' || a.style.visibility === 'hidden' || a.hasAttribute('hidden') || !!a.closest('[hidden],[style*="display:none"],[style*="display: none"]:not(.iris-pane)');
   function recordTabs() {
     const card = $('.iris-tab-card'); if (!card) return;
     $$('.iris-pane', card).forEach(pane => {
       // grids: AIMS's Top command links become one bar above the grid, the Bot copies go
       $$('table.dxgvControl', pane).filter(g => g.id && !g.closest('.dxpc-content,.dxpcDropDown')).forEach(g => {
         const key = g.id.replace(/^.*GVResult/, ''); if (!key || key === g.id) return;
-        const pick = (pos) => $$('a.clsRecordCmdLabel', pane).filter(a => new RegExp('lBn[A-Z][a-z]+' + key + pos + '$').test(a.id));
+        const pick = (pos) => $$('a.clsRecordCmdLabel', pane).filter(a => new RegExp('lBn[A-Z][a-z]+' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + pos + '$').test(a.id));
         const tops = pick('Top'), bots = pick('Bot');
-        [...tops, ...bots].forEach(a => { a.classList.add('iris-c-hide'); [a.previousSibling, a.nextSibling].forEach(n => { if (n && n.nodeType === 3 && /\|/.test(n.nodeValue) && /^[\s|]+$/.test(n.nodeValue)) n.nodeValue = ' '; }); });
         const prev = g.previousElementSibling; const tb = prev && prev.classList.contains('iris-toolbar') ? prev : null;
         const cmds = tops.filter(a => !aimsOff(a)).map(a => ({ id: a.id, label: (a.textContent || '').replace(/\s+/g, ' ').trim(), verb: (/lBn([A-Z][a-z]+)/.exec(a.id) || [])[1] }))
-          .filter(c => c.label && !(tb && c.verb === 'Delete'));
+          .filter(c => c.label && !(tb && c.verb === 'Delete' && bulkLinks(gridPrefix(g.id), 'Delete').some(e => e.id === c.id)));
         cmds.sort((x, y) => (x.verb === 'Refresh') - (y.verb === 'Refresh'));
-        const sig = cmds.map(c => c.id + ':' + c.label).join('|') + (tb ? '|tb' : '');
+        const sig = cmds.map(c => c.id + ':' + c.label + ':' + (isOff(document.getElementById(c.id)) ? 0 : 1)).join('|') + (tb ? '|tb' : '');
+        const hideLinks = () => { if (!cmds.length && !tb) return; [...tops, ...bots].forEach(a => { a.classList.add('iris-c-hide'); [a.previousSibling, a.nextSibling].forEach(n => { if (n && n.nodeType === 3 && /\|/.test(n.nodeValue) && /^[\s|]+$/.test(n.nodeValue)) n.nodeValue = ' '; }); }); };
         let bar = pane.querySelector('[data-rt-for="' + g.id + '"]');
-        if (bar && bar.dataset.rtSig === sig && bar.querySelector('[data-rt]') !== null || (bar && bar.dataset.rtSig === sig && !cmds.length)) return;
+        if (bar && bar.dataset.rtSig === sig && bar.querySelector('[data-rt]') !== null || (bar && bar.dataset.rtSig === sig && !cmds.length)) { hideLinks(); return; }
         if (bar && bar.classList.contains('iris-rt-bar')) bar.remove();
         pane.querySelectorAll('[data-rt="' + g.id + '"]').forEach(e => e.remove());
-        if (!cmds.length) return;
+        if (!cmds.length) { hideLinks(); return; }
         const btns = cmds.map(c => {
           const find = () => document.getElementById(c.id);
-          const b = (c.verb === 'Delete')
+          const b = (c.verb === 'Delete' || /^(delete|remove)\b/i.test(c.label))
             ? guardBtn(find, c.label, 'Click again to ' + (/remove/i.test(c.label) ? 'remove' : 'delete'), 'iris-sm iris-neu')
             : h('button', { type: 'button', class: 'iris-btn iris-sm iris-neu', onclick: () => { const t = find(); if (t && !isOff(t)) t.click(); } }, c.label);
           b.dataset.rt = g.id; return b; });
         if (tb) {
           const box = tb.querySelector('.iris-tb-btns'); if (!box) return;
+          hideLinks();
           btns.filter((b, i) => cmds[i].verb !== 'Refresh').reverse().forEach(b => box.prepend(b));
           btns.filter((b, i) => cmds[i].verb === 'Refresh').forEach(b => box.append(b));
           tb.dataset.rtFor = g.id; tb.dataset.rtSig = sig; return;
         }
         bar = h('div', { class: 'iris-gen iris-rt-bar', role: 'group', 'aria-label': 'Actions', 'data-rt-for': g.id, 'data-rt-sig': sig }, btns);
-        const first = tops[0]; (first && first.parentNode ? first : g).before(bar);
+        hideLinks(); const first = tops[0]; (first && first.parentNode ? first : g).before(bar);
         let inline = false;
-        for (let n = bar.nextSibling; n && n !== g; n = n.nextSibling) if (n.nodeType === 1 && (n.matches('input[type=checkbox]') || n.querySelector('input[type=checkbox]'))) inline = true;
+        for (let n = bar.nextSibling; n && n !== g && !(n.nodeType === 1 && n.contains(g)); n = n.nextSibling) if (n.nodeType === 1 && (n.matches('input[type=checkbox]') || n.querySelector('input[type=checkbox]'))) inline = true;
         bar.classList.toggle('iris-rt-inline', inline);
       });
       // Print.gif is a button like the others
-      $$('input[type=image]', pane).filter(i => i.id && /Print\.gif/i.test(i.getAttribute('src') || '')).forEach(i => {
+      $$('input[type=image]', pane).filter(i => i.id && /Print\.gif/i.test(i.getAttribute('src') || '') && !aimsOff(i)).forEach(i => {
         i.classList.add('iris-c-hide'); if (i.nextElementSibling && i.nextElementSibling.classList.contains('iris-print-only')) return;
         const id = i.id;
         i.after(h('button', { type: 'button', class: 'iris-btn iris-sm iris-neu iris-print-only', title: 'Prints the letter without saving', onclick: () => { const t = document.getElementById(id); if (t && !isOff(t)) t.click(); } }, 'Print only'));
@@ -1788,7 +1789,7 @@ body.iris-apprec-narrow .iris-bar-count.iris-link{margin-right:auto;font-size:13
       // a heading that opens the pane has no rule or space above it (the tab strip already separates)
       $$('.iris-first-h', pane).forEach(e => e.classList.remove('iris-first-h'));
       const heads = $$('td.clsFormSubHeader,td.clsFormHeaderTable', pane).filter(e => !e.closest('.dxgvControl'));
-      const live = (e) => !e.closest('.iris-c-hide') && e.style.display !== 'none' && !e.closest('[style*="display:none"],[style*="display: none"]:not(.iris-pane)');
+      const live = (e) => !e.closest('.iris-c-hide') && !e.closest(':is([style*="display:none"],[style*="display: none"]):not(.iris-pane)');
       const stuff = $$('input:not([type=hidden]),select,textarea,button,table.dxgvControl,a.clsRecordCmdLabel,.iris-rt-bar', pane).filter(e => live(e) && !e.closest('.dxpc-content,.dxpcDropDown'));
       const h0 = heads[0];
       if (h0 && !stuff.some(e => (e.compareDocumentPosition(h0) & Node.DOCUMENT_POSITION_FOLLOWING) && !e.contains(h0))) h0.classList.add('iris-first-h');
@@ -2369,7 +2370,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (fkey) { const [w, k] = fkey.split('|'); const root2 = $(w === 'pf' ? '.iris-pf' : w === 'rp' ? '.iris-rp' : '.iris-bar'); const nf = root2 && $$('button', root2).find(b => !b.disabled && (b.dataset.toc || b.textContent.trim()) === k); if (nf) try { nf.focus({ preventScroll: true }); } catch (e) { /* ok */ } }
     markInView();
   }
-  function dropApp() { ['.iris-ov', '.iris-trk', '.iris-pf', '.iris-rp', '.iris-bar', '.iris-dlg', '.iris-gen', '.iris-tab-n'].forEach(s => $$(s).forEach(e => e.remove()));
+  function dropApp() { $$('[data-rt],.iris-print-only').forEach(e => e.remove()); $$('.iris-tab-card a.clsRecordCmdLabel.iris-c-hide,.iris-tab-card input[type=image].iris-c-hide').forEach(e => e.classList.remove('iris-c-hide'));
+    ['.iris-ov', '.iris-trk', '.iris-pf', '.iris-rp', '.iris-bar', '.iris-dlg', '.iris-gen', '.iris-tab-n'].forEach(s => $$(s).forEach(e => e.remove()));
     $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow', 'iris-apprec-tight'); appEls = null; }
   function dropPanel() { $$('#iris-list-panel').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; if (PAGE === 'app') dropApp(); }
   // Any failure falls back to AIMS as AIMS drew it.
