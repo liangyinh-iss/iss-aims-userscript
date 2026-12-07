@@ -15,7 +15,9 @@
 var APPLICATIONS_ID = '1vWAYxOsZIyvLFBNtP_2w_hHqh5ox3GkR'; // Admissions shared drive > 1. Applications
 var TEMPLATE_1_5 = '1o5DLjGlPzGDF3yd3yPoHBJy9JfTWGCjfi0yCILSN9aU'; // ARC template, Grades 1 to 5
 var TEMPLATE_6_12 = '1DJEf0yyM8xC8bSKWfs_7Zmfl4P-5nGYznXFvhYSJktM'; // ARC template, Grades 6 to 12
+var EXEC_URL = ''; // leave empty unless the page's buttons post to a /dev address: then paste the deployment's /exec address here
 var LOCK_WAIT_MS = 8000;
+var TOKEN_DAYS = 2; // a button's code works on the day its page was shown and the next
 var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1 };
 var GRADES = ['K1', 'K2', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -25,7 +27,7 @@ var FOLDER_URL = 'https://drive.google.com/drive/folders/';
 function doPost(e) {
   var p = readParams_(e);
   try {
-    if (p.step === 'selftest') return selfTest_();
+    if (p.step === 'selftest') return tokenOk_(p.token, 'selftest') ? selfTest_() : accessCheck_();
     return run_(p);
   } catch (err) {
     log_(p, 'unexpected', err);
@@ -33,6 +35,8 @@ function doPost(e) {
       [tryAgain_(p, true)]);
   }
 }
+
+function execUrl_() { return EXEC_URL || ScriptApp.getService().getUrl(); }
 
 function doGet() {
   return accessCheck_();
@@ -43,8 +47,8 @@ function readParams_(e) {
   var q = (e && e.parameter) || {};
   var s = function (k) { return q[k] == null ? '' : String(q[k]); };
   var step = s('step');
-  return { step: STEPS.hasOwnProperty(step) ? step : '', rawStep: step, appId: s('appId').trim(), applicantId: s('applicantId').trim(),
-    fullName: s('fullName').replace(/^\s+|\s+$/g, ''), dob: s('dob').trim(), intake: s('intake').trim() };
+  return { step: STEPS.hasOwnProperty(step) ? step : '', rawStep: step, appId: s('appId').trim().toUpperCase(), applicantId: s('applicantId').trim(),
+    fullName: s('fullName').replace(/^\s+|\s+$/g, ''), dob: s('dob').trim(), intake: s('intake').trim(), token: s('token').trim(), seen: s('seen').trim() };
 }
 
 // Intake ID such as AY26-27-G3 or AY27-28-K2 -> { ay: 'AY 2026-2027', start: 2026, label: 'Grade 3' | 'K2', grade: 3 | null }
@@ -89,41 +93,62 @@ function renamedArc_(name, p, it) { var re = /\((Grade \d{1,2}|K[12])\s*,\s*AY \
 // ============================== reading Drive ==============================
 function first_(it) { return it.hasNext() ? it.next() : null; }
 function list_(it) { var out = []; while (it.hasNext()) out.push(it.next()); return out; }
+// Drive listings include items in the bin: never use one
+function live_(it) { return list_(it).filter(function (x) { return !x.isTrashed(); }); }
+function firstLive_(it) { return live_(it)[0] || null; }
 
 // every folder whose name starts "[APP ID]" in 1. Applications or any folder directly in it (the AY folders)
 function findCaseFolders_(apps, appId) {
   var prefix = '[' + appId + ']';
   var hits = [];
-  var ays = list_(apps.getFolders());
+  var ays = live_(apps.getFolders());
   for (var i = 0; i < ays.length; i++) {
     if (ays[i].getName().indexOf(prefix) === 0) { hits.push({ folder: ays[i], parent: apps }); continue; }
     var kids = ays[i].getFolders();
-    while (kids.hasNext()) { var f = kids.next(); if (f.getName().indexOf(prefix) === 0) hits.push({ folder: f, parent: ays[i] }); }
+    while (kids.hasNext()) { var f = kids.next(); if (f.getName().indexOf(prefix) === 0 && !f.isTrashed()) hits.push({ folder: f, parent: ays[i] }); }
   }
   return hits;
 }
 
 function arcsIn_(folder) {
-  return list_(folder.getFilesByType(MimeType.GOOGLE_SHEETS)).filter(function (f) { return /^ARC/i.test(f.getName()); });
+  return live_(folder.getFilesByType(MimeType.GOOGLE_SHEETS)).filter(function (f) { return /^ARC/i.test(f.getName()); });
 }
 
+var TOKEN_RE_ = '\\{\\{\\s*(first_name|last_name|full_name|name|student_name|birth_date|grade|eligible_grade|current_grade|admissions_notes|app_id|applicant_id|intake|academic_year)?\\s*\\}\\}';
 function isFilled_(file) {
   var ss = SpreadsheetApp.openById(file.getId());
-  return ss.createTextFinder('{{').findAll().length === 0;
+  return ss.createTextFinder(TOKEN_RE_).useRegularExpression(true).findAll().length === 0;
+}
+
+// What this script made, by App ID, in script properties (shared by everyone who runs it). Drive's folder listing can lag a
+// few seconds behind a new folder, so a second tab or a quick Try again checks this record before listing.
+function props_() { try { return PropertiesService.getScriptProperties(); } catch (e) { return null; } }
+function remember_(key, id) { var pr = props_(); if (pr) try { pr.setProperty(key, id); } catch (e) { /* the listing still finds it */ } }
+function recalled_(key) { var pr = props_(); if (!pr) return null; try { return pr.getProperty(key); } catch (e) { return null; } }
+function recorded_(appId) {
+  var id = recalled_('folder:' + appId); if (!id) return null;
+  try {
+    var f = DriveApp.getFolderById(id); if (f.isTrashed() || f.getName().indexOf('[' + appId + ']') !== 0) return null;
+    var parent = firstLive_(f.getParents()); return parent ? [{ folder: f, parent: parent }] : null;
+  } catch (e) { return null; }
+}
+function recordedArc_(appId, folder) {
+  var id = recalled_('arc:' + appId); if (!id) return null;
+  try { var a = DriveApp.getFileById(id); return !a.isTrashed() && firstLive_(a.getParents()) && firstLive_(a.getParents()).getId() === folder.getId() ? a : null; } catch (e) { return null; }
 }
 
 // What is there now, and what this application needs (no writes)
 function survey_(p, it, apps) {
   var s = { it: it, apps: apps };
-  s.ayFolder = first_(apps.getFoldersByName(it.ay));
+  s.ayFolder = firstLive_(apps.getFoldersByName(it.ay));
   if (!s.ayFolder) { s.state = 'noYear'; return s; }
-  var hits = findCaseFolders_(apps, p.appId);
+  var hits = recorded_(p.appId) || findCaseFolders_(apps, p.appId);
   if (hits.length > 1) { s.state = 'several'; s.hits = hits; return s; }
   s.band = bandOf_(it.grade);
   if (!hits.length) { s.state = it.grade == null ? 'confirmK' : 'confirm'; return s; }
   s.folder = hits[0].folder; s.parent = hits[0].parent;
   s.oldAy = s.parent.getName();
-  var arcs = arcsIn_(s.folder); s.arc = arcs[0] || null;
+  var arcs = arcsIn_(s.folder); s.arc = arcs[0] || recordedArc_(p.appId, s.folder) || null;
   var old = gradeInName_(s.folder.getName());
   s.oldLabel = old ? old.label : null;
   var arcGrade = s.arc ? arcGradeInName_(s.arc.getName()) : null;
@@ -161,7 +186,8 @@ function run_(p) {
   if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in 1. Applications. Add it in Drive, then try again.', true);
   if (s.state === 'several') return severalFolders_(p, s);
   var want = ACTION_OF[s.state];
-  if (p.step === 'preview' || !want || p.step !== want) return previewPage_(ctx, s); // a stale or forged step changes nothing
+  // A write needs this page's own button: the step it offered, the state it showed, and its code (another site can't read the code)
+  if (p.step === 'preview' || !want || p.step !== want || p.seen !== s.state || !tokenOk_(p.token, p.appId + '|' + p.intake)) return previewPage_(ctx, s);
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) {
@@ -171,7 +197,7 @@ function run_(p) {
     s = survey_(p, it, apps); // again, inside the lock: another tab may have just made it
     if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in 1. Applications. Add it in Drive, then try again.', true);
     if (s.state === 'several') return severalFolders_(p, s);
-    if (ACTION_OF[s.state] !== p.step) return previewPage_(ctx, s);
+    if (ACTION_OF[s.state] !== p.step || p.seen !== s.state) return previewPage_(ctx, s);
     return apply_(ctx, s);
   } finally {
     lock.releaseLock();
@@ -189,6 +215,7 @@ function apply_(ctx, s) {
     stage = 'folder';
     if (!folder) {
       folder = s.ayFolder.createFolder(folderNameFor_(p, it));
+      remember_('folder:' + p.appId, folder.getId());
       done.push('Folder made');
     } else {
       if (s.state === 'move') { folder.moveTo(s.ayFolder); done.push('Folder moved to ' + it.ay); }
@@ -199,12 +226,12 @@ function apply_(ctx, s) {
 
     stage = 'arc';
     if (s.arc && s.arcBand !== s.band) {
-      var old = first_(folder.getFoldersByName('Old')) || folder.createFolder('Old');
+      var old = firstLive_(folder.getFoldersByName('Old')) || folder.createFolder('Old');
       s.arc.moveTo(old); done.push('Old ARC moved to "Old"');
       s.arc = null;
     }
     if (!s.arc) {
-      arc = tpl.makeCopy(arcNameFor_(p, it), folder); done.push('ARC copied');
+      arc = tpl.makeCopy(arcNameFor_(p, it), folder); remember_('arc:' + p.appId, arc.getId()); done.push('ARC copied');
       stage = 'fill'; fillArc_(arc, ctx); done.push('ARC filled');
     } else {
       arc = s.arc;
@@ -260,14 +287,15 @@ function items_(list) { return '<div class="items">' + list.join('') + '</div>';
 function fills_(ctx) { return 'Fills name, date of birth (' + ctx.dob.text + ') and age-eligible grade (' + (ctx.elig || 'outside the K1 to Grade 12 chart') + ').'; }
 
 // a form that posts the same five fields back with a step; target _top because the page runs inside Google's frame
-function postForm_(p, step, label, primary, busy) {
-  var url = ScriptApp.getService().getUrl();
+function postForm_(p, step, label, primary, busy, seen) {
+  var url = execUrl_();
   var f = '<form method="post" action="' + esc_(url) + '" target="_top"' + (busy ? ' data-busy="' + esc_(busy) + '"' : '') + '>';
   ['appId', 'applicantId', 'fullName', 'dob', 'intake'].forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
-  f += '<input type="hidden" name="step" value="' + esc_(step) + '">';
+  f += '<input type="hidden" name="step" value="' + esc_(step) + '"><input type="hidden" name="token" value="' + esc_(tokenFor_(p.appId + '|' + p.intake, 0)) + '">';
+  if (seen) f += '<input type="hidden" name="seen" value="' + esc_(seen) + '">';
   return f + '<button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
 }
-function tryAgain_(p, primary) { return postForm_(p, p.step || 'preview', 'Try again', primary, 'Trying again…'); }
+function tryAgain_(p, primary) { return postForm_(p, p.step || 'preview', 'Try again', primary, 'Trying again…', p.seen); }
 function openLink_(url, label, primary) { return '<a class="' + (primary ? 'btn' : 'link') + '" href="' + esc_(url) + '" target="_top">' + esc_(label) + '</a>'; }
 var closeLink_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close without making</button>';
 
@@ -305,12 +333,12 @@ function previewPage_(ctx, s) {
       return page_('Make the Drive folder and ARC?', factsOf_(p), [items_([
         item_('Folder, in 1. Applications › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
         item_('ARC, from the ' + templateName_(band) + ' template', arcNameFor_(p, it), fills_(ctx) + ' Current grade and notes stay blank for you.')])],
-        [postForm_(p, 'make', 'Make folder and ARC', true, 'Making the folder and ARC…'), closeLink_]);
+        [postForm_(p, 'make', 'Make folder and ARC', true, 'Making the folder and ARC…', s.state), closeLink_]);
     case 'confirmK':
       return page_('Make the Drive folder?', factsOf_(p), [items_([
         item_('Folder, in 1. Applications › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
         item_('ARC', '', 'No ARC for K1 and K2.')])],
-        [postForm_(p, 'make', 'Make folder', true, 'Making the folder…'), closeLink_]);
+        [postForm_(p, 'make', 'Make folder', true, 'Making the folder…', s.state), closeLink_]);
     case 'ready':
       var arcUrl = s.arc ? s.arc.getUrl() : '';
       return page_('Opening the folder…', s.folder.getName() + ' · ' + s.oldAy, [],
@@ -321,20 +349,20 @@ function previewPage_(ctx, s) {
       if (s.gradeChanged) list.push(item_('Rename folder to', s.newFolderName));
       list.push(s.arc ? item_('Fill the ARC already there', s.arc.getName(), fills_(ctx)) : arcItem());
       return page_(s.arc ? 'The folder is here, but its ARC isn’t filled' : 'The folder is here, but the ARC is missing', s.folder.getName() + ' · ' + s.oldAy, [items_(list)],
-        [postForm_(p, 'make', s.arc ? 'Fill ARC' : 'Make ARC', true, s.arc ? 'Filling the ARC…' : 'Making the ARC…'), openLink_(folderUrl, 'Open folder')]);
+        [postForm_(p, 'make', s.arc ? 'Fill ARC' : 'Make ARC', true, s.arc ? 'Filling the ARC…' : 'Making the ARC…', s.state), openLink_(folderUrl, 'Open folder')]);
     case 'rename':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder and ARC are named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName), item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.')])],
-        [postForm_(p, 'rename', 'Rename folder and ARC', true, 'Renaming…'), asIs]);
+        [postForm_(p, 'rename', 'Rename folder and ARC', true, 'Renaming…', s.state), asIs]);
     case 'renameNewArc':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder is named ' + s.oldLabel + ' and its ARC uses the ' + templateName_(s.arcBand) + ' template. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName),
         item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx))])],
-        [postForm_(p, 'rename', 'Rename and make new ARC', true, 'Renaming and making the new ARC…'), asIs]);
+        [postForm_(p, 'rename', 'Rename and make new ARC', true, 'Renaming and making the new ARC…', s.state), asIs]);
     case 'renameK':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder is named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName), item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.')])],
-        [postForm_(p, 'rename', 'Rename folder', true, 'Renaming…'), asIs]);
+        [postForm_(p, 'rename', 'Rename folder', true, 'Renaming…', s.state), asIs]);
     case 'move':
       var mv = [item_('Move to 1. Applications › ' + it.ay + ' and rename', s.newFolderName)];
       if (it.grade == null) mv.push(item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.'));
@@ -342,7 +370,7 @@ function previewPage_(ctx, s) {
       else if (s.arcBand !== band) mv.push(item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx)));
       else mv.push(item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.'));
       return page_('AIMS now says ' + it.ay, factsOf_(p), [para_('The folder is in ' + s.oldAy + '. Move it below, or open it as it is.'), items_(mv)],
-        [postForm_(p, 'move', 'Move and rename', true, 'Moving and renaming…'), asIs]);
+        [postForm_(p, 'move', 'Move and rename', true, 'Moving and renaming…', s.state), asIs]);
   }
   throw new Error('unknown state ' + s.state);
 }
@@ -382,7 +410,8 @@ function failed_(ctx, s, done, folder, stage, err) {
       para_(folder ? 'Nothing else was changed.' : 'Nothing was made. Once the template is shared with you, try again.')],
       [openLink_('https://docs.google.com/spreadsheets/d/' + tid + '/edit', 'Open the template', true), tryAgain_(p, false), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '']);
   }
-  var why = 'Google didn’t answer in time. Try again; it makes only what is missing.';
+  var why = kind === 'notfound' ? 'Google couldn’t find a file it had just made, or your account lost access to it. Try again; it makes only what is missing.'
+    : 'Google didn’t answer in time. Try again; it makes only what is missing.';
   var bad = stage === 'folder' ? (s.folder ? 'Folder not moved or renamed: ' : 'Folder not made: ') + why
     : stage === 'fill' ? 'ARC not filled: ' + why : 'ARC not copied: ' + why;
   return page_('Couldn’t finish', factsOf_(p, []), [steps_(done, [bad])],
@@ -405,7 +434,7 @@ function severalFolders_(p, s) {
 function wrongAccount_() {
   var email = '';
   try { email = Session.getActiveUser().getEmail(); } catch (e) { email = ''; }
-  var back = 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(ScriptApp.getService().getUrl());
+  var back = 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(execUrl_());
   return page_('Wrong Google account', '', [para_(email ? 'Signed in as ' + email : 'Google didn’t say which account is signed in.'),
     para_('This page only works with your ISS account, and that account needs edit access to the Admissions shared drive.')],
     [openLink_(back, 'Switch to your ISS account', true)]);
@@ -426,7 +455,7 @@ function accessCheck_() {
   var apps = null;
   try { apps = DriveApp.getFolderById(APPLICATIONS_ID); rows.push(item_('1. Applications', 'Can open it')); } catch (e) { ok = false; rows.push(item_('1. Applications', 'Can’t open it')); }
   if (apps) {
-    var ays = list_(apps.getFolders()).map(function (f) { return f.getName(); }).filter(function (n) { return /^AY \d{4}-\d{4}$/.test(n); }).sort();
+    var ays = live_(apps.getFolders()).map(function (f) { return f.getName(); }).filter(function (n) { return /^AY \d{4}-\d{4}$/.test(n); }).sort();
     rows.push(item_('Year folders', ays.length ? ays.join(', ') : 'None found'));
     if (!ays.length) ok = false;
   }
@@ -437,7 +466,7 @@ function accessCheck_() {
   var acts = [];
   if (ok) {
     body.push(para_('The write test makes a folder "[TEST] Iris write test" in the newest year folder, copies and fills the Grades 1 to 5 template with an invented child, reads it back, then moves both to the bin.'));
-    acts.push('<form method="post" action="' + esc_(ScriptApp.getService().getUrl()) + '" target="_top" data-busy="Running the write test…"><input type="hidden" name="step" value="selftest"><button class="btn" type="submit">Run the write test</button></form>');
+    acts.push('<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Running the write test…"><input type="hidden" name="step" value="selftest"><input type="hidden" name="token" value="' + esc_(tokenFor_('selftest', 0)) + '"><button class="btn" type="submit">Run the write test</button></form>');
   }
   return page_(ok ? 'Access check: OK' : 'Access check: something is missing', '', body, acts);
 }
@@ -448,7 +477,7 @@ function selfTest_() {
   if (!lock.tryLock(LOCK_WAIT_MS)) return page_('Already being made', '', [para_('Another tab is running. Wait a few seconds, then try again.')], []);
   try {
     var apps = DriveApp.getFolderById(APPLICATIONS_ID);
-    var ays = list_(apps.getFolders()).filter(function (f) { return /^AY \d{4}-\d{4}$/.test(f.getName()); }).sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
+    var ays = live_(apps.getFolders()).filter(function (f) { return /^AY \d{4}-\d{4}$/.test(f.getName()); }).sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
     if (!ays.length) throw new Error('no year folder');
     var ay = ays[0], start = Number(ay.getName().slice(3, 7));
     folder = ay.createFolder('[TEST] Iris write test (delete me)'); done.push('Folder made in ' + ay.getName());
@@ -472,4 +501,36 @@ function selfTest_() {
   }
   console.log('drive-arc selftest ' + (bad.length ? 'failed' : 'ok'));
   return page_(bad.length ? 'Write test: problems' : 'Write test: OK', '', [steps_(done, bad)], []);
+}
+
+// ============================== button codes ==============================
+// A code = SHA-256 of this script's id (seen only by its editors, never in a URL or the repo), what it is for, and the day.
+// The page puts it in its own buttons; a page on another site can post to this web app but can't read the code.
+function dayKey_(back) { return Utilities.formatDate(new Date(Date.now() - back * 86400000), 'Asia/Singapore', 'yyyyMMdd'); }
+function tokenFor_(what, back) { return sha256_(ScriptApp.getScriptId() + '|' + what + '|' + dayKey_(back)).slice(0, 32); }
+function tokenOk_(token, what) {
+  if (!token) return false;
+  for (var b = 0; b < TOKEN_DAYS; b++) if (token === tokenFor_(what, b)) return true;
+  return false;
+}
+function sha256_(text) {
+  var bytes = unescape(encodeURIComponent(text)), K = [], H = [], i, j;
+  var isPrime = function (n) { for (var f = 2; f * f <= n; f++) if (n % f === 0) return false; return true; };
+  for (var n = 2, c = 0; c < 64; n++) if (isPrime(n)) { if (c < 8) H[c] = (Math.pow(n, 1 / 2) * 4294967296) | 0; K[c++] = (Math.pow(n, 1 / 3) * 4294967296) | 0; }
+  var words = [], len = bytes.length * 8;
+  for (i = 0; i < bytes.length; i++) words[i >> 2] |= bytes.charCodeAt(i) << (24 - (i % 4) * 8);
+  words[len >> 5] |= 0x80 << (24 - len % 32); words[((len + 64 >> 9) << 4) + 15] = len;
+  var rot = function (x, r) { return (x >>> r) | (x << (32 - r)); };
+  for (i = 0; i < words.length; i += 16) {
+    var w = [], a = H.slice(0);
+    for (j = 0; j < 16; j++) w[j] = words[i + j] | 0;
+    for (j = 0; j < 64; j++) {
+      if (j >= 16) { var w15 = w[j - 15], w2 = w[j - 2]; w[j] = (w[j - 16] + (rot(w15, 7) ^ rot(w15, 18) ^ (w15 >>> 3)) + w[j - 7] + (rot(w2, 17) ^ rot(w2, 19) ^ (w2 >>> 10))) | 0; }
+      var t1 = (a[7] + (rot(a[4], 6) ^ rot(a[4], 11) ^ rot(a[4], 25)) + ((a[4] & a[5]) ^ (~a[4] & a[6])) + K[j] + (w[j] | 0)) | 0;
+      var t2 = ((rot(a[0], 2) ^ rot(a[0], 13) ^ rot(a[0], 22)) + ((a[0] & a[1]) ^ (a[0] & a[2]) ^ (a[1] & a[2]))) | 0;
+      a = [(t1 + t2) | 0].concat(a.slice(0, 7)); a[4] = (a[4] + t1) | 0;
+    }
+    for (j = 0; j < 8; j++) H[j] = (H[j] + a[j]) | 0;
+  }
+  return H.map(function (x) { return ('00000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
 }
