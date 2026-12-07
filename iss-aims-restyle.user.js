@@ -1523,6 +1523,7 @@ body.iris-apprec-narrow td.legacy-grid-mobile-host{grid-template-columns:minmax(
 body.iris-apprec-narrow td.legacy-grid-mobile-host>.iris-ov{display:block;grid-column:1;grid-row:1}
 body.iris-apprec-narrow td.legacy-grid-mobile-host>.iris-ar-up{grid-column:1;grid-row:2}
 body.iris-apprec-narrow .iris-trk,body.iris-apprec-narrow .iris-pf,body.iris-apprec-narrow .iris-rp{display:none}
+html:has(body.iris-apprec-narrow){scroll-padding-bottom:96px;scroll-padding-top:120px}
 body.iris-apprec-narrow .iris-bar-count.iris-link{margin-right:auto;font-size:13px;padding:0}
 /* D96: the side menu folds to a 72 px rail of labelled icons on the application record when the window is under 2,200 px */
 #iris-rail{display:none}
