@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.10.0
+// @version      1.11.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -12,7 +12,8 @@
 // @run-at       document-end
 // @noframes
 // ==/UserScript==
-/* Rules (D84, proposals/aims-userscript.md):
+/* Google Drive is a trademark of Google LLC.
+   Rules (D84, proposals/aims-userscript.md):
    - Never change a form value, submit a form, call the network or move an AIMS element.
      One exception (D99): "Drive folder, Open or make" posts the application's App ID, Applicant ID, name, date of birth and
      intake to DRIVE_APP_URL in a new tab, on Liang's click only, by a form the script makes (never AIMS's form).
@@ -2168,7 +2169,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     $$('.iris-dlg').forEach(d => { try { d.close(); } catch (e) { /* ok */ } d.remove(); });
     const d = h('dialog', { class: 'iris-dlg ' + (cls || ''), 'aria-label': title }, h('h2', {}, title), ...body, h('div', { class: 'iris-row iris-dlg-btns' }, buttons.map(b => h('button', { type: 'button', class: 'iris-btn ' + (b.maroon ? 'iris-pri' : b.primary ? 'iris-navy' : 'iris-neu'), onclick: () => { d.close(); d.remove(); if (b.run) b.run(); } }, b.label))));
     d.addEventListener('close', () => d.remove());
-    document.body.append(d); d.showModal(); const f = $$('.iris-btn', d).find(b => /^(Keep|Keep editing)$/.test(b.textContent)) || d.querySelector('.iris-btn'); if (f) f.focus(); // a question about losing edits starts on the safe answer
+    document.body.append(d); d.showModal(); const f = $$('.iris-btn', d).find(b => /^Keep( editing| application)?$/.test(b.textContent)) || d.querySelector('.iris-btn'); if (f) f.focus(); // a question about losing edits starts on the safe answer
     return d;
   }
   const clickAims = (find) => { const t = find(); if (t && !isOff(t)) { t.click(); return true; } return false; };
@@ -2181,6 +2182,17 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         { label: 'Save changes', primary: true, run: () => doSave(false) },
         { label: 'Discard and ' + verb.toLowerCase(), run: () => { clickArmed(find); forceRender(); } },
         { label: 'Keep editing' }]);
+    };
+  }
+  // D100 (AC7): AIMS's Cancel carries its own confirmation ("Confirm to cancel?", like Approve, Reject and Delete; Back, Clear and Refresh have none),
+  // so it is treated as cancelling the application: only in Actions, behind this question, never beside Save.
+  function cancelApplication(m) {
+    return () => {
+      const mm = readApp(); const nm = (mm.missing ? m.name : mm.name) || m.appId; const dirty = isDirty();
+      const back = () => { const b = $('.iris-act'); if (b) b.focus(); };
+      // clickAims, not clickArmed: if the user answers No to AIMS's own question, nothing was sent and the unsaved baseline must stay
+      dialog('Cancel ' + nm + '’s application?', [h('p', { class: 'iris-muted' }, 'This clicks AIMS’s own Cancel button, which cancels the application and asks you to confirm once more.' + (dirty ? ' Your unsaved edits are not kept.' : ''))],
+        [...(dirty ? [{ label: 'Save changes', primary: true, run: () => doSave(false) }] : []), { label: 'Cancel application', maroon: true, run: () => { clickAims(A('BnCancelT')); } }, { label: 'Keep application', run: back }]);
     };
   }
   function confirmDecision(m, verb, find) {
@@ -2249,10 +2261,13 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const initialsOf = (n) => { const w = String(n || '').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return ((w[0] || '')[0] || '') + ((w[1] || '')[0] || ''); };
   // D99: the Drive folder row. AIMS can't know whether the folder exists, so the words are the same either way; the web app
   // page says what it will make and makes nothing before Liang presses its button.
+  // Google's Drive logo, unaltered except for size (Google LLC trademark; see the header)
+  const DRIVE_SVG = '<svg viewBox="0 0 87.3 78" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>';
+  function driveLogo() { const s = h('span', { class: 'iris-pf-logo', 'aria-hidden': 'true' }); s.innerHTML = DRIVE_SVG; return s; }
   function driveRow(m) {
     const v = m.isNew ? h('span', { class: 'iris-pf-none' }, 'After the first save') : !m.intake ? h('span', { class: 'iris-pf-none' }, 'Add an intake first')
-      : h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: openDriveFolder }, 'Open or make ↗');
-    return [h('dt', {}, 'Drive folder'), h('dd', {}, v)];
+      : h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: openDriveFolder }, 'Open or make ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'));
+    return [h('dt', {}, 'Google Drive'), h('dd', { class: 'iris-pf-drive' }, driveLogo(), v)];
   }
   // Read the application fresh at click time (AIMS's partial updates replace its elements), then post it in a new tab.
   function openDriveFolder() {
@@ -2287,9 +2302,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const head = h('div', { class: 'iris-pf-head' }, h('span', { class: 'iris-pf-av' + (m.isNew && !ini ? ' iris-pf-plus' : ''), 'aria-hidden': 'true' }, ini || '+'),
       h('div', { class: 'iris-pf-id' }, h('h2', { class: 'iris-pf-name' }, m.isNew ? (m.name || 'New application') : (m.name || m.appId)),
         h('div', { class: 'iris-pf-chips' }, m.isNew ? h('span', { class: 'iris-pf-chip' }, 'Not saved') : h('span', { class: 'iris-pf-chip ' + (/reject|cancel/i.test(m.appr) ? 'iris-pf-st-r' : /approv/i.test(m.appr) && !/pending/i.test(m.appr) ? 'iris-pf-st-a' : '') }, m.appr || 'No approval status'), m.cond ? h('span', { class: 'iris-pf-chip iris-pf-cond' }, 'Conditional') : null)));
-    return h('aside', { class: 'iris-pf', 'aria-label': 'Application profile' }, head,
-      h('div', { class: 'iris-pf-body' }, facts || newFacts, h('h3', { class: 'iris-pf-h3' }, 'On this page'), toc,
-        h('button', { type: 'button', class: 'iris-link iris-pf-go', onclick: () => { const t = $('.iris-rp-h'); if (t) t.focus(); } }, 'Go to ' + stepLab)), footEl(m));
+    return h('aside', { class: 'iris-pf', 'aria-label': 'Application profile' }, topEl(m),
+      h('div', { class: 'iris-pf-card' }, head, h('div', { class: 'iris-pf-body' }, facts || newFacts)),
+      h('div', { class: 'iris-pf-nav' }, h('h3', { class: 'iris-pf-h3' }, 'On this page'),
+        h('div', { class: 'iris-pf-list' }, toc), h('button', { type: 'button', class: 'iris-link iris-pf-go', onclick: () => { const t = $('.iris-rp-h'); if (t) t.focus(); } }, 'Go to ' + stepLab), footEl(m)));
   }
   function stageEl(m, step, cur) {
     const idx = PATH.findIndex(p => p.id === step); const lab = PATH[idx].label; const acts = stepActions(m, step, cur);
@@ -2426,14 +2442,14 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   }
 
   // ---- the footer (Back, wide Save, Actions) and the Actions menu ----
-  function actionItems(m) {
+  function actionItems(m, withCancel) {
     const out = []; const add = (label, id, run) => { const t = A(id)(); if (t && !isOff(t)) out.push({ label, run }); };
-    if (!m.isNew) { add('Refresh', 'BnRefreshT', guardedDiscard(A('BnRefreshT'), 'Refresh')); add('Print Application Form', 'BnPrintAppForm', () => clickAims(A('BnPrintAppForm'))); add('Cancel', 'BnCancelT', guardedDiscard(A('BnCancelT'), 'Cancel')); }
+    if (!m.isNew) { add('Refresh', 'BnRefreshT', guardedDiscard(A('BnRefreshT'), 'Refresh')); add('Print Application Form', 'BnPrintAppForm', () => clickAims(A('BnPrintAppForm'))); if (withCancel === true) add('Cancel', 'BnCancelT', guardedDiscard(A('BnCancelT'), 'Cancel')); else if (withCancel === 'panel') add('Cancel application…', 'BnCancelT', cancelApplication(m)); }
     add('Clear form…', 'BnClearT', clearForm());
     return out;
   }
   function actionsEl(m) {
-    const items = actionItems(m); if (!items.length) return null;
+    const items = actionItems(m, 'panel'); if (!items.length) return null;
     const menu = h('div', { class: 'iris-menu', role: 'menu', popover: 'manual', 'aria-label': 'Actions' });
     const btn = h('button', { type: 'button', class: 'iris-act', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, 'Actions ', h('span', { 'aria-hidden': 'true' }, '▾'));
     const close = (back) => { try { menu.hidePopover(); } catch (e) { menu.hidden = true; } btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); if (back) btn.focus(); };
@@ -2442,7 +2458,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const open = () => {
       try { menu.showPopover(); } catch (e) { menu.hidden = false; }
       const r = btn.getBoundingClientRect(); const mw = menu.offsetWidth, mh = menu.offsetHeight;
-      menu.style.left = Math.max(8, r.right - mw) + 'px'; menu.style.top = Math.max(8, r.top - mh - 4) + 'px';
+      menu.style.left = Math.max(8, r.right - mw) + 'px'; menu.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - mh - 8)) + 'px';
       btn.setAttribute('aria-expanded', 'true'); document.addEventListener('pointerdown', away, true);
       const f = menu.querySelector('[role=menuitem]'); if (f) f.focus({ preventScroll: true });
       const shut = () => close(false); window.addEventListener('resize', shut, { once: true }); window.addEventListener('scroll', shut, { once: true, passive: true });
@@ -2454,13 +2470,18 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } else if (e.key === 'Tab') close(false); });
     return [btn, menu];
   }
+  // D100: the top line (Back and Actions) sits above the profile card; the footer of the On this page card holds Save alone
+  const BACK_LABEL = '\u2039 Back'; // set to '\u2039 Applications' once the live read-only check shows Back lands on the Applications list
+  function topEl(m) {
+    const backWhy = offWhy(A('BnBackT')()); const acts = actionsEl(m);
+    return h('div', { class: 'iris-pf-top' },
+      h('button', { type: 'button', class: 'iris-back', disabled: backWhy ? true : null, title: backWhy, onclick: guardedDiscard(A('BnBackT'), 'Back') }, BACK_LABEL), acts);
+  }
   function footEl(m) {
-    const why = offWhy(A('BnSaveT')()); const backWhy = offWhy(A('BnBackT')());
-    const acts = actionsEl(m);
-    return h('div', { class: 'iris-pf-foot', role: 'group', 'aria-labelledby': 'iris-pf-this' },
-      h('div', { class: 'iris-pf-fh' }, h('h3', { id: 'iris-pf-this' }, 'This application'), m.dirty ? h('span', { class: 'iris-pf-un', role: 'status' }, '· not saved') : null, acts),
+    const why = offWhy(A('BnSaveT')());
+    return h('div', { class: 'iris-pf-foot', role: 'group', 'aria-label': 'Save this application' },
+      m.dirty ? h('p', { class: 'iris-pf-un', role: 'status' }, 'Changes not saved yet') : null,
       h('div', { class: 'iris-pf-r1' },
-        h('button', { type: 'button', class: 'iris-back', disabled: backWhy ? true : null, title: backWhy, onclick: guardedDiscard(A('BnBackT'), 'Back') }, '‹ Back'),
         h('button', { type: 'button', class: 'iris-btn iris-save ' + (m.dirty ? 'iris-navy' : 'iris-neu'), disabled: why ? true : null, title: why, onclick: () => doSave(false) }, m.dirty ? 'Save changes' : 'Save')));
   }
 
@@ -2515,7 +2536,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const trk = trackEl(m, cur, ci); const pf = profileEl(m, cur); const rp = received ? submitEl(m) : stageEl(m, cur.id, cur);
     // narrow: one bar at the bottom
     const acts = stepActions(m, cur.id, cur);
-    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn()]).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
+    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m, true).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn()]).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
     if (received) {
       const list = todo(m); const first = () => { const mm = readApp(); if (!mm.missing) goTo(todo(mm)[0]); };
       const bar2 = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' }, noticeEl(m),
@@ -2602,6 +2623,36 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     markInView();
   }
   let widthWatch = false;
+  document.head.append(h('style', { id: 'iris-skin-r9', text: `/* ===== Release 9 (D100): top line, two cards, Save at the foot, Google Drive ===== */
+.iris-pf{background:transparent;border:0;border-radius:0;overflow:visible;gap:12px}
+.iris-pf-top{flex:none;display:flex;align-items:center;justify-content:space-between;min-height:28px}
+.iris-pf-top .iris-back{height:28px;padding:0;font:600 13px/20px var(--iss-font)}
+.iris-pf-top .iris-act{margin-left:auto;padding:0;height:28px;font:600 13px/20px var(--iss-font)}
+.iris-pf-card,.iris-pf-nav{box-sizing:border-box;background:#eef1f4;border:1px solid var(--border-subtle);border-radius:12px;overflow:hidden}
+.iris-pf-card{flex:0 1 auto;min-height:0;display:flex;flex-direction:column}
+.iris-pf-card .iris-pf-head{flex:none}
+.iris-pf-body{flex:0 1 auto;min-height:56px;overflow:auto;padding:8px 16px}
+.iris-pf-facts{gap:4px 8px}
+.iris-pf-card .iris-pf-head{padding:10px 16px}
+.iris-pf-nav{flex:1 100 auto;min-height:264px;display:flex;flex-direction:column}
+.iris-pf-nav .iris-pf-h3{flex:none;margin:0;padding:12px 16px;font:700 15px/20px var(--iss-font);letter-spacing:0;color:var(--iss-navy);border-bottom:1px solid var(--border-strong)}
+.iris-pf-list{flex:1 10 auto;min-height:108px;overflow:auto;padding:8px 12px}
+.iris-pf-nav .iris-pf-go.iris-link{flex:none;align-self:flex-start;margin:0 0 10px 22px}
+.iris-pf-facts{grid-template-columns:88px minmax(0,1fr)}
+.iris-pf-facts dd.iris-pf-drive{display:flex;flex-wrap:nowrap;align-items:center;gap:6px}
+.iris-pf-folder span[aria-hidden]{margin-left:3px}
+.iris-pf-logo{flex:none;display:inline-flex;width:16px;height:14px}
+.iris-pf-logo svg{width:16px;height:14px;display:block}
+.iris-pf-folder.iris-link{display:inline-flex;align-items:center;min-height:24px;margin:-3px 0}
+.iris-toc-i{font-weight:600}
+.iris-toc-i:hover:not([aria-current=location]):not(.iris-toc-off){background:rgba(35,55,70,.04);text-decoration:none}
+.iris-toc-i[aria-current=location]{background:#d3dbe3;color:var(--iss-navy);font-weight:700;outline:0;box-shadow:none}
+.iris-toc-i[aria-current=location] .iris-toc-c{background:var(--tint-orange);color:#7a3d00}
+.iris-pf-foot{border-top:1px solid var(--border-strong)}
+.iris-pf-un{display:block;margin:0 0 8px;font:700 12px/16px var(--iss-font);color:var(--iss-orange-text)}
+.iris-pf-r1 .iris-btn.iris-save{flex:1 1 0}
+` }));
+
   function watchWidth(host) {
     if (widthWatch) return; widthWatch = true; const tb = host.closest('table') || host;
     const set = () => { const cw = tb.getBoundingClientRect().width - 30; document.body.classList.toggle('iris-apprec-narrow', cw < 1100); document.body.classList.toggle('iris-apprec-tight', cw < 1500);
@@ -2609,7 +2660,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     set(); if (window.ResizeObserver) new ResizeObserver(set).observe(tb); window.addEventListener('resize', () => { set(); onScroll(); }); window.addEventListener('scroll', onScroll, { passive: true });
   }
   // the panel never runs past the window, whether it is stuck below the overview or still at its place in the page
-  function fitPanel() { ['.iris-pf', '.iris-rp'].forEach(sel => { const rp = $(sel); if (!rp) return; rp.style.maxHeight = ''; if (getComputedStyle(rp).display === 'none') return; const top = Math.max(rp.getBoundingClientRect().top, 0); const up = UP(); const room = up ? up.getBoundingClientRect().bottom + 100 - Math.max(top, 0) : 1e6; rp.style.maxHeight = Math.max(300, Math.min(window.innerHeight - top - 12, room)) + 'px'; }); }
+  function fitPanel() { ['.iris-pf', '.iris-rp'].forEach(sel => { const rp = $(sel); if (!rp) return; rp.style.maxHeight = ''; if (getComputedStyle(rp).display === 'none') return; const top = Math.max(rp.getBoundingClientRect().top, 0); const up = UP(); const room = up ? up.getBoundingClientRect().bottom + 100 - Math.max(top, 0) : 1e6; rp.style.maxHeight = Math.max(300, Math.min(window.innerHeight - top - 12, sel === '.iris-pf' ? Math.max(room, 470) : room)) + 'px'; }); }
   let scrollQueued = false;
   function onScroll() { if (scrollQueued) return; scrollQueued = true; requestAnimationFrame(() => { scrollQueued = false; markInView(); fitPanel(); }); }
   function markInView() {

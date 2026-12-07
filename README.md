@@ -11,3 +11,5 @@ A Violentmonkey userscript that shows the AIMS **test site** (isstest.aimsapp.co
 2. Open [iss-aims-restyle.user.js](https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js) and press **Install**.
 
 Violentmonkey updates the script from this repository when a new version is pushed.
+
+Google Drive is a trademark of Google LLC.
