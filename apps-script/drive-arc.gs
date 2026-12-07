@@ -6,7 +6,8 @@
  * "[APP ID] Full Name (Grade N)" in the AY folder named by the intake, and copies and fills the ARC (Grades 1 to 12).
  *
  * Deploy: Web app, Execute as "User accessing the web app", Who has access "Anyone within ISS". It runs as the person clicking,
- * so it can only make what that person can already make in the Admissions shared drive. No token, no stored data.
+ * so it can only make what that person can already make in the Admissions shared drive. No stored credential; each page's
+ * buttons carry a short code so only this page can start a write; the IDs of folders it just made are cached for 10 minutes.
  * Opening the /exec address directly (GET) shows an access check, with a write test that cleans up after itself.
  *
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
@@ -120,21 +121,25 @@ function isFilled_(file) {
   return ss.createTextFinder(TOKEN_RE_).useRegularExpression(true).findAll().length === 0;
 }
 
-// What this script made, by App ID, in script properties (shared by everyone who runs it). Drive's folder listing can lag a
-// few seconds behind a new folder, so a second tab or a quick Try again checks this record before listing.
-function props_() { try { return PropertiesService.getScriptProperties(); } catch (e) { return null; } }
-function remember_(key, id) { var pr = props_(); if (pr) try { pr.setProperty(key, id); } catch (e) { /* the listing still finds it */ } }
-function recalled_(key) { var pr = props_(); if (!pr) return null; try { return pr.getProperty(key); } catch (e) { return null; } }
-function recorded_(appId) {
-  var id = recalled_('folder:' + appId); if (!id) return null;
+// What this script just made, by App ID, in the script cache (shared by everyone who runs it, kept 10 minutes). Drive's
+// listing can lag a few seconds behind a new folder or file, so a second tab or a quick Try again also checks this record.
+var RECORD_SECONDS = 600;
+function cache_() { try { return CacheService.getScriptCache(); } catch (e) { return null; } }
+function remember_(key, id) { var c = cache_(); if (c) try { c.put(key, id, RECORD_SECONDS); } catch (e) { /* the listing still finds it */ } }
+function recalled_(key) { var c = cache_(); if (!c) return null; try { return c.get(key); } catch (e) { return null; } }
+// the listing plus the recorded folder (once), only while the recorded one is live and sits in 1. Applications or a folder in it
+function withRecorded_(hits, apps, appId) {
+  var id = recalled_('folder:' + appId); if (!id || hits.some(function (h) { return h.folder.getId() === id; })) return hits;
   try {
-    var f = DriveApp.getFolderById(id); if (f.isTrashed() || f.getName().indexOf('[' + appId + ']') !== 0) return null;
-    var parent = firstLive_(f.getParents()); return parent ? [{ folder: f, parent: parent }] : null;
-  } catch (e) { return null; }
+    var f = DriveApp.getFolderById(id); if (f.isTrashed() || f.getName().indexOf('[' + appId + ']') !== 0) return hits;
+    var parent = firstLive_(f.getParents()); if (!parent) return hits;
+    var inApps = parent.getId() === apps.getId() || live_(parent.getParents()).some(function (g) { return g.getId() === apps.getId(); });
+    return inApps ? hits.concat([{ folder: f, parent: parent }]) : hits;
+  } catch (e) { return hits; }
 }
 function recordedArc_(appId, folder) {
   var id = recalled_('arc:' + appId); if (!id) return null;
-  try { var a = DriveApp.getFileById(id); return !a.isTrashed() && firstLive_(a.getParents()) && firstLive_(a.getParents()).getId() === folder.getId() ? a : null; } catch (e) { return null; }
+  try { var a = DriveApp.getFileById(id); var par = firstLive_(a.getParents()); return !a.isTrashed() && par && par.getId() === folder.getId() && /^ARC/i.test(a.getName()) ? a : null; } catch (e) { return null; }
 }
 
 // What is there now, and what this application needs (no writes)
@@ -142,7 +147,7 @@ function survey_(p, it, apps) {
   var s = { it: it, apps: apps };
   s.ayFolder = firstLive_(apps.getFoldersByName(it.ay));
   if (!s.ayFolder) { s.state = 'noYear'; return s; }
-  var hits = recorded_(p.appId) || findCaseFolders_(apps, p.appId);
+  var hits = withRecorded_(findCaseFolders_(apps, p.appId), apps, p.appId);
   if (hits.length > 1) { s.state = 'several'; s.hits = hits; return s; }
   s.band = bandOf_(it.grade);
   if (!hits.length) { s.state = it.grade == null ? 'confirmK' : 'confirm'; return s; }
@@ -169,6 +174,13 @@ function survey_(p, it, apps) {
 var ACTION_OF = { confirm: 'make', confirmK: 'make', arcMissing: 'make', rename: 'rename', renameNewArc: 'rename', renameK: 'rename', move: 'move' };
 
 // ============================== the run ==============================
+// The press matches what Drive holds now: the same state the page showed, or a "make" page whose folder was made before a
+// failure (Try again on "Couldn't finish" then makes only the ARC, which that press already asked for).
+function pressFits_(p, state) {
+  if (ACTION_OF[state] !== p.step) return false;
+  return p.seen === state || (p.step === 'make' && state === 'arcMissing' && p.seen === 'confirm');
+}
+
 function run_(p) {
   if (!/^APP\d+$/i.test(p.appId) || !p.fullName) {
     return page_('Nothing made', factsOf_(p), [para_('This page opens from an application in AIMS. Open the application there and use Drive folder, Open or make.')], []);
@@ -187,7 +199,7 @@ function run_(p) {
   if (s.state === 'several') return severalFolders_(p, s);
   var want = ACTION_OF[s.state];
   // A write needs this page's own button: the step it offered, the state it showed, and its code (another site can't read the code)
-  if (p.step === 'preview' || !want || p.step !== want || p.seen !== s.state || !tokenOk_(p.token, p.appId + '|' + p.intake)) return previewPage_(ctx, s);
+  if (p.step === 'preview' || !want || !pressFits_(p, s.state) || !tokenOk_(p.token, p.appId + '|' + p.intake)) return previewPage_(ctx, s);
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) {
@@ -197,7 +209,7 @@ function run_(p) {
     s = survey_(p, it, apps); // again, inside the lock: another tab may have just made it
     if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in 1. Applications. Add it in Drive, then try again.', true);
     if (s.state === 'several') return severalFolders_(p, s);
-    if (ACTION_OF[s.state] !== p.step || p.seen !== s.state) return previewPage_(ctx, s);
+    if (!pressFits_(p, s.state)) return previewPage_(ctx, s);
     return apply_(ctx, s);
   } finally {
     lock.releaseLock();

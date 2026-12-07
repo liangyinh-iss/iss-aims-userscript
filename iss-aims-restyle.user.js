@@ -22,7 +22,7 @@
 (function () {
   'use strict';
   // D99: the Apps Script web app that makes an applicant's Drive folder and ARC (apps-script/drive-arc.gs). Set once, after Liang deploys it.
-  const DRIVE_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/DEPLOYMENT_ID/exec';
+  const DRIVE_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/AKfycbzX533VvqcgqifH08l8CT5G5204KAzHVGoDalRv_BSYXFuiIo6qFl-ITfjBXiRIo8mD/exec';
   if (location.hostname !== 'isstest.aimsapp.com' || !/^\/aimsweb\//i.test(location.pathname)) return;
   const root = document.documentElement;
   if (root.hasAttribute('data-iss-restyle')) return; // already running on this page
