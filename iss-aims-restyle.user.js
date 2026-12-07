@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.6.2
+// @version      1.7.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -311,7 +311,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const PATHNAME = location.pathname.toLowerCase();
   const STRID = (/[?&]strID=([^&#]*)/i.exec(location.search) || [])[1] || '';
   const pathOf = (href) => { try { return new URL(href, location.href).pathname.toLowerCase(); } catch (e) { return ''; } };
-  const notOurs = (el) => !el.closest('.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-apppath,.iris-dlg');
+  const notOurs = (el) => !el.closest('.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg');
   const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
 
   // ---------- side menu (B1 to B9) ----------
@@ -332,6 +332,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const ICONS = { Home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>', Families: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.2c2.6.2 4.5 2 4.5 5.3"/>',
     Places: '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>', Agents: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',
     Messages: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', Other: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/>', Reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    Apply: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>', Contract: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 8h5M9 12h6M9 17c1.5-2.5 2.5-2.5 3-1s1.5 1 3-1"/>', Enrol: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>', More: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
     Settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>' };
   const icon = (name) => { const s = h('span', { class: 'iris-ico', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 24 24" focusable="false">' + (ICONS[name] || ICONS.Other) + '</svg>'; return s; };
   // D93: the admissions path as numbered stages (AIMS group behind each), then the other records
@@ -581,6 +582,19 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const top = h('div', { id: 'iris-topbar' }, menuBtn, h('span', { class: 'iris-here' }, cur ? cur.label : ''));
     document.body.prepend(top, nav);
     document.body.classList.add('iris-has-nav');
+    // D96: on the application record, windows under 2,200 px fold the menu to a 72 px rail of labelled icons; "All pages" opens the full menu over it
+    if (PAGE === 'app' && STRID) {
+      const pick = (g) => { const its = items.filter(i => i.group === g); return its.find(i => /search\.aspx$/.test(i.path) && !actsOnOpen(i)) || its.find(i => !actsOnOpen(i)) || its[0]; };
+      const rows = [['Home', items.find(i => i.home), 'Home'], ['Apply', pick('Applications'), 'Applications'], ['Contract', pick('Contracts'), 'Contracts'], ['Enrol', pick('Enrolments'), 'Enrolments'],
+        ['Families', pick('Families'), 'Families'], ['Places', pick('Places'), 'Places'], ['Messages', pick('Messages'), 'Messages']].filter(r => r[1]);
+      const more = h('button', { type: 'button', id: 'iris-rail-more', 'aria-expanded': 'false', 'aria-controls': 'iris-nav' }, icon('More'), 'All pages');
+      const setOpen = (on) => { document.body.classList.toggle('iris-nav-open', on); more.setAttribute('aria-expanded', String(on)); menuBtn.setAttribute('aria-expanded', String(on)); if (on) { revealCurrent(); box.focus(); } };
+      more.addEventListener('click', () => setOpen(!document.body.classList.contains('iris-nav-open')));
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('iris-nav-open') && !pops.some(p => !p.menu.hidden) && !sheets.some(x => !x.el.hidden)) { setOpen(false); more.focus(); } });
+      document.addEventListener('click', (e) => { const t = e.target; if (document.body.classList.contains('iris-nav-open') && t && t.closest && !t.closest('#iris-nav,#iris-rail,#iris-topbar,.iris-sheet')) setOpen(false); });
+      const rail = h('nav', { id: 'iris-rail', 'aria-label': 'AIMS pages, short list' }, h('ul', {}, rows.map(([label, it, g]) => h('li', {}, h('a', { href: it.href, 'aria-current': cur && cur.group === g ? 'page' : null }, icon(label), label)))), more);
+      document.body.prepend(rail); document.body.classList.add('iris-has-rail');
+    }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         const op = pops.find(p => !p.menu.hidden); const sh = sheets.find(x => !x.el.hidden);
@@ -1326,11 +1340,6 @@ body input.iris-joined.iris-w-s,body input.iris-joined.iris-w-m,body input.iris-
 }`;
   document.head.append(h('style', { id: 'iris-skin-r5', text: R5_CSS }));
   document.head.append(h('style', { id: 'iris-skin-r6', text: `/* ===== Release 6 (D95): application record: frozen overview, joined section cards, Records panel ===== */
-body.iris-apprec td.legacy-grid-mobile-host{display:grid;grid-template-columns:minmax(0,1200px) 340px;column-gap:24px;justify-content:start;align-items:start;padding-bottom:120px}
-body.iris-apprec td.legacy-grid-mobile-host>.iris-ov{grid-column:1/-1;grid-row:1}
-body.iris-apprec td.legacy-grid-mobile-host>.iris-apppath{grid-column:1/-1;grid-row:2}
-body.iris-apprec td.legacy-grid-mobile-host>.iris-ar-up{grid-column:1;grid-row:3;min-width:0}
-body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:2;grid-row:3}
 .iris-ov{position:sticky;top:var(--iris-top,0px);z-index:30;box-sizing:border-box;width:100%;background:#fff;padding:8px 24px;border-bottom:1px solid var(--border-subtle);border-radius:0 0 12px 12px;box-shadow:0 2px 8px rgba(35,55,70,.06);font-family:var(--iss-font)}
 .iris-ov1{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:28px}
 .iris-ov h1{font-size:20px;line-height:28px;font-weight:600;margin:0;color:var(--iss-maroon);letter-spacing:0}
@@ -1342,29 +1351,8 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:2;grid-row:3}
 .iris-ov2>li+li::before{content:'·';display:inline-block;width:16px;text-align:center;color:var(--text-muted)}
 .iris-nset{font-style:italic;color:var(--text-muted)}
 .iris-ov-folder.iris-link{padding:0;font-size:13px}
-.iris-apppath{margin:12px 0 16px}
-.iris-apppath ol{margin:0}
-.iris-apppath .iris-step{min-height:44px;padding:6px 10px}
-.iris-apppath .iris-step .iris-sname{font-size:13px}
-.iris-rp{position:sticky;top:calc(var(--iris-top,0px) + var(--iris-ovh,64px) + 12px);box-sizing:border-box;width:340px;max-height:calc(100vh - var(--iris-top,0px) - var(--iris-ovh,64px) - 24px);display:flex;flex-direction:column;background:#fff;border:1px solid var(--border-subtle);border-radius:12px;z-index:20;overflow:hidden;font-family:var(--iss-font);color:var(--iss-charcoal)}
-.iris-rp h2{font-size:18px;line-height:24px;font-weight:600;margin:0 0 4px;color:var(--iss-maroon)}
-.iris-rp h3{font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--iss-navy);margin:12px 0 4px}
-.iris-rp p{margin:4px 0;font-size:13px;line-height:1.5}
-.iris-rp-step{flex:none;padding:16px 20px;border-bottom:1px solid var(--border-subtle)}
-.iris-rp-count.iris-ar-has{color:var(--iss-orange-text);font-weight:700}
 .iris-unsaved{color:var(--iss-charcoal);background:var(--tint-orange);border-radius:8px;padding:6px 10px;font-size:13px}
-.iris-rp-acts{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-.iris-rp-more{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 body .iris-btn.iris-ar-full{width:100%!important}
-.iris-rp .iris-btn:not(.iris-sm){min-height:40px;height:40px}
-.iris-rp-toc{flex:1;min-height:0;overflow:auto;padding:12px 20px 16px}
-.iris-rp-toc h2{font-size:16px}
-.iris-toc-note{margin:0 0 4px!important}
-.iris-toc{list-style:none;margin:0 0 8px;padding:0}
-.iris-toc-i{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:36px;box-sizing:border-box;padding:6px 8px;border:0;border-radius:8px;background:transparent;font:500 14px var(--iss-font);color:var(--iss-navy);cursor:pointer;text-align:left}
-.iris-toc-i:hover{background:var(--tint-navy)}
-.iris-toc-i[aria-current=location]{background:var(--tint-maroon);font-weight:700}
-.iris-toc-s{font-size:12px;font-weight:600;white-space:nowrap}
 .iris-tofill{background:var(--tint-orange);color:#7a3d00;border-radius:999px;padding:2px 10px;font-weight:700}
 .iris-done-t{color:#2e6b3a}
 .iris-none{color:var(--text-muted);font-weight:500}
@@ -1432,6 +1420,128 @@ body.iris-apprec td.iris-hashcell input{font-size:14px;line-height:normal}
 body.iris-apprec .iris-cd td>input[type=text]:has(+br),body.iris-apprec .iris-tab-card td>input[type=text]:has(+br){margin-bottom:8px}
 body.iris-apprec :is(.iris-cd,.iris-tab-card) tr:has(textarea)>td[class*="Label"]:not([colspan]){vertical-align:top;padding-top:14px!important}
 body.iris-apprec :is(.iris-cd,.iris-tab-card) tr:has(textarea)>td[class*="Label"]+td{vertical-align:top}
+` }));
+
+  document.head.append(h('style', { id: 'iris-skin-r7', text: `/* ===== Release 7 (D96): application record: stage track on top, profile panel left, next-stage panel right ===== */
+body.iris-apprec{--pw:288px;--rw:340px;--trk:65px}
+body.iris-apprec-tight{--pw:260px;--rw:320px}
+body.iris-apprec td.legacy-grid-mobile-host{display:grid;grid-template-columns:var(--pw) minmax(0,1200px) var(--rw);column-gap:32px;row-gap:12px;justify-content:start;align-items:start;padding-bottom:0}
+body.iris-apprec td.legacy-grid-mobile-host>.iris-ov{display:none}
+body.iris-apprec td.legacy-grid-mobile-host>.iris-trk{grid-column:1/-1;grid-row:1}
+body.iris-apprec td.legacy-grid-mobile-host>.iris-pf{grid-column:1;grid-row:2}
+body.iris-apprec td.legacy-grid-mobile-host>.iris-ar-up{grid-column:2;grid-row:2;min-width:0}
+body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
+.iris-trk{position:sticky;top:var(--iris-top,0px);z-index:30;box-sizing:border-box;height:var(--trk);display:grid;grid-template-columns:var(--pw) minmax(0,1200px) var(--rw);column-gap:32px;align-items:center;background:#fff;border-bottom:1px solid var(--border-subtle);border-radius:0 0 12px 12px;box-shadow:0 2px 8px rgba(35,55,70,.06);font-family:var(--iss-font);color:var(--iss-navy)}
+.iris-trk p{margin:0}
+.iris-trk-a{padding-left:16px;min-width:0}
+.iris-trk-step{font:700 13px/18px var(--iss-font)}
+.iris-trk-days{font:500 12px/16px var(--iss-font);color:var(--text-muted)}
+.iris-trk-days.iris-bad{color:var(--iss-orange-text);font-weight:700}
+.iris-trk-steps{list-style:none;margin:0;padding:0;display:flex;align-items:flex-start;min-width:0}
+.iris-trk-steps>li{flex:1 1 0;min-width:0;position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}
+.iris-trk-steps>li+li::before{content:'';position:absolute;top:10px;right:50%;width:100%;border-top:2px dashed #8a7d84}
+.iris-trk-steps>li.iris-done::before,.iris-trk-steps>li.iris-now::before{border-top:2px solid var(--iss-navy)}
+.iris-trk-dot{position:relative;z-index:1;box-sizing:border-box;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid #8a7d84;color:#5b5258;font:700 11px/18px var(--iss-font);text-align:center}
+.iris-done .iris-trk-dot{background:var(--iss-navy);border-color:var(--iss-navy);color:#fff}
+.iris-now .iris-trk-dot{border:3px solid var(--iss-navy);color:var(--iss-navy);line-height:16px;box-shadow:0 0 0 4px var(--tint-navy)}
+.iris-now.iris-bad .iris-trk-dot{border-color:var(--iss-orange-text);color:var(--iss-orange-text)}
+.iris-trk-l{font:600 12px/16px var(--iss-font);color:#5b5258;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iris-done .iris-trk-l{color:var(--iss-navy)}
+.iris-now .iris-trk-l{background:var(--iss-navy);color:#fff;border-radius:999px;padding:0 8px}
+.iris-now.iris-bad .iris-trk-l{background:var(--iss-orange-text)}
+.iris-trk-next{padding-right:16px;font:600 13px/18px var(--iss-font);color:var(--iss-navy)}
+.iris-pf{position:sticky;top:calc(var(--iris-top,0px) + var(--trk) + 12px);box-sizing:border-box;width:var(--pw);max-height:calc(100vh - var(--iris-top,0px) - var(--trk) - 24px);display:flex;flex-direction:column;background:#eef1f4;border:1px solid var(--border-subtle);border-radius:12px;z-index:20;overflow:hidden;font-family:var(--iss-font);color:var(--iss-charcoal)}
+.iris-pf-head{flex:none;display:flex;gap:12px;align-items:center;background:var(--iss-navy);color:#fff;padding:14px 16px}
+.iris-pf-av{flex:none;width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;font:700 16px/44px var(--iss-font);text-align:center}
+.iris-pf-id{min-width:0}
+.iris-pf-name{margin:0;font:700 15px/20px var(--iss-font);color:#fff;overflow-wrap:anywhere}
+.iris-pf-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.iris-pf-chip{display:inline-block;border-radius:999px;padding:1px 10px;font:600 12px/20px var(--iss-font);background:var(--tint-orange);color:#7a3d00}
+.iris-pf-chip.iris-pf-st-a{background:#e3f1e6;color:#1f5a2c}
+.iris-pf-chip.iris-pf-st-r{background:#f6e3e3;color:#7a1f1f}
+.iris-pf-chip.iris-pf-cond{background:#fff;color:var(--iss-navy)}
+.iris-pf-body{flex:1 1 auto;min-height:0;overflow:auto;padding:14px 16px}
+.iris-pf-facts{display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px;margin:0}
+.iris-pf-facts dt{margin:0;font:500 12px/18px var(--iss-font);color:var(--text-muted)}
+.iris-pf-facts dd{margin:0;min-width:0;font:600 13px/18px var(--iss-font);color:var(--iss-navy);overflow-wrap:anywhere}
+.iris-pf-sub{display:block;font:500 12px/16px var(--iss-font);color:var(--text-muted)}
+.iris-pf-ns{color:var(--iss-orange-text);font-style:italic;font-weight:600}
+.iris-pf-none{color:var(--text-muted);font-weight:500}
+.iris-pf-folder.iris-link{padding:0;font-size:13px;color:var(--iss-navy)}
+.iris-pf-h3{margin:16px 0 6px;font:700 12px/16px var(--iss-font);letter-spacing:.04em;color:var(--iss-navy)}
+.iris-toc{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.iris-toc-i{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:34px;box-sizing:border-box;padding:4px 10px;border:0;border-radius:8px;background:transparent;font:600 13px var(--iss-font);color:var(--iss-navy);cursor:pointer;text-align:left}
+.iris-toc-i:hover{background:rgba(35,55,70,.08)}
+.iris-toc-i[aria-current=location]{background:var(--iss-navy);color:#fff}
+.iris-toc-c{flex:none;min-width:20px;text-align:center;border-radius:999px;padding:0 7px;font:700 12px/20px var(--iss-font);background:var(--tint-orange);color:#7a3d00}
+.iris-toc-i[aria-current=location] .iris-toc-c{background:#fff;color:var(--iss-navy)}
+.iris-pf-go.iris-link{margin-top:10px;padding:0;font-size:13px;color:var(--iss-navy)}
+.iris-pf-foot{flex:none;padding:12px 16px 14px;border-top:1px solid var(--border-strong);background:#eef1f4}
+.iris-pf-fh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.iris-pf-foot h3{margin:0;font:700 13px/18px var(--iss-font);color:var(--iss-navy)}
+.iris-pf-un{font:700 12px/16px var(--iss-font);color:var(--iss-orange-text)}
+.iris-pf-r1{display:flex;gap:8px;align-items:center}
+.iris-pf-r1 .iris-btn:first-child{flex:1 1 0}
+.iris-pf-r2{display:flex;flex-wrap:wrap;gap:2px;margin-top:6px}
+.iris-pf .iris-btn{height:36px;padding:0 14px;font-size:13px}
+.iris-pf .iris-btn.iris-quiet{height:32px;padding:0 8px}
+.iris-rp{position:sticky;top:calc(var(--iris-top,0px) + var(--trk) + 12px);box-sizing:border-box;width:var(--rw);max-height:calc(100vh - var(--iris-top,0px) - var(--trk) - 24px);display:flex;flex-direction:column;background:#fff;border:1px solid var(--border-subtle);border-radius:12px;z-index:20;overflow:hidden;font-family:var(--iss-font);color:var(--iss-charcoal)}
+.iris-rp-top{flex:none;padding:16px 20px 8px}
+.iris-rp-h{margin:0 0 4px;font:700 18px/24px var(--iss-font);color:var(--iss-navy)}
+.iris-rp-h:focus-visible{outline:2px solid var(--iss-navy);outline-offset:2px}
+.iris-rp p{margin:4px 0;font-size:13px;line-height:1.5}
+.iris-rp-count.iris-ar-has{color:var(--iss-orange-text);font-weight:700}
+.iris-rp-list{flex:1 1 auto;min-height:0;overflow:auto;list-style:none;margin:0;padding:0 12px 8px}
+.iris-ef{display:flex;flex-direction:column;align-items:flex-start;width:100%;box-sizing:border-box;padding:5px 8px;border:0;border-radius:8px;background:transparent;font-family:var(--iss-font);text-align:left;cursor:pointer;color:var(--iss-navy)}
+.iris-ef:hover{background:var(--tint-navy)}
+.iris-ef-n{font:600 13px/18px var(--iss-font)}
+.iris-ef-n::after{content:' \\2192'}
+.iris-ef-s{font:500 12px/16px var(--iss-font);color:var(--text-muted)}
+.iris-ef-more{font:600 13px/18px var(--iss-font);color:var(--iss-navy);text-decoration:underline}
+.iris-rp-foot{flex:none;padding:12px 20px 16px;border-top:1px solid var(--border-subtle)}
+.iris-rp-foot .iris-unsaved{margin:0 0 10px}
+.iris-rp .iris-btn{height:40px}
+.iris-neu{background:#fff;color:var(--iss-navy);border-color:var(--field-border,#8a7d84)}
+.iris-btn.iris-neu:hover:not([disabled]){background:var(--tint-navy)}
+.iris-navy{background:var(--iss-navy);color:#fff;border-color:var(--iss-navy)}
+.iris-btn.iris-navy:hover:not([disabled]){background:#1a2b37}
+.iris-quiet{background:transparent;color:var(--iss-navy);border-color:transparent}
+.iris-btn.iris-quiet:hover:not([disabled]){background:var(--tint-navy);text-decoration:underline}
+.iris-dlg .iris-btn.iris-neu{border-color:var(--field-border,#8a7d84)}
+/* maroon means decide (D96): AIMS's own buttons in the form are neutral */
+body.iris-apprec .iris-ar-up .iris-btn,body.iris-apprec .iris-tab-card .iris-btn{background:#fff!important;color:var(--iss-navy)!important;border-color:var(--field-border,#8a7d84)!important}
+body.iris-apprec .iris-ar-up .iris-btn:hover:not([disabled]),body.iris-apprec .iris-tab-card .iris-btn:hover:not([disabled]){background:var(--tint-navy)!important}
+/* the Records card never outgrows the form column: its tab strip wraps (DevExpress draws it as a table on one line) */
+body.iris-apprec .iris-tab-card{display:block!important;width:100%!important;max-width:1200px!important;min-width:0!important}
+body.iris-apprec .iris-tab-card [id$="_ASPxPageTabMain_TC"],body.iris-apprec .iris-tab-card ul.dxtc-strip{display:flex!important;flex-wrap:wrap!important;white-space:normal!important;float:none!important;width:auto!important;max-width:100%}
+body.iris-apprec .iris-tab-card [id$="_ASPxPageTabMain_TC"]>li:not([style*="none"]),body.iris-apprec .iris-tab-card ul.dxtc-strip>li:not([style*="none"]){display:inline-flex!important;align-items:center;gap:6px;float:none!important;width:auto!important;min-width:0}
+body.iris-apprec .iris-tab-card [id$="_ASPxPageTabMain_CC"]{max-width:100%;min-width:0}
+.iris-tab-n{display:inline-block;min-width:18px;border-radius:999px;padding:0 6px;font:700 11px/18px var(--iss-font);text-align:center;background:var(--tint-orange);color:#7a3d00}
+body.iris-apprec .iris-run-h{flex-direction:row}
+body.iris-apprec .iris-pane{max-width:100%;overflow-x:auto}
+body.iris-apprec-narrow td.legacy-grid-mobile-host{grid-template-columns:minmax(0,1fr);row-gap:0;padding-bottom:120px}
+body.iris-apprec-narrow td.legacy-grid-mobile-host>.iris-ov{display:block;grid-column:1;grid-row:1}
+body.iris-apprec-narrow td.legacy-grid-mobile-host>.iris-ar-up{grid-column:1;grid-row:2}
+body.iris-apprec-narrow .iris-trk,body.iris-apprec-narrow .iris-pf,body.iris-apprec-narrow .iris-rp{display:none}
+body.iris-apprec-narrow .iris-bar-count.iris-link{margin-right:auto;font-size:13px;padding:0}
+/* D96: the side menu folds to a 72 px rail of labelled icons on the application record when the window is under 2,200 px */
+#iris-rail{display:none}
+#iris-rail{position:fixed;left:0;top:0;bottom:0;width:72px;box-sizing:border-box;z-index:1000;flex-direction:column;background:#fff;border-right:1px solid var(--border-subtle);padding:12px 6px;font-family:var(--iss-font);color:var(--iss-navy);overflow-y:auto}
+#iris-rail ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+#iris-rail a,#iris-rail button{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;box-sizing:border-box;padding:8px 2px 6px;border:0;border-radius:10px;background:transparent;color:var(--iss-navy)!important;text-decoration:none;font:600 11px/14px var(--iss-font);cursor:pointer}
+#iris-rail a:hover,#iris-rail button:hover{background:var(--tint-navy)}
+#iris-rail a[aria-current=page]{background:var(--tint-maroon);color:var(--iss-maroon)!important}
+#iris-rail #iris-rail-more{margin-top:8px;border-top:1px solid var(--border-subtle);border-radius:0 0 10px 10px;padding-top:12px}
+#iris-rail .iris-ico{display:inline-flex;width:22px;height:22px;color:var(--iss-maroon)}
+#iris-rail .iris-ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#iris-rail :focus-visible{outline:2px solid var(--iss-navy);outline-offset:1px}
+@media (min-width:1100px) and (max-width:2199.98px){
+ body.iris-has-rail #iris-nav{display:none}
+ body.iris-has-rail.iris-nav-open #iris-nav{display:flex;z-index:1005;box-shadow:4px 0 24px rgba(0,0,0,.25)}
+ body.iris-has-rail #iris-rail{display:flex}
+ body.iris-has-rail.iris-has-nav{padding-left:88px!important}
+ body.iris-has-rail.iris-apprec-narrow.iris-has-nav .iris-bar{left:88px}
+}
 ` }));
 
   // =====================================================================
@@ -1739,7 +1849,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     'BnSaveT', 'BnCancelT', 'BnClearT', 'BnBackT', 'BnRefreshT', 'BnCancel', 'BnClear', 'BnBack', 'BnRefresh'];
   const UP = () => $('[id$="_CtrlAppACA1_UpdatePanel1"]') || $('[id$="_CtrlAppACA1"]') || null;
   const REQ_RE = /\*+\s*(required)?\s*$/;
-  const isCtl = (e) => e.matches('input,select,textarea') && !/^(hidden|submit|button|image|reset)$/i.test(e.type || '') && !e.closest('.iris-gen,.iris-ov,.iris-rp,.iris-bar,.iris-dlg,.iris-apppath') && !e.classList.contains('iris-c-hide');
+  const isCtl = (e) => e.matches('input,select,textarea') && !/^(hidden|submit|button|image|reset)$/i.test(e.type || '') && !e.closest('.iris-gen,.iris-ov,.iris-rp,.iris-bar,.iris-dlg,.iris-trk,.iris-pf') && !e.classList.contains('iris-c-hide');
   const labelName = (td) => txt(td).replace(/\s*required$/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/[*:]+\s*$/, '').replace(/\s+/g, ' ').trim();
   const visibleRow = (td, scope) => { for (let n = td; n && n !== scope; n = n.parentElement) { if (n.style && n.style.display === 'none') return false; if (n.hidden) return false; if (n.nodeType === 1 && n !== td && getComputedStyle(n).display === 'none') return false; } return true; };
 
@@ -1815,14 +1925,17 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       cond: !!(T('chkIsCondOffer')() || {}).checked, condText: val(T('txtOfferCond')()), mode: selText(T('cboAppFrmRecMode')()),
       parent: selText(A('cboPURID')()), email: val(A('txtEMail')()), mobile: val(A('txtMobile')()),
       dob: byLabel(/^Date of Birth$/i), nat: byLabel(/^Nationality$/i), res: byLabel(/^Resident Status$/i),
-      contracts: ctr, docs: docs.length,
+      contracts: ctr, docs: docs.length, prog: (() => { const e = T('lblProg')() || T('lblProgID')(); return e ? txt(e) : ''; })(),
       off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join('') };
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.sections = runs.map(r => ({ name: r.name, empty: r.req.filter(x => x.empty).length, total: r.req.length }));
     m.records = Object.keys(tabs).map(n => ({ name: n, empty: panes[n].req.filter(x => x.empty).length, total: panes[n].req.length }));
     const all = [...runs.flatMap(r => r.req), ...Object.values(panes).flatMap(p => p.req)];
-    m.empties = all.filter(x => x.empty).map(x => x.name); m._emptyCtl = all.filter(x => x.empty).map(x => x.ctl);
+    const el = [];
+    runs.forEach(r => r.req.forEach(x => { if (x.empty) el.push({ name: x.name, ctl: x.ctl, section: r.name }); }));
+    Object.keys(panes).forEach(n => panes[n].req.forEach(x => { if (x.empty) el.push({ name: x.name, ctl: x.ctl, section: 'Records, ' + n }); }));
+    m._emptyList = el; m.empties = el.map(x => x.name); m.emptyIn = el.map(x => x.section); m._emptyCtl = el.map(x => x.ctl);
     m.dirty = isDirty();
     return m;
   }
@@ -1860,13 +1973,15 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const SAVE_ID = /_(BnSaveT|BnSaveCont2?)$/;
 
   // ---- jumping ----
-  const ovH = () => { const o = $('.iris-ov'); return o ? o.getBoundingClientRect().height : 0; };
-  const topOff = () => { const o = $('.iris-ov'); if (!o) return 0; const r = o.getBoundingClientRect(); return Math.max(r.bottom, 0); };
+  // what is frozen at the top: the stage track on wide windows, the overview band on narrow ones
+  const topOff = () => { const o = [$('.iris-trk'), $('.iris-ov')].find(e => e && e.offsetHeight > 0); if (!o) return 0; return (parseFloat(getComputedStyle(root).getPropertyValue('--iris-top')) || 0) + o.offsetHeight; }; // where the frozen band ends once it is stuck
+  const focusEl = (e) => { if (!e) return; if (!e.hasAttribute('tabindex') && !/^(A|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) e.tabIndex = -1; try { e.focus({ preventScroll: true }); } catch (err) { /* not focusable */ } };
   function reveal(el, tall) {
     const ob = topOff(); const r = el.getBoundingClientRect(); const room = window.innerHeight - ob;
     const y = tall && tall.getBoundingClientRect ? tall.getBoundingClientRect() : null;
     let target;
-    if (y && r.bottom - y.top <= room - 16) target = y.top - (ob + 16); // heading and field both fit: heading at the top
+    if (r.height > room - 32) target = r.top - (ob + 16); // taller than the window: its top just under the track
+    else if (y && r.bottom - y.top <= room - 16) target = y.top - (ob + 16); // heading and field both fit: heading at the top
     else {
       target = r.top - (ob + Math.max(24, (room - r.height) / 3)); // the field comfortably on screen
       if (y) { const hTop = y.top - target, hBot = y.bottom - target; // never leave the heading half under the frozen overview
@@ -1879,7 +1994,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const first = run.req.find(x => x.empty && x.ctl); const e0 = run.els[0]; const pv = e0 && e0.previousElementSibling; const head = pv && pv.classList.contains('iris-run-h') ? pv : e0;
     reveal(first ? first.ctl : head, head);
     setTimeout(() => { if (head && head.isConnected && (!first || !(function () { const r = first.ctl.getBoundingClientRect(); return r.top >= topOff() && r.bottom <= window.innerHeight; })())) { const d = head.getBoundingClientRect().top - (topOff() + 16); if (Math.abs(d) > 2) window.scrollTo({ top: Math.max(0, window.scrollY + d), behavior: 'instant' }); } }, 120);
-    if (first) { try { first.ctl.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } }
+    if (first) { try { first.ctl.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } } else focusEl(head);
   }
   function jumpToTab(name) {
     const m = readApp(); if (m.missing) return; const i = m.tabs[name]; if (i === undefined) return;
@@ -1889,28 +2004,36 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       const tcEl = document.getElementById(m.tcId); const mm = readApp(); if (mm.missing) return; const p = mm._panes[name]; const first = p && p.req.find(x => x.empty && x.ctl);
       reveal(first ? first.ctl : tcEl, tcEl);
       if (first) { try { first.ctl.focus({ preventScroll: true }); } catch (e) { /* not focusable */ } }
+      else focusEl(tcEl.querySelector('[id*="_ASPxPageTabMain_AT"] a, a[id*="_ASPxPageTabMain_AT"], [id*="_ASPxPageTabMain_AT"]') || tcEl);
     }, 60);
   }
-  function jumpToFirstEmpty() { const m = readApp(); if (m.missing) return; const c = m._emptyCtl.find(Boolean); if (!c) return;
-    const pane = c.closest('[id*="_ASPxPageTabMain_C"]'); if (pane && getComputedStyle(pane).display === 'none') { const i = /_C(\d+)$/.exec(pane.id); const a = i && document.getElementById(m.tcId + '_T' + i[1] + 'T'); if (a) a.click(); }
-    setTimeout(() => { const run = m._runs.find(r => r.req.some(x => x.ctl === c)); reveal(c, run && run.els[0]); try { c.focus({ preventScroll: true }); } catch (e) { /* ok */ } }, 60); }
+  // Records: the first tab with an empty required field, else the open tab
+  function jumpToRecords() { const m = readApp(); if (m.missing) return; const n = Object.keys(m._panes).find(k => m._panes[k].req.some(x => x.empty && x.ctl));
+    if (n) { jumpToTab(n); return; } const tcEl = document.getElementById(m.tcId); if (!tcEl) return; reveal(tcEl, tcEl); focusEl(tcEl.querySelector('[id*="_ASPxPageTabMain_AT"] a, a[id*="_ASPxPageTabMain_AT"], [id*="_ASPxPageTabMain_AT"]') || tcEl); }
+  function jumpToCtl(c) { const m = readApp(); if (m.missing || !c || !c.isConnected) return;
+    const p = Object.values(m._panes).find(x => x.pane && x.pane.contains(c)); const wasShut = p && getComputedStyle(p.pane).display === 'none';
+    if (wasShut) { const a = document.getElementById(m.tcId + '_T' + p.i + 'T'); if (a) a.click(); }
+    setTimeout(() => { const mm = readApp(); const run = !mm.missing && mm._runs.find(r => r.req.some(x => x.ctl === c)); reveal(c, run ? run.els[0] : null); try { c.focus({ preventScroll: true }); } catch (e) { /* ok */ } }, 60); }
+  const jumpToFirstEmpty = () => { const m = readApp(); if (!m.missing && m._emptyList[0]) jumpToCtl(m._emptyList[0].ctl); };
   const openTab = (m, name) => jumpToTab(name);
 
   // ---- dialogs (native <dialog>; Escape closes) ----
   function dialog(title, body, buttons, cls) {
     $$('.iris-dlg').forEach(d => { try { d.close(); } catch (e) { /* ok */ } d.remove(); });
-    const d = h('dialog', { class: 'iris-dlg ' + (cls || ''), 'aria-label': title }, h('h2', {}, title), ...body, h('div', { class: 'iris-row iris-dlg-btns' }, buttons.map(b => h('button', { type: 'button', class: 'iris-btn ' + (b.primary ? 'iris-pri' : 'iris-sec'), onclick: () => { d.close(); d.remove(); if (b.run) b.run(); } }, b.label))));
+    const d = h('dialog', { class: 'iris-dlg ' + (cls || ''), 'aria-label': title }, h('h2', {}, title), ...body, h('div', { class: 'iris-row iris-dlg-btns' }, buttons.map(b => h('button', { type: 'button', class: 'iris-btn ' + (b.maroon ? 'iris-pri' : b.primary ? 'iris-navy' : 'iris-neu'), onclick: () => { d.close(); d.remove(); if (b.run) b.run(); } }, b.label))));
     d.addEventListener('close', () => d.remove());
-    document.body.append(d); d.showModal(); const f = d.querySelector('.iris-btn'); if (f) f.focus();
+    document.body.append(d); d.showModal(); const f = $$('.iris-btn', d).find(b => /^(Keep|Keep editing)$/.test(b.textContent)) || d.querySelector('.iris-btn'); if (f) f.focus(); // a question about losing edits starts on the safe answer
     return d;
   }
-  const clickAims = (find) => { const t = find(); if (t && !isOff(t)) t.click(); };
+  const clickAims = (find) => { const t = find(); if (t && !isOff(t)) { t.click(); return true; } return false; };
+  // Save and discard: the values become the saved baseline only if AIMS's own button was really there to click
+  const clickArmed = (find) => { const t = find(); if (!t || isOff(t)) return false; armBase(); t.click(); return true; };
   function guardedDiscard(find, verb) { // Cancel, Clear, Back, Refresh: ask first while there are unsaved edits
     return () => {
       if (!isDirty()) { clickAims(find); return; }
       dialog('Discard unsaved changes?', [h('p', {}, 'Your edits on this application have not been saved.')], [
-        { label: 'Save changes', primary: true, run: () => { armBase(); clickAims(A('BnSaveT')); forceRender(); } },
-        { label: 'Discard and ' + verb.toLowerCase(), run: () => { armBase(); clickAims(find); forceRender(); } },
+        { label: 'Save changes', primary: true, run: () => { clickArmed(A('BnSaveT')); forceRender(); } },
+        { label: 'Discard and ' + verb.toLowerCase(), run: () => { clickArmed(find); forceRender(); } },
         { label: 'Keep editing' }]);
     };
   }
@@ -1918,7 +2041,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     return () => {
       const mm = readApp(); const nm = (mm.missing ? m.name : mm.name) || m.appId; const empt = mm.missing ? [] : mm.empties;
       const body = [h('p', { class: 'iris-muted' }, 'This clicks AIMS’s own ' + verb + ' Application button.')];
-      const btns = [{ label: verb + ' Application', primary: true, run: () => clickAims(find) }, { label: 'Cancel' }];
+      const btns = [{ label: verb + ' Application', maroon: true, run: () => clickAims(find) }, { label: 'Cancel' }];
       if (verb === 'Approve' && empt.length) {
         body.push(h('p', {}, 'Approving leaves ' + plur(empt.length, 'required field') + ' empty:'), h('ul', {}, empt.map(n => h('li', {}, n))));
         btns.unshift({ label: 'Go to the first empty field', run: () => jumpToFirstEmpty() });
@@ -1939,82 +2062,117 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (step === 'enrol') return [a('Convert to Enrolment', A('BnConvertEnrolT'), { primary: true })];
     return [];
   }
-  const UNSAVED = 'Unsaved changes. Save them before you approve or reject.';
+  const UNSAVED_NOTE = 'Save them (bottom of the left panel) before you approve or reject';
+  const UNSAVED_BAR = 'Unsaved changes. Save them before you approve or reject.';
+  const offWhy = (t) => !t ? 'Not available on this page in AIMS' : (isOff(t) ? 'AIMS has this switched off at this step' : null);
+  const REJECTS = /^(Reject Application|Student Reject Offer)$/;
+  // a stage button: maroon fill for the move forward, maroon outline for the move that stops it (D96: maroon means decide), neutral for the rest
   function actBtn(x, m, full) {
     const blocked = x.why || (m.dirty && /^(Approve|Reject) Application$/.test(x.label) ? 'Save your changes first' : null);
-    return h('button', { type: 'button', class: 'iris-btn ' + (x.primary ? 'iris-pri' : 'iris-sec') + (full ? ' iris-ar-full' : ''), disabled: blocked ? true : null, title: blocked, onclick: x.run }, x.label);
+    return h('button', { type: 'button', class: 'iris-btn ' + (x.primary ? 'iris-pri' : (REJECTS.test(x.label) ? 'iris-sec' : 'iris-neu')) + (full ? ' iris-ar-full' : ''), disabled: blocked ? true : null, title: blocked, onclick: x.run }, x.label);
   }
-  function saveBtn(m) { const why = !A('BnSaveT')() ? 'Not available on this page in AIMS' : (isOff(A('BnSaveT')()) ? 'AIMS has this switched off at this step' : null);
-    return h('button', { type: 'button', class: 'iris-btn ' + (m.dirty ? 'iris-pri' : 'iris-sec'), disabled: why ? true : null, title: why, onclick: () => { armBase(); clickAims(A('BnSaveT')); forceRender(); } }, m.dirty ? 'Save changes' : 'Save'); }
-  const ghostBtns = (m) => [['Cancel', 'BnCancelT'], ['Clear', 'BnClearT'], ['Back', 'BnBackT'], ['Refresh', 'BnRefreshT']].map(([l, id]) => {
-    const t = A(id)(); const why = !t ? 'Not available on this page in AIMS' : (isOff(t) ? 'AIMS has this switched off at this step' : null);
-    return h('button', { type: 'button', class: 'iris-btn iris-ghost iris-sm', disabled: why ? true : null, title: why, onclick: guardedDiscard(A(id), l) }, l); });
+  function saveBtn(m) { const why = offWhy(A('BnSaveT')());
+    return h('button', { type: 'button', class: 'iris-btn ' + (m.dirty ? 'iris-navy' : 'iris-neu'), disabled: why ? true : null, title: why, onclick: () => { clickArmed(A('BnSaveT')); forceRender(); } }, m.dirty ? 'Save changes' : 'Save'); }
+  // Clear form always asks first, with or without unsaved edits
+  function clearForm() {
+    return () => { const dirty = isDirty();
+      dialog('Clear this form?', [h('p', {}, 'This clears every field on the application.' + (dirty ? ' Your unsaved changes will be lost.' : ''))], [
+        { label: 'Clear form', primary: true, run: () => { clickArmed(A('BnClearT')); forceRender(); } }, { label: dirty ? 'Keep editing' : 'Keep' }]); };
+  }
+  const clearBtn = () => { const why = offWhy(A('BnClearT')()); return h('button', { type: 'button', class: 'iris-btn iris-quiet', disabled: why ? true : null, title: why, onclick: clearForm() }, 'Clear form…'); };
+  const quietBtn = (label, id) => { const why = offWhy(A(id)()); return h('button', { type: 'button', class: 'iris-btn iris-quiet', disabled: why ? true : null, title: why, onclick: guardedDiscard(A(id), label) }, label); };
   const countLine = (m) => m.empties.length ? plur(m.empties.length, 'required field') + ' empty' : 'All required fields filled';
 
-  function stepCard(m, step, cur) {
-    const idx = PATH.findIndex(p => p.id === step); const lab = PATH[idx].label; const acts = stepActions(m, step, cur);
-    const c = h('div', { class: 'iris-rp-step', role: 'region', 'aria-label': 'Step ' + (idx + 1) + ' of 7: ' + lab });
-    c.append(h('h2', {}, 'Step ' + (idx + 1) + ' of 7: ' + lab), h('p', { class: 'iris-rp-count' + (m.empties.length ? ' iris-ar-has' : '') }, countLine(m)));
-    if (m.dirty) c.append(h('p', { class: 'iris-unsaved', role: 'status' }, UNSAVED));
-    if (step === 'decide' && cur.bad) c.append(h('p', {}, 'AIMS shows this application as ' + (cur.badLabel || 'rejected').toLowerCase() + '.'));
-    if (step === 'received') c.append(h('p', { class: 'iris-muted' }, 'Send it for approval when the form is complete.'));
-    if (step === 'letter') c.append(h('p', { class: 'iris-muted' }, 'Reference ' + (m.loo || 'not set') + (m.issue ? ' · letter dated ' + niceDate(m.issue) : '') + ' · reply due ' + (m.replyDue ? niceDate(m.replyDue) : 'not set') + (m.template ? ' · ' + m.template : '')));
-    if (step === 'answer') c.append(h('p', { class: 'iris-muted' }, 'Record the family’s reply. Confirmation: ' + (m.conf || 'not set') + (m.replyDue ? ' · reply due ' + niceDate(m.replyDue) : '') + '.'));
-    if (step === 'contract') c.append(h('p', { class: 'iris-muted' }, m.contracts.length ? m.contracts.map(k => (k.no || 'Contract') + ' ' + (k.appr || '') + (k.void ? ' (void)' : '')).join(' · ') : 'No contract yet.'));
-    if (step === 'fees') c.append(h('p', { class: 'iris-muted' }, 'Payables and payment records are raised and paid in finance.'), m.tabs.Payables !== undefined ? link('Open Payables tab', () => jumpToTab('Payables')) : null, m.tabs['Payment Records'] !== undefined ? link('Open Payment Records tab', () => jumpToTab('Payment Records')) : null);
-    if (step === 'enrol') c.append(h('p', { class: 'iris-muted' }, cur.allDone ? 'This application is enrolled.' : 'Convert the accepted application to an enrolment.'));
-    if (step === 'decide' && !cur.bad && m.cond) c.append(h('p', { class: 'iris-muted' }, 'Conditional offer: ' + (m.condText || 'yes')));
-    if (acts.length) c.append(h('div', { class: 'iris-rp-acts' }, acts.map(x => actBtn(x, m, true))));
-    c.append(h('div', { class: 'iris-rp-more' }, saveBtn(m), ghostBtns(m)));
-    return c;
+  // ---- the stage track (frozen at the top), the profile panel (left) and the next-stage panel (right) ----
+  const NEXT_WHEN = { received: 'when you send it for approval', decide: 'when you approve', letter: 'when the letter goes out', answer: 'when the family accepts', contract: 'when the contract is approved', fees: 'when the fees are settled' };
+  function trackEl(m, cur, ci) {
+    const d = parseDate(m.appDate); const lab = PATH[ci].label; let since = '', days = '';
+    if (d && !cur.allDone) { const t = new Date(); const n = Math.max(0, Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(d.y, d.m - 1, d.d)) / 86400000));
+      since = ', since ' + d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y; days = n + (n === 1 ? ' day' : ' days') + ' in ' + lab; }
+    const bad = cur.bad ? (cur.badLabel || 'Rejected') : '';
+    const ol = h('ol', { class: 'iris-trk-steps', 'aria-label': 'Application steps' });
+    PATH.forEach((p, i) => { const done = cur.allDone || i < ci; const now = !cur.allDone && i === ci;
+      ol.append(h('li', { class: (done ? 'iris-done' : '') + (now ? ' iris-now' : '') + (now && cur.bad ? ' iris-bad' : ''), 'aria-current': now ? 'step' : null },
+        h('span', { class: 'iris-trk-dot', 'aria-hidden': 'true' }, done ? '✓' : String(i + 1)), h('span', { class: 'iris-trk-l' }, p.label), done ? h('span', { class: 'iris-vh' }, ' (done)') : null)); });
+    const nx = ci < PATH.length - 1 && !cur.allDone ? PATH[ci + 1] : null;
+    const next = cur.allDone ? 'Next: none, this application is enrolled' : bad ? 'Next: none while this is ' + bad.toLowerCase() : nx ? 'Next: ' + (ci + 2) + '. ' + nx.label + ', ' + (NEXT_WHEN[PATH[ci].id] || 'when this step is done') : 'Next: none, this is the last step';
+    return h('div', { class: 'iris-trk', role: 'group', 'aria-label': 'Where this application is' },
+      h('div', { class: 'iris-trk-a' }, h('p', { class: 'iris-trk-step' }, 'Step ' + (ci + 1) + ' of 7' + since), days || bad ? h('p', { class: 'iris-trk-days' + (bad ? ' iris-bad' : '') }, [days, bad].filter(Boolean).join(' · ')) : null),
+      ol, h('p', { class: 'iris-trk-next' }, next));
   }
-  const statusEl = (e) => e.total === 0 ? h('span', { class: 'iris-toc-s iris-none', 'aria-label': 'none required' }, '–') : (e.empty ? h('span', { class: 'iris-toc-s iris-tofill' }, e.empty + ' to fill') : h('span', { class: 'iris-toc-s iris-done-t' }, 'Complete'));
-  function tocList(m, after) {
-    const done = (f) => () => { if (after) after(); f(); };
-    const item = (name, st, f, i, cur) => h('li', {}, h('button', { type: 'button', class: 'iris-toc-i', 'data-toc': name, onclick: done(f) }, h('span', { class: 'iris-toc-n' }, name), st));
-    return [h('p', { class: 'iris-muted iris-toc-note' }, 'Required fields still to fill. – means none required.'),
-      h('h3', {}, 'Application form'), h('ul', { class: 'iris-toc' }, m.sections.map(s => item(s.name, statusEl(s), () => jumpToRun(s.name)))),
-      h('h3', {}, 'Records'), h('ul', { class: 'iris-toc' }, m.records.map(r => item(r.name, r.name === 'Folder' ? h('span', { class: 'iris-toc-s iris-none' }, plur(m.docs, 'document')) : statusEl(r), () => jumpToTab(r.name))))];
+  const initialsOf = (n) => { const w = String(n || '').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return ((w[0] || '')[0] || '') + ((w[1] || '')[0] || ''); };
+  function profileEl(m, cur) {
+    const age = ageOf(m.dob); const d = parseDate(m.dob);
+    const born = d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
+    const dd = (v, sub, ns) => h('dd', {}, v ? h('span', { class: 'iris-pf-v', title: v.length > 28 ? v : null }, v) : (ns ? h('span', { class: 'iris-pf-ns' }, 'not set') : h('span', { class: 'iris-pf-none' }, '–')), sub ? h('span', { class: 'iris-pf-sub' }, sub) : null);
+    const facts = h('dl', { class: 'iris-pf-facts' },
+      h('dt', {}, 'App ID'), dd(m.appId), h('dt', {}, 'Intake'), dd(m.intake, m.prog),
+      h('dt', {}, 'Born'), dd(born), h('dt', {}, 'Nationality'), dd(m.nat), h('dt', {}, 'Resident'), dd(m.res),
+      h('dt', {}, 'Parent'), dd(m.parent), h('dt', {}, 'E-mail'), dd(m.email, '', true), h('dt', {}, 'Mobile'), dd(m.mobile, '', true),
+      h('dt', {}, 'Folder'), h('dd', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: () => jumpToTab('Folder') }, plur(m.docs, 'document')) : h('span', { class: 'iris-pf-none' }, '–')));
+    const items = [...m.sections.map(s => ({ name: s.name, n: s.empty, go: () => jumpToRun(s.name) })), { name: 'Records', n: m.records.reduce((a, r) => a + r.empty, 0), go: jumpToRecords }];
+    const toc = h('ul', { class: 'iris-toc' }, items.map(it => h('li', {}, h('button', { type: 'button', class: 'iris-toc-i', 'data-toc': it.name, onclick: it.go },
+      h('span', { class: 'iris-toc-n' }, it.name), it.n ? h('span', { class: 'iris-toc-c', title: plur(it.n, 'required field') + ' empty' }, String(it.n)) : null))));
+    const stepLab = PATH.find(p => p.id === cur.id).label;
+    const head = h('div', { class: 'iris-pf-head' }, h('span', { class: 'iris-pf-av', 'aria-hidden': 'true' }, initialsOf(m.name || m.appId)),
+      h('div', { class: 'iris-pf-id' }, h('h2', { class: 'iris-pf-name' }, m.name || m.appId), h('div', { class: 'iris-pf-chips' }, h('span', { class: 'iris-pf-chip ' + (/reject|cancel/i.test(m.appr) ? 'iris-pf-st-r' : /approv/i.test(m.appr) && !/pending/i.test(m.appr) ? 'iris-pf-st-a' : '') }, m.appr || 'No approval status'), m.cond ? h('span', { class: 'iris-pf-chip iris-pf-cond' }, 'Conditional') : null)));
+    const foot = h('div', { class: 'iris-pf-foot', role: 'group', 'aria-labelledby': 'iris-pf-this' },
+      h('div', { class: 'iris-pf-fh' }, h('h3', { id: 'iris-pf-this' }, 'This application'), m.dirty ? h('span', { class: 'iris-pf-un', role: 'status' }, '· unsaved changes') : null),
+      h('div', { class: 'iris-pf-r1' }, saveBtn(m), clearBtn()), h('div', { class: 'iris-pf-r2' }, quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT')));
+    return h('aside', { class: 'iris-pf', 'aria-label': 'Application profile' }, head,
+      h('div', { class: 'iris-pf-body' }, facts, h('h3', { class: 'iris-pf-h3' }, 'On this page'), toc,
+        h('button', { type: 'button', class: 'iris-link iris-pf-go', onclick: () => { const t = $('.iris-rp-h'); if (t) t.focus(); } }, 'Go to ' + stepLab)), foot);
+  }
+  function stageEl(m, step, cur) {
+    const idx = PATH.findIndex(p => p.id === step); const lab = PATH[idx].label; const acts = stepActions(m, step, cur);
+    const list = (step === 'decide' || step === 'received') ? m._emptyList : []; const CAP = 6;
+    const top = h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, lab), h('p', { class: 'iris-rp-count' + (m.empties.length ? ' iris-ar-has' : '') }, countLine(m)));
+    if (step === 'decide' && cur.bad) top.append(h('p', {}, 'AIMS shows this application as ' + (cur.badLabel || 'rejected').toLowerCase() + '.'));
+    if (step === 'received') top.append(h('p', { class: 'iris-muted' }, 'Send it for approval when the form is complete.'));
+    if (step === 'letter') top.append(h('p', { class: 'iris-muted' }, 'Reference ' + (m.loo || 'not set') + (m.issue ? ' · letter dated ' + niceDate(m.issue) : '') + ' · reply due ' + (m.replyDue ? niceDate(m.replyDue) : 'not set') + (m.template ? ' · ' + m.template : '')));
+    if (step === 'answer') top.append(h('p', { class: 'iris-muted' }, 'Record the family’s reply. Confirmation: ' + (m.conf || 'not set') + (m.replyDue ? ' · reply due ' + niceDate(m.replyDue) : '') + '.'));
+    if (step === 'contract') top.append(h('p', { class: 'iris-muted' }, m.contracts.length ? m.contracts.map(k => (k.no || 'Contract') + ' ' + (k.appr || '') + (k.void ? ' (void)' : '')).join(' · ') : 'No contract yet.'));
+    if (step === 'fees') top.append(h('p', { class: 'iris-muted' }, 'Payables and payment records are raised and paid in finance.'), m.tabs.Payables !== undefined ? link('Open Payables tab', () => jumpToTab('Payables')) : null, m.tabs['Payment Records'] !== undefined ? link('Open Payment Records tab', () => jumpToTab('Payment Records')) : null);
+    if (step === 'enrol') top.append(h('p', { class: 'iris-muted' }, cur.allDone ? 'This application is enrolled.' : 'Convert the accepted application to an enrolment.'));
+    if (step === 'decide' && !cur.bad && m.cond) top.append(h('p', { class: 'iris-muted' }, 'Conditional offer: ' + (m.condText || 'yes')));
+    const kids = [top];
+    if (list.length) {
+      const ul = h('ul', { class: 'iris-rp-list' }, list.slice(0, CAP).map(e => h('li', {}, h('button', { type: 'button', class: 'iris-ef', onclick: () => jumpToCtl(e.ctl) }, h('span', { class: 'iris-ef-n' }, e.name), h('span', { class: 'iris-ef-s' }, e.section)))));
+      if (list.length > CAP) ul.append(h('li', {}, h('button', { type: 'button', class: 'iris-ef iris-ef-more', onclick: () => jumpToCtl(list[CAP].ctl) }, 'and ' + (list.length - CAP) + ' more')));
+      kids.push(ul);
+    }
+    const foot = h('div', { class: 'iris-rp-foot' });
+    if (m.dirty) foot.append(h('p', { class: 'iris-unsaved', role: 'status' }, UNSAVED_NOTE));
+    if (acts.length) foot.append(h('div', { class: 'iris-rp-acts' }, acts.map(x => actBtn(x, m, true))));
+    if (foot.children.length) kids.push(foot);
+    return h('aside', { class: 'iris-rp', 'aria-label': 'Next step: ' + lab }, kids);
   }
 
-  let shownStep = null, lastCurrent = null;
+  let lastCurrent = null;
   function forceRender() { lastSig = null; safeRender(); }
   const ovFact = (v, empty, shr) => v ? h('li', { class: shr ? 'iris-shr' : null, title: shr ? v : null }, v) : h('li', {}, h('span', { class: 'iris-nset' }, empty));
   function buildApp(m) {
     const cur = currentStep(m); const ci = PATH.findIndex(p => p.id === cur.id);
-    if (!shownStep || cur.id !== lastCurrent) shownStep = cur.id;
     lastCurrent = cur.id;
     const stepLabel = 'Step ' + (ci + 1) + ' of 7: ' + PATH[ci].label;
     const age = ageOf(m.dob); const d = parseDate(m.dob);
     const born = d ? 'Born ' + d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
+    // the overview band is for narrow windows only (D95); wide windows have the track and the profile panel
     const ov = h('div', { class: 'iris-ov', role: 'region', 'aria-label': 'Applicant summary' },
       h('div', { class: 'iris-ov1' }, h('h1', {}, m.name || m.appId), h('span', { class: 'iris-badge' }, m.appr || 'No approval status'), m.cond ? h('span', { class: 'iris-badge iris-orange' }, 'Conditional') : null, h('span', { class: 'iris-ov-step' }, stepLabel)),
       h('ul', { class: 'iris-ov2' }, h('li', {}, m.appId), ovFact(m.intake, 'Intake not set'), ovFact(born, 'Date of birth not set'), ovFact(m.nat, 'Nationality not set'), ovFact(m.res, 'Resident status not set'),
         ovFact(m.parent ? 'Parent: ' + m.parent : '', 'Parent not set', true), ovFact(m.email, 'E-mail not set', true), ovFact(m.mobile, 'Mobile not set'),
         h('li', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-ov-folder', onclick: () => jumpToTab('Folder') }, 'Folder: ' + plur(m.docs, 'document')) : null)));
-    const ol = h('ol');
-    PATH.forEach((p, i) => {
-      const done = cur.allDone || i < ci; const now = !cur.allDone && i === ci;
-      const state = done ? 'Done' : now ? (cur.bad ? (cur.badLabel || 'Rejected') : 'Now') : 'Not yet';
-      ol.append(h('li', {}, h('button', { type: 'button', class: 'iris-step' + (done ? ' iris-done' : '') + (now ? ' iris-now' : '') + (now && cur.bad ? ' iris-bad' : ''),
-        'aria-current': p.id === shownStep ? 'step' : null, onclick: () => { shownStep = p.id; forceRender(); const b = $('.iris-step[aria-current=step]'); if (b) b.focus(); } },
-      h('span', { class: 'iris-sname' }, (done ? '✓ ' : (i + 1) + '. ') + p.label), h('span', { class: 'iris-sstate' }, state))));
-    });
-    const path = h('nav', { class: 'iris-apppath iris-path', 'aria-label': 'Application steps' }, ol);
-    const rp = h('aside', { class: 'iris-rp', 'aria-label': 'Actions and sections' }, stepCard(m, shownStep, cur),
-      h('div', { class: 'iris-rp-toc' }, h('h2', {}, 'On this page'), ...tocList(m)));
+    const trk = trackEl(m, cur, ci); const pf = profileEl(m, cur); const rp = stageEl(m, cur.id, cur);
     // narrow: one bar at the bottom
-    const acts = stepActions(m, shownStep, cur);
-    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, ghostBtns(m).map(b => { b.classList.remove('iris-sm'); b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
+    const acts = stepActions(m, cur.id, cur);
+    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn()].map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
     const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' },
-      h('button', { type: 'button', class: 'iris-btn iris-sec', onclick: () => { const d = h('dialog', { class: 'iris-dlg iris-sheet-l', 'aria-label': 'On this page' }, h('h2', {}, 'On this page'), ...tocList(m, () => { d.close(); d.remove(); }),
-        h('div', { class: 'iris-row' }, h('button', { type: 'button', class: 'iris-btn iris-sec', onclick: () => { d.close(); d.remove(); } }, 'Close')));
-        d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); } }, 'On this page'),
-      h('span', { class: 'iris-bar-count' }, countLine(m)),
-      m.dirty ? h('span', { class: 'iris-unsaved' }, UNSAVED) : null,
-      h('button', { type: 'button', class: 'iris-btn iris-sec', onclick: () => { try { more.showPopover(); } catch (e) { more.hidden = false; } } }, 'More'),
+      m.empties.length ? h('button', { type: 'button', class: 'iris-link iris-bar-count', onclick: () => { const mm = readApp(); if (!mm.missing && mm._emptyList[0]) jumpToCtl(mm._emptyList[0].ctl); } }, countLine(m)) : h('span', { class: 'iris-bar-count' }, countLine(m)),
+      m.dirty ? h('span', { class: 'iris-unsaved' }, UNSAVED_BAR) : null,
+      h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { try { more.showPopover(); } catch (e) { more.hidden = false; } } }, 'More'),
       saveBtn(m), acts.map(x => actBtn(x, m, false)), more);
-    return { ov, path, rp, bar };
+    return { ov, trk, pf, rp, bar };
   }
   // ---- cards, headings, hidden buttons, tints: idempotent, re-run after every AIMS update ----
   let runCache = [];
@@ -2029,7 +2187,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     // a bare "#" typed before Unit No hangs above the box: hide the text, keep the field
     $$('td', up || document).forEach(td => { const f = td.firstChild; if (f && f.nodeType === 3 && f.nodeValue.trim() === '#' && td.querySelector('input')) td.classList.add('iris-hashcell'); });
     // joined cards
-    $$('.iris-cd,.iris-cd-first,.iris-cd-last').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last'));
+    // card classes change only where they differ, so no layout is read with the cards unstyled (the page would shift)
+    const prevCd = $$('.iris-cd,.iris-cd-first,.iris-cd-last'); const wantCd = new Map();
     runCache = [];
     m._runs.forEach(run => {
       const st = run.req.filter(x => x.empty).length, total = run.req.length;
@@ -2040,13 +2199,28 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         run.lead = hd; head = hd;
       }
       let s = head.querySelector(':scope > .iris-card-st');
-      if (stText) { if (!s) { s = h('span', { class: 'iris-gen iris-card-st' }); head.prepend(s); } s.textContent = stText; s.className = 'iris-gen iris-card-st ' + (st ? 'iris-tofill' : 'iris-done-t'); }
+      if (stText) { if (!s) { s = h('span', { class: 'iris-gen iris-card-st' }); head.append(s); } s.textContent = stText; s.className = 'iris-gen iris-card-st ' + (st ? 'iris-tofill' : 'iris-done-t'); }
       else if (s) s.remove();
       const els = [run.lead, ...run.els].filter(e => e && e.isConnected && shown(e) && e.offsetHeight > 0);
-      els.forEach(e => e.classList.add('iris-cd')); if (els.length) { els[0].classList.add('iris-cd-first'); els[els.length - 1].classList.add('iris-cd-last'); runCache.push({ name: run.name, el: els[0] }); }
+      els.forEach(e => wantCd.set(e, ['iris-cd'])); if (els.length) { wantCd.get(els[0]).push('iris-cd-first'); wantCd.get(els[els.length - 1]).push('iris-cd-last'); runCache.push({ name: run.name, el: els[0] }); }
+      if (head && head.isConnected) head.tabIndex = -1;
     });
+    prevCd.forEach(e => { if (!wantCd.has(e)) e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last'); });
+    wantCd.forEach((cls, e) => ['iris-cd', 'iris-cd-first', 'iris-cd-last'].forEach(c => e.classList.toggle(c, cls.includes(c))));
     // the tab control is one card; General's untitled first block is headed Course
-    const tc = $('[id$="_CtrlAppACA1_ASPxPageTabMain"]'); if (tc) tc.classList.add('iris-tab-card');
+    const tc = $('[id$="_CtrlAppACA1_ASPxPageTabMain"]'); if (tc) { tc.classList.add('iris-tab-card'); runCache.push({ name: 'Records', el: tc }); }
+    // DevExpress draws the tab control as a table with its strip on one line, which grows the card past the form column; inline !important beats its id rules
+    if (tc) { const imp = (e, o) => Object.keys(o).forEach(k => e.style.setProperty(k, o[k], 'important'));
+      imp(tc, { display: 'block', width: '100%', 'max-width': '1200px', 'min-width': '0' });
+      const strip = document.getElementById(tc.id + '_TC') || tc.querySelector('ul.dxtc-strip');
+      if (strip) { imp(strip, { display: 'flex', 'flex-wrap': 'wrap', 'white-space': 'normal', float: 'none', width: 'auto', 'max-width': '100%' });
+        Array.from(strip.children).forEach(li => { if (li.tagName === 'LI' && li.style.display !== 'none') imp(li, { display: 'inline-flex', float: 'none', width: 'auto', 'min-width': '0' }); }); } }
+    // anything in a tab that cannot shrink scrolls inside the card, never under the panels (E2)
+    Object.keys(m._panes).forEach(n => { const pn = m._panes[n].pane; if (pn) pn.classList.add('iris-pane'); });
+    // a tab with empty required fields shows its count (E7); the count sits beside AIMS's tab link, never inside it
+    Object.keys(m._panes).forEach(n => [document.getElementById(m.tcId + '_T' + m._panes[n].i), document.getElementById(m.tcId + '_AT' + m._panes[n].i)].forEach(li => { if (!li) return; const k = m._panes[n].req.filter(x => x.empty).length;
+      let c = li.querySelector(':scope > .iris-tab-n'); if (!k) { if (c) c.remove(); return; }
+      if (!c) { c = h('span', { class: 'iris-gen iris-tab-n' }); li.append(c); } c.textContent = String(k); c.title = plur(k, 'required field') + ' empty'; }));
     const gi = m.tabs.General; const gp = gi !== undefined && document.getElementById(m.tcId + '_C' + gi);
     if (gp) { const f = gp.firstElementChild; if (f && !f.classList.contains('iris-blk-h') && !firstRowHeading(f)) gp.prepend(h('div', { class: 'iris-gen iris-blk-h' }, 'Course')); }
     // empty required fields are tinted; required controls say so to screen readers
@@ -2065,17 +2239,17 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   let widthWatch = false;
   function watchWidth(host) {
     if (widthWatch) return; widthWatch = true; const tb = host.closest('table') || host;
-    const set = () => { document.body.classList.toggle('iris-apprec-narrow', tb.getBoundingClientRect().width - 30 < 1100);
+    const set = () => { const cw = tb.getBoundingClientRect().width - 30; document.body.classList.toggle('iris-apprec-narrow', cw < 1100); document.body.classList.toggle('iris-apprec-tight', cw < 1500);
       const t = $('#iris-topbar'); document.documentElement.style.setProperty('--iris-top', (t && getComputedStyle(t).display !== 'none' ? t.offsetHeight : 0) + 'px'); };
     set(); if (window.ResizeObserver) new ResizeObserver(set).observe(tb); window.addEventListener('resize', () => { set(); onScroll(); }); window.addEventListener('scroll', onScroll, { passive: true });
   }
   // the panel never runs past the window, whether it is stuck below the overview or still at its place in the page
-  function fitPanel() { const rp = $('.iris-rp'); if (!rp || getComputedStyle(rp).display === 'none') return; rp.style.maxHeight = ''; const top = Math.max(rp.getBoundingClientRect().top, 0); const up = UP(); const room = up ? up.getBoundingClientRect().bottom - Math.max(top, 0) : 1e6; rp.style.maxHeight = Math.max(300, Math.min(window.innerHeight - top - 12, room)) + 'px'; }
+  function fitPanel() { ['.iris-pf', '.iris-rp'].forEach(sel => { const rp = $(sel); if (!rp) return; rp.style.maxHeight = ''; if (getComputedStyle(rp).display === 'none') return; const top = Math.max(rp.getBoundingClientRect().top, 0); const up = UP(); const room = up ? up.getBoundingClientRect().bottom + 100 - Math.max(top, 0) : 1e6; rp.style.maxHeight = Math.max(300, Math.min(window.innerHeight - top - 12, room)) + 'px'; }); }
   let scrollQueued = false;
   function onScroll() { if (scrollQueued) return; scrollQueued = true; requestAnimationFrame(() => { scrollQueued = false; markInView(); fitPanel(); }); }
   function markInView() {
     fitPanel();
-    const rp = $('.iris-rp'); const lists = [$('.iris-rp ul.iris-toc')]; if (!lists[0]) return;
+    const lists = [$('.iris-pf ul.iris-toc')]; if (!lists[0]) return;
     const ob = topOff(); let cur = runCache[0]; runCache.forEach(r => { if (r.el.isConnected && r.el.getBoundingClientRect().height > 0 && r.el.getBoundingClientRect().top <= ob + 60) cur = r; });
     $$('.iris-toc-i', lists[0]).forEach(b => { if (cur && b.dataset.toc === cur.name) b.setAttribute('aria-current', 'location'); else b.removeAttribute('aria-current'); });
   }
@@ -2101,19 +2275,24 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (baseSnap === null) baseSnap = snap();
     const m = readApp(); if (m.missing) { warn(m.missing); dropApp(); return; }
     decorateApp(m);
-    const sig = JSON.stringify(m, (k, v) => (k[0] === '_' ? undefined : v)) + '|' + shownStep;
-    if (appEls && appEls.ov.isConnected && appEls.rp.isConnected && sig === lastSig) return;
+    const sig = JSON.stringify(m, (k, v) => (k[0] === '_' ? undefined : v));
+    if (appEls && appEls.ov.isConnected && appEls.rp.isConnected && appEls.pf.isConnected && appEls.trk.isConnected && sig === lastSig) return;
     lastSig = sig;
-    ['.iris-ov', '.iris-apppath', '.iris-rp', '.iris-bar'].forEach(s => $$(s).forEach(e => e.remove()));
+    const fa = document.activeElement; const fkey = fa && fa.closest && fa.closest('.iris-pf,.iris-rp,.iris-bar') ? (fa.closest('.iris-pf') ? 'pf' : fa.closest('.iris-rp') ? 'rp' : 'bar') + '|' + (fa.dataset.toc || fa.textContent.trim()) : null;
     appEls = buildApp(m);
     const host = $('td.legacy-grid-mobile-host') || UP().parentElement; const up = UP();
-    host.insertBefore(appEls.ov, host.firstChild); up.before(appEls.path); up.after(appEls.rp); host.append(appEls.bar);
-    const setH = () => document.documentElement.style.setProperty('--iris-ovh', appEls.ov.offsetHeight + 'px'); setH();
-    if (window.ResizeObserver) new ResizeObserver(setH).observe(appEls.ov);
+    // replaced in place, so the page does not jump while the panels are rebuilt
+    const put = (sel, el, place) => { const old = $$(sel); if (old.length) { old[0].replaceWith(el); old.slice(1).forEach(e => e.remove()); } else place(); };
+    put('.iris-ov', appEls.ov, () => host.insertBefore(appEls.ov, host.firstChild));
+    put('.iris-trk', appEls.trk, () => appEls.ov.after(appEls.trk));
+    put('.iris-pf', appEls.pf, () => up.before(appEls.pf));
+    put('.iris-rp', appEls.rp, () => up.after(appEls.rp));
+    put('.iris-bar', appEls.bar, () => host.append(appEls.bar));
+    if (fkey) { const [w, k] = fkey.split('|'); const root2 = $(w === 'pf' ? '.iris-pf' : w === 'rp' ? '.iris-rp' : '.iris-bar'); const nf = root2 && $$('button', root2).find(b => !b.disabled && (b.dataset.toc || b.textContent.trim()) === k); if (nf) try { nf.focus({ preventScroll: true }); } catch (e) { /* ok */ } }
     markInView();
   }
-  function dropApp() { ['.iris-ov', '.iris-apppath', '.iris-rp', '.iris-bar', '.iris-dlg', '.iris-gen'].forEach(s => $$(s).forEach(e => e.remove()));
-    $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow'); appEls = null; }
+  function dropApp() { ['.iris-ov', '.iris-trk', '.iris-pf', '.iris-rp', '.iris-bar', '.iris-dlg', '.iris-gen', '.iris-tab-n'].forEach(s => $$(s).forEach(e => e.remove()));
+    $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow', 'iris-apprec-tight'); appEls = null; }
   function dropPanel() { $$('#iris-list-panel').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; if (PAGE === 'app') dropApp(); }
   // Any failure falls back to AIMS as AIMS drew it.
   function safeRender() { try { render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
@@ -2125,14 +2304,14 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   if (PAGE === 'app' && STRID) {
     let touched = false, t2 = null; const later = () => { clearTimeout(t2); t2 = setTimeout(safeRender, 80); };
     ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (ev !== 'click' && ev !== 'focusout') touched = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return; later(); }, true));
-    document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && SAVE_ID.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-bar')) { armBase(); } }, true);
+    document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && SAVE_ID.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar')) { armBase(); } }, true);
     window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
     setTimeout(() => { if (!touched) baseSnap = snap(); }, 1500);
   }
   let timer = null;
   const form = document.forms[0] || document.body;
   new MutationObserver((muts) => {
-    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c,.iris-ov,.iris-rp,.iris-bar,.iris-apppath,.iris-dlg'))) return;
+    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg'))) return;
     clearTimeout(timer); timer = setTimeout(safeRender, 120);
   }).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   // Rebuilds follow AIMS's own updates (postbacks, a control switched on), not typing: the path shows what AIMS shows.
