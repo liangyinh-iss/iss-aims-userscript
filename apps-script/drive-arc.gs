@@ -11,8 +11,11 @@
  * Opening the /exec address directly (GET) shows an access check, with a write test that cleans up after itself.
  *
  * D103: the confirm page's Folder and ARC cards are tick boxes (the ARC needs the folder); a success page sends the folder and ARC
- * links to the AIMS tab that opened it (window.top.opener, origin AIMS_ORIGIN only, with the ref that tab sent), which fills and
+ * links to the AIMS tab that opened it (window.top.opener, that AIMS site's origin only, with the ref that tab sent), which fills and
  * saves Other 1 and Other 2 and answers; Copy folder link stays as the fallback.
+ *
+ * D104: the userscript sends its AIMS host as `aims`; SITES says which Drive root that site may use (test site: the sandbox
+ * "Iris test – 1. Applications"; live AIMS: the real root, added with the live address). Any other host: nothing is made.
  *
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
  * date of birth; names are written to the sheet as text; one script lock stops a double click making two folders.
@@ -27,13 +30,20 @@ var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1 };
 var GRADES = ['K1', 'K2', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var FOLDER_URL = 'https://drive.google.com/drive/folders/';
-var AIMS_ORIGIN = 'https://isstest.aimsapp.com'; // D103: the only page the links are sent to, and the only one whose answer is read
+var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive > Iris test – 1. Applications (D104, made 8 Dec 2026)
+// D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
+// Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '1. Applications' }.
+var SITES = {
+  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications' }
+};
+function siteOf_(host) { return Object.prototype.hasOwnProperty.call(SITES, host) ? SITES[host] : null; }
 
 // ============================== entry points ==============================
 function doPost(e) {
   var p = readParams_(e);
   try {
     if (p.step === 'selftest') return tokenOk_(p.token, 'selftest') ? selfTest_() : accessCheck_();
+    if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Use Generate from the AIMS test site, or ask Claude to add this site.')], []); }
     return run_(p);
   } catch (err) {
     log_(p, 'unexpected', err);
@@ -56,7 +66,8 @@ function readParams_(e) {
   return { step: STEPS.hasOwnProperty(step) ? step : '', rawStep: step, appId: s('appId').trim().toUpperCase(), applicantId: s('applicantId').trim(),
     fullName: s('fullName').replace(/^\s+|\s+$/g, ''), dob: s('dob').trim(), intake: s('intake').trim(), token: s('token').trim(), seen: s('seen').trim(),
     ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref').trim()) ? s('ref').trim() : '', // the AIMS tab's one-time code for the links it gets back (D103)
-    pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1' };
+    pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1',
+    aims: siteOf_(s('aims').trim()) ? s('aims').trim() : '', site: siteOf_(s('aims').trim()) }; // D104: the AIMS site, only if listed
 }
 
 // Intake ID such as AY26-27-G3 or AY27-28-K2 -> { ay: 'AY 2026-2027', start: 2026, label: 'Grade 3' | 'K2', grade: 3 | null }
@@ -196,7 +207,7 @@ function run_(p) {
     return page_('Nothing made', factsOf_(p), [para_('This page opens from an application in AIMS. Open the application there and use Google Drive, Generate.')], []);
   }
   var apps;
-  try { apps = DriveApp.getFolderById(APPLICATIONS_ID); } catch (err) { log_(p, 'no-drive-access', err); return wrongAccount_(); }
+  try { apps = DriveApp.getFolderById(p.site.root); } catch (err) { log_(p, 'no-drive-access', err); return wrongAccount_(); }
   if (!p.intake) return nothingMade_(p, 'This application has no intake yet. Add one in AIMS with Apply for Programme, then try again.', true);
   var it = parseIntake_(p.intake);
   if (!it) return nothingMade_(p, 'We couldn’t read a year and grade from intake ' + p.intake + '. Intakes look like AY26-27-G3.', false);
@@ -206,11 +217,11 @@ function run_(p) {
   var ctx = { p: p, it: it, dob: dob, elig: dob ? eligibleGrade_(dob, it.start) : '', wantFolder: !p.pick || p.folder, wantArc: !p.pick || p.arc };
 
   var s = survey_(p, it, apps);
-  if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in 1. Applications. Add it in Drive, then try again.', true);
+  if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in ' + p.site.label + '. Add it in Drive, then try again.', true);
   if (s.state === 'several') return severalFolders_(p, s);
   var want = ACTION_OF[s.state];
   // A write needs this page's own button: the step it offered, the state it showed, and its code (another site can't read the code)
-  if (p.step === 'preview' || !want || !pressFits_(p, s.state) || !tokenOk_(p.token, p.appId + '|' + p.intake) || !picksFit_(ctx, s)) return previewPage_(ctx, s);
+  if (p.step === 'preview' || !want || !pressFits_(p, s.state) || !tokenOk_(p.token, codeFor_(p)) || !picksFit_(ctx, s)) return previewPage_(ctx, s);
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) {
@@ -218,7 +229,7 @@ function run_(p) {
   }
   try {
     s = survey_(p, it, apps); // again, inside the lock: another tab may have just made it
-    if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in 1. Applications. Add it in Drive, then try again.', true);
+    if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in ' + p.site.label + '. Add it in Drive, then try again.', true);
     if (s.state === 'several') return severalFolders_(p, s);
     if (!pressFits_(p, s.state) || !picksFit_(ctx, s)) return previewPage_(ctx, s);
     return apply_(ctx, s);
@@ -310,13 +321,15 @@ function items_(list) { return '<div class="items">' + list.join('') + '</div>';
 function fills_(ctx) { return 'Fills name, date of birth (' + ctx.dob.text + ') and age-eligible grade (' + (ctx.elig || 'outside the K1 to Grade 12 chart') + ').'; }
 
 // a form that posts the same five fields back with a step; target _top because the page runs inside Google's frame
+// a button's code covers the application, its intake and the AIMS site, so a page shown for one site can't write for another (D104)
+function codeFor_(p) { return p.appId + '|' + p.intake + '|' + p.aims; }
 function postForm_(p, step, label, primary, busy, seen, extra, id) {
   var url = execUrl_();
   var f = '<form method="post" action="' + esc_(url) + '" target="_top"' + (id ? ' id="' + esc_(id) + '"' : '') + (busy ? ' data-busy="' + esc_(busy) + '"' : '') + '>';
   if (p.ref) f += '<input type="hidden" name="ref" value="' + esc_(p.ref) + '">';
   if (extra) f += extra;
-  ['appId', 'applicantId', 'fullName', 'dob', 'intake'].forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
-  f += '<input type="hidden" name="step" value="' + esc_(step) + '"><input type="hidden" name="token" value="' + esc_(tokenFor_(p.appId + '|' + p.intake, 0)) + '">';
+  ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims'].forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  f += '<input type="hidden" name="step" value="' + esc_(step) + '"><input type="hidden" name="token" value="' + esc_(tokenFor_(codeFor_(p), 0)) + '">';
   if (seen) f += '<input type="hidden" name="seen" value="' + esc_(seen) + '">';
   return f + '<button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
 }
@@ -334,7 +347,7 @@ function linkStatus_(p) { return p.ref ? '<p class="lstat" id="lstat" role="stat
 function sendLinks_(p, folder, arc, then) {
   if (!p.ref) return then ? 'setTimeout(function(){' + then + '},150);' : '';
   var msg = { type: 'iris-drive-links', ref: p.ref, appId: p.appId, folder: FOLDER_URL + folder.getId(), arc: arc ? 'https://docs.google.com/spreadsheets/d/' + arc.getId() + '/edit' : '' };
-  return '(function(){var M=' + JSON.stringify(msg).replace(/</g, '\\u003c') + ',O=' + JSON.stringify(AIMS_ORIGIN) + ',done=false,st=document.getElementById("lstat");' +
+  return '(function(){var M=' + JSON.stringify(msg).replace(/</g, '\\u003c') + ',O=' + JSON.stringify('https://' + p.aims) + ',done=false,st=document.getElementById("lstat");' +
     'var say=function(t){if(st)st.textContent=t;};var go=function(){' + (then || '') + '};' +
     // "saving" first (AIMS is saving), then true or false once AIMS has read the fields back
     'var heard=false,left=false,leave=function(){if(!left){left=true;' + (then ? 'setTimeout(go,150);' : '') + '}};' +
@@ -395,13 +408,13 @@ function previewPage_(ctx, s) {
   switch (s.state) {
     case 'confirm':
       return page_('Generate in Google Drive?', factsOf_(p), [items_([
-        pickItem_('folder', 'Folder, in 1. Applications › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
+        pickItem_('folder', 'Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
         pickItem_('arc', 'ARC, from the ' + templateName_(band) + ' template', arcNameFor_(p, it), fills_(ctx) + ' Current grade and notes stay blank for you.',
           '<span class="needs" hidden>Needs the folder: the ARC is saved inside it.</span>')]), '<p class="pickmsg" id="pickmsg" role="alert" hidden>Tick the folder to generate.</p>'],
         [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '<input type="hidden" name="pick" value="1">', 'gen'), closeLink_], PICK_JS_);
     case 'confirmK':
       return page_('Generate in Google Drive?', factsOf_(p), [items_([
-        item_('Folder, in 1. Applications › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
+        item_('Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
         item_('ARC', '', 'No ARC for K1 and K2.')])],
         [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), closeLink_]);
     case 'ready':
@@ -429,7 +442,7 @@ function previewPage_(ctx, s) {
         item_('Rename folder to', s.newFolderName), item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.')])],
         [postForm_(p, 'rename', 'Rename folder', true, 'Renaming…', s.state), asIs]);
     case 'move':
-      var mv = [item_('Move to 1. Applications › ' + it.ay + ' and rename', s.newFolderName)];
+      var mv = [item_('Move to ' + p.site.label + ' › ' + it.ay + ' and rename', s.newFolderName)];
       if (it.grade == null) mv.push(item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.'));
       else if (!s.arc) mv.push(arcItem());
       else if (s.arcBand !== band) mv.push(item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx)));
@@ -467,7 +480,7 @@ function failed_(ctx, s, done, folder, stage, err) {
   log_(p, 'failed:' + stage + ':' + kind, err);
   if (kind === 'denied' && (stage === 'folder' || stage === 'arc' || stage === 'fill')) {
     var what = s.folder ? 'change folders' : 'add folders';
-    return page_(done.length ? 'Couldn’t finish' : 'Nothing made', factsOf_(p), [done.length ? steps_(done, []) : '', para_('Your account can’t ' + what + ' in 1. Applications. Ask the drive’s manager.')],
+    return page_(done.length ? 'Couldn’t finish' : 'Nothing made', factsOf_(p), [done.length ? steps_(done, []) : '', para_('Your account can’t ' + what + ' in ' + p.site.label + '. Ask the drive’s manager.')],
       folder ? [openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : []);
   }
   if (stage === 'template') {
@@ -487,12 +500,12 @@ function failed_(ctx, s, done, folder, stage, err) {
 function nothingMade_(p, sentence, withFolderLink) {
   var facts = [p.fullName, p.appId].concat(p.intake ? ['Intake ' + p.intake] : []).filter(Boolean).join(' · ');
   return page_('Nothing made', facts, [para_(sentence)],
-    (withFolderLink ? [openLink_(FOLDER_URL + APPLICATIONS_ID, 'Open 1. Applications')] : []).concat([tryAgain_(p, true)]));
+    (withFolderLink ? [openLink_(FOLDER_URL + p.site.root, 'Open ' + p.site.label)] : []).concat([tryAgain_(p, true)]));
 }
 
 function severalFolders_(p, s) {
   log_(p, 'several-folders');
-  return page_('Nothing made', factsOf_(p), [para_('There are ' + s.hits.length + ' folders for ' + p.appId + ' in 1. Applications. Keep one (move the other’s files into it), then try again.'),
+  return page_('Nothing made', factsOf_(p), [para_('There are ' + s.hits.length + ' folders for ' + p.appId + ' in ' + p.site.label + '. Keep one (move the other’s files into it), then try again.'),
     items_(s.hits.map(function (h) { return '<div><small>' + esc_(h.parent.getName()) + '</small><a class="link" target="_top" href="' + esc_(FOLDER_URL + h.folder.getId()) + '">' + esc_(h.folder.getName()) + '</a></div>'; }))],
     [tryAgain_(p, true)]);
 }
@@ -519,7 +532,11 @@ function accessCheck_() {
   try { email = Session.getActiveUser().getEmail(); } catch (e) { email = ''; }
   rows.push(item_('Signed in as', email || 'not known'));
   var apps = null;
-  try { apps = DriveApp.getFolderById(APPLICATIONS_ID); rows.push(item_('1. Applications', 'Can open it')); } catch (e) { ok = false; rows.push(item_('1. Applications', 'Can’t open it')); }
+  Object.keys(SITES).forEach(function (host) { // D104: every site's root
+    var st = SITES[host], f = null;
+    try { f = DriveApp.getFolderById(st.root); rows.push(item_(st.label + ' (' + host + ')', 'Can open it')); } catch (e) { ok = false; rows.push(item_(st.label + ' (' + host + ')', 'Can’t open it')); }
+    if (st.root === SANDBOX_ID) apps = f;
+  });
   if (apps) {
     var ays = live_(apps.getFolders()).map(function (f) { return f.getName(); }).filter(function (n) { return /^AY \d{4}-\d{4}$/.test(n); }).sort();
     rows.push(item_('Year folders', ays.length ? ays.join(', ') : 'None found'));
@@ -531,7 +548,7 @@ function accessCheck_() {
   var body = [para_('If you came here from AIMS, go back and use Google Drive, Generate, again: Google asked you to sign in, which loses what AIMS sent.'), items_(rows)];
   var acts = [];
   if (ok) {
-    body.push(para_('The write test makes a folder "[TEST] Iris write test" in the newest year folder, copies and fills the Grades 1 to 5 template with an invented child, reads it back, then moves both to the bin.'));
+    body.push(para_('The write test makes a folder "[TEST] Iris write test" in the newest year folder of ' + SITES['isstest.aimsapp.com'].label + ', copies and fills the Grades 1 to 5 template with an invented child, reads it back, then moves both to the bin.'));
     acts.push('<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Running the write test…"><input type="hidden" name="step" value="selftest"><input type="hidden" name="token" value="' + esc_(tokenFor_('selftest', 0)) + '"><button class="btn" type="submit">Run the write test</button></form>');
   }
   return page_(ok ? 'Access check: OK' : 'Access check: something is missing', '', body, acts);
@@ -542,7 +559,7 @@ function selfTest_() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_WAIT_MS)) return page_('Already being made', '', [para_('Another tab is running. Wait a few seconds, then try again.')], []);
   try {
-    var apps = DriveApp.getFolderById(APPLICATIONS_ID);
+    var apps = DriveApp.getFolderById(SANDBOX_ID); // D104: never in the real 1. Applications
     var ays = live_(apps.getFolders()).filter(function (f) { return /^AY \d{4}-\d{4}$/.test(f.getName()); }).sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
     if (!ays.length) throw new Error('no year folder');
     var ay = ays[0], start = Number(ay.getName().slice(3, 7));

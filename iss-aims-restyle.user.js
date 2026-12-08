@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.13.0
+// @version      1.14.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -29,7 +29,12 @@
   'use strict';
   // D99: the Apps Script web app that makes an applicant's Drive folder and ARC (apps-script/drive-arc.gs). Set once, after Liang deploys it.
   const DRIVE_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/AKfycbzX533VvqcgqifH08l8CT5G5204KAzHVGoDalRv_BSYXFuiIo6qFl-ITfjBXiRIo8mD/exec';
-  if (location.hostname !== 'isstest.aimsapp.com' || !/^\/aimsweb\//i.test(location.pathname)) return;
+  // D104: one body for the beta (test site) and live installs; each AIMS host it may run on, and whether Generate (a Drive write) is on there.
+  // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
+  // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true } };
+  const SITE = Object.prototype.hasOwnProperty.call(HOSTS, location.hostname) ? HOSTS[location.hostname] : null;
+  if (!SITE || !/^\/aimsweb\//i.test(location.pathname)) return;
   const root = document.documentElement;
   if (root.hasAttribute('data-iss-restyle')) return; // already running on this page
   root.setAttribute('data-iss-restyle', '1');
@@ -2295,6 +2300,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const st = m.driveStat;
     if (st) note = h('p', { class: 'iris-pf-dnote', role: 'status' }, st === 'saved' ? 'Links saved' : st === 'saving' ? 'Saving the links…' : st === 'filled' ? 'Links filled. Press Save to keep them with your other changes.' : st === 'kept' ? 'Other 1 and Other 2 already hold something, so Iris left them.' : 'Links not saved. Press Save.');
     if (m.o1) kids = [h('button', { type: 'button', class: 'iris-link iris-pf-folder', title: m.o1, onclick: openOther1 }, 'Open ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'))];
+    else if (!SITE.generate) kids = [none('Generate is off on this site')]; // D104: live AIMS until AG Poly confirms the fields
     else if (m.isNew) kids = [none('After the first save')];
     else if (!m.intake) kids = [none('Add an intake first')];
     else {
@@ -2314,7 +2320,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const d = real(val(A('ASPxDateEdDOB_I')())); const nameEl = A('txtFullname')();
     const f = { step: 'preview', appId: val(A('txtAppID')()), applicantId: val(A('txtURID')()), fullName: nameEl ? String(nameEl.value || '').trim() : '',
       dob: d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '', intake: txt(T('lblIntakeID')()) };
-    if (!f.appId) return;
+    if (!f.appId || !SITE.generate) return;
+    f.aims = location.hostname; // D104: the web app picks this site's Drive root and sends the links back only to this site
     // D103: a one-time ref, and a named new tab (not noopener) so the web app page can send the links back to this tab
     f.ref = newRef(); driveUi.refs[f.ref] = { app: f.appId, t: Date.now() };
     const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: 'iris-drive-' + newRef(), hidden: true, class: 'iris-drive-post' },
@@ -2379,7 +2386,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (s) { driveUi.stat = { app: s.want.app, kind: ok ? 'saved' : 'notsaved' }; s.ack(ok); }
     forceRender();
   }
-  if (APP_REC) {
+  if (APP_REC && SITE.generate) { // D104: with Generate off nothing listens for links, so nothing is filled or saved
     window.addEventListener('message', onDriveLinks);
     try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest((sender, args) => { if (driveUi.saving) { const failed = !!(args && args.get_error && args.get_error()); setTimeout(() => driveCheck(failed), 0); } }); } catch (x) { /* no async postbacks */ }
     // a full postback reloads the page: read the fields back once here
