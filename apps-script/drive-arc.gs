@@ -20,7 +20,7 @@
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
  * date of birth; names are written to the sheet as text; one script lock stops a double click making two folders.
  */
-var APPLICATIONS_ID = '1vWAYxOsZIyvLFBNtP_2w_hHqh5ox3GkR'; // Admissions shared drive > 1. Applications
+var APPLICATIONS_ID = '1vWAYxOsZIyvLFBNtP_2w_hHqh5ox3GkR'; // Admissions shared drive > 2. Admissions Ops (the real root; briefs call it "1. Applications")
 var TEMPLATE_1_5 = '1o5DLjGlPzGDF3yd3yPoHBJy9JfTWGCjfi0yCILSN9aU'; // ARC template, Grades 1 to 5
 var TEMPLATE_6_12 = '1DJEf0yyM8xC8bSKWfs_7Zmfl4P-5nGYznXFvhYSJktM'; // ARC template, Grades 6 to 12
 var EXEC_URL = ''; // leave empty unless the page's buttons post to a /dev address: then paste the deployment's /exec address here
@@ -32,7 +32,7 @@ var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oc
 var FOLDER_URL = 'https://drive.google.com/drive/folders/';
 var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive > Iris test – 1. Applications (D104, made 8 Dec 2026)
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
-// Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '1. Applications' }.
+// Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
 var SITES = {
   'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications' }
 };
