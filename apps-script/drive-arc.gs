@@ -26,6 +26,14 @@
  * All filed and nothing else to report: the page says so, answers the AIMS tab with the row IDs and goes to the folder; otherwise it
  * shows what was filed, what was already there and what was not filed and why.
  *
+ * D109: Generate fills every ARC token (gender, nationality, applying grade, start date = AIMS Course Period start, today's date as
+ * document date), makes K1 and K2 ARCs from the PYP template, files the AIMS uploads it was sent (the D108 filing), then leaves Iris's
+ * waiting text in the notes cell and queues a notes job. The job (runNotesJob_) reads the case folder's subfolders 1, 3 and 4 (never
+ * parents' or medical documents), asks Claude (one call, structured JSON) and writes the admissions notes and, if blank, the current
+ * grade, only into a cell that still holds Iris's own waiting text. The result page starts the job at once (google.script.run);
+ * a 5-minute trigger (notesTick, turned on from the check page) finishes it when the tab is closed. The queue in Script Properties
+ * holds ids, agent, resident status and dates only. Notes run only on sites with notes: true (the test site for now).
+ *
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
  * date of birth; names are written to the sheet as text; one script lock stops a double click making two folders.
  */
@@ -35,9 +43,10 @@ var TEMPLATE_6_12 = '1DJEf0yyM8xC8bSKWfs_7Zmfl4P-5nGYznXFvhYSJktM'; // ARC templ
 var EXEC_URL = ''; // leave empty unless the page's buttons post to a /dev address: then paste the deployment's /exec address here
 var LOCK_WAIT_MS = 8000;
 var TOKEN_DAYS = 2; // a button's code works on the day its page was shown and the next
-var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1, file: 1 };
+var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1, file: 1, bgon: 1, bgoff: 1 };
 var GRADES = ['K1', 'K2', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 var FOLDER_URL = 'https://drive.google.com/drive/folders/';
 // D106 (Liang, 8 Dec 2026): made inside every case folder; which AIMS document category goes where is in proposals/aims-drive-subfolders.md
 var SUBFOLDERS = ["1. Student's Document", "2. Parents' Document", '3. Academic Reports', '4. Others'];
@@ -54,7 +63,7 @@ var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
 // Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
 var SITES = {
-  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications' },
+  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications', notes: true }, // D109: notes on the test site only (R10)
   'iss.aimsapp.com': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } // live AIMS (D104, Liang's card 8 Dec 2026)
 };
 function siteOf_(host) { return Object.prototype.hasOwnProperty.call(SITES, host) ? SITES[host] : null; }
@@ -64,6 +73,7 @@ function doPost(e) {
   var p = readParams_(e);
   try {
     if (p.step === 'selftest') return tokenOk_(p.token, 'selftest') ? selfTest_() : accessCheck_();
+    if (p.step === 'bgon' || p.step === 'bgoff') { if (tokenOk_(p.token, 'background')) setBackground_(p.step === 'bgon'); return accessCheck_(); }
     if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Ask Claude to add it.')], []); }
     if (p.step === 'file') return file_(p);
     return run_(p);
@@ -88,9 +98,13 @@ function readParams_(e) {
   return { step: STEPS.hasOwnProperty(step) ? step : '', rawStep: step, appId: s('appId').trim().toUpperCase(), applicantId: s('applicantId').trim(),
     fullName: s('fullName').replace(/^\s+|\s+$/g, ''), dob: s('dob').trim(), intake: s('intake').trim(), token: s('token').trim(), seen: s('seen').trim(),
     ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref').trim()) ? s('ref').trim() : '', // the AIMS tab's one-time code for the links it gets back (D103)
-    docs: p_docs_(q), pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1',
-    aims: siteOf_(s('aims').trim()) ? s('aims').trim() : '', site: siteOf_(s('aims').trim()) }; // D104: the AIMS site, only if listed
+    docs: p_docs_(q), docsRaw: p_docs_(q) ? String(q.docs) : '', pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1',
+    aims: siteOf_(s('aims').trim()) ? s('aims').trim() : '', site: siteOf_(s('aims').trim()), // D104: the AIMS site, only if listed
+    // D109: AIMS's own display texts, read at the click; '' when AIMS has none (agent '' = Direct)
+    gender: fact_(s('gender')), nationality: fact_(s('nationality')), residentStatus: fact_(s('residentStatus')), agent: fact_(s('agent')),
+    startDate: parseDob_(s('startDate').trim(), 2000) ? s('startDate').trim() : '' };
 }
+function fact_(v) { v = String(v || '').replace(/\s+/g, ' ').trim(); return /^-+\s*select\s*-+$/i.test(v) ? '' : v.slice(0, 120); }
 
 // D107: the docs field (JSON array). null when it is missing or not readable: then nothing is filed.
 var ROW_ID_ = /^GIDA[0-9A-Za-z]+$/;
@@ -120,13 +134,13 @@ function parseIntake_(intake) {
   return { ay: 'AY ' + y1 + '-' + y2, start: y1, label: m[4].toUpperCase(), grade: null };
 }
 
-function parseDob_(dob) {
+function parseDob_(dob, minYear) {
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
   if (!m) return null;
   var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
   var t = new Date(Date.UTC(y, mo - 1, d));
-  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || y < 1990) return null;
-  return { y: y, m: mo, d: d, text: d + ' ' + MONTHS[mo - 1] + ' ' + y };
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || y < (minYear || 1990)) return null;
+  return { y: y, m: mo, d: d, text: d + ' ' + MONTHS_LONG[mo - 1] + ' ' + y }; // dates spelt in full (D109 design)
 }
 
 // The iss.edu.sg age chart: Grade N in AY Y-(Y+1) if the child turns N+5 between 1 Sep Y-1 and 31 Aug Y (K1 turns 4, K2 turns 5).
@@ -137,9 +151,10 @@ function eligibleGrade_(dob, ayStart) {
   return /^K/.test(GRADES[i]) ? GRADES[i] : 'Grade ' + GRADES[i];
 }
 
-var bandOf_ = function (grade) { return grade == null ? null : (grade <= 5 ? '1-5' : '6-12'); };
+var bandOf_ = function (grade) { return grade == null || grade <= 5 ? '1-5' : '6-12'; }; // D109 R8: K1 and K2 take the PYP template
 var templateOf_ = function (band) { return band === '1-5' ? TEMPLATE_1_5 : TEMPLATE_6_12; };
-var templateName_ = function (band) { return band === '1-5' ? 'Grades 1 to 5' : 'Grades 6 to 12'; };
+var templateName_ = function (band) { return band === '1-5' ? 'PYP (K1 to Grade 5)' : 'MYP and DP (Grades 6 to 12)'; };
+var templateCard_ = function (band) { return band === '1-5' ? 'PYP template (K1 to Grade 5)' : 'MYP and DP (Grades 6 to 12) template'; };
 var gradeInName_ = function (name) { var m = /\((Grade (\d{1,2})|K[12])\)\s*$/.exec(name || ''); return m ? { label: m[1], grade: m[2] ? Number(m[2]) : null } : null; };
 var arcGradeInName_ = function (name) { var m = /\((?:Grade (\d{1,2})|K[12])\s*,[^)]*\)\s*$/.exec(name || ''); return m && m[1] ? Number(m[1]) : null; };
 
@@ -195,7 +210,7 @@ function arcsIn_(folder) {
   return live_(folder.getFilesByType(MimeType.GOOGLE_SHEETS)).filter(function (f) { return /^ARC/i.test(f.getName()); });
 }
 
-var TOKEN_RE_ = '\\{\\{\\s*(first_name|last_name|full_name|name|student_name|birth_date|grade|eligible_grade|current_grade|admissions_notes|app_id|applicant_id|intake|academic_year)?\\s*\\}\\}';
+var TOKEN_RE_ = '\\{\\{\\s*[a-z_]*\\s*\\}\\}'; // D109: any token left means the fill stopped
 function isFilled_(file) {
   var ss = SpreadsheetApp.openById(file.getId());
   return ss.createTextFinder(TOKEN_RE_).useRegularExpression(true).findAll().length === 0;
@@ -230,7 +245,7 @@ function survey_(p, it, apps) {
   var hits = withRecorded_(findCaseFolders_(apps, p.appId), apps, p.appId);
   if (hits.length > 1) { s.state = 'several'; s.hits = hits; return s; }
   s.band = bandOf_(it.grade);
-  if (!hits.length) { s.state = it.grade == null ? 'confirmK' : 'confirm'; return s; }
+  if (!hits.length) { s.state = 'confirm'; return s; }
   s.folder = hits[0].folder; s.parent = hits[0].parent;
   s.subMissing = missingSubs_(s.folder, p.appId);
   s.oldAy = s.parent.getName();
@@ -244,27 +259,26 @@ function survey_(p, it, apps) {
   s.newFolderName = renamedFolder_(s.folder.getName(), it);
   s.newArcName = s.arc ? renamedArc_(s.arc.getName(), p, it) : arcNameFor_(p, it);
   if (s.parent.getId() !== s.ayFolder.getId()) s.state = 'move';
-  else if (s.gradeChanged && it.grade == null) s.state = 'renameK';
   else if (s.gradeChanged && s.arc && s.arcBand !== s.band) s.state = 'renameNewArc';
   else if (s.gradeChanged && s.arc) s.state = 'rename';
-  else if (it.grade != null && (!s.arc || !(s.arcFilled = isFilled_(s.arc)))) s.state = 'arcMissing'; // an unfilled ARC (a fill that stopped) is not "made"
+  else if (!s.arc || !(s.arcFilled = isFilled_(s.arc))) s.state = 'arcMissing'; // an unfilled ARC (a fill that stopped) is not "made"
   else if (s.subMissing.length) s.state = 'subMissing'; // D106: folders made before the subfolders existed
   else s.state = 'ready';
   return s;
 }
 
-var ACTION_OF = { confirm: 'make', confirmK: 'make', arcMissing: 'make', subMissing: 'make', rename: 'rename', renameNewArc: 'rename', renameK: 'rename', move: 'move' };
+var ACTION_OF = { confirm: 'make', arcMissing: 'make', subMissing: 'make', rename: 'rename', renameNewArc: 'rename', move: 'move' };
 
 // ============================== the run ==============================
 // The press matches what Drive holds now: the same state the page showed, or a "make" page whose folder was made before a
 // failure (Try again on "Couldn't finish" then makes only the ARC, which that press already asked for).
 function pressFits_(p, state) {
   if (ACTION_OF[state] !== p.step) return false;
-  return p.seen === state || (p.step === 'make' && ((state === 'arcMissing' && p.seen === 'confirm') || (state === 'subMissing' && (p.seen === 'confirm' || p.seen === 'confirmK'))));
+  return p.seen === state || (p.step === 'make' && ((state === 'arcMissing' && p.seen === 'confirm') || (state === 'subMissing' && p.seen === 'confirm')));
 }
 
 // D103: with no folder yet, the press must ask for the folder (the ARC is saved inside it)
-function picksFit_(ctx, s) { return s.state !== 'confirm' && s.state !== 'confirmK' ? true : ctx.wantFolder; }
+function picksFit_(ctx, s) { return s.state !== 'confirm' ? true : ctx.wantFolder; }
 
 function run_(p) {
   if (!/^APP\d+$/i.test(p.appId) || !p.fullName) {
@@ -276,9 +290,10 @@ function run_(p) {
   var it = parseIntake_(p.intake);
   if (!it) return nothingMade_(p, 'We couldn’t read a year and grade from intake ' + p.intake + '. Intakes look like AY26-27-G3.', false);
   var dob = parseDob_(p.dob);
-  if (it.grade != null && !dob) return nothingMade_(p, 'AIMS has no date of birth for this application, so the ARC can’t be filled. Add it in AIMS, save, then try again.', false);
+  if (!dob) return nothingMade_(p, 'AIMS has no date of birth for this application, so the ARC can’t be filled. Add it in AIMS, save, then try again.', false);
   // D103: what the press asked for. No pick (a page open from before) means both; the ARC needs the folder when there is none yet.
-  var ctx = { p: p, it: it, dob: dob, elig: dob ? eligibleGrade_(dob, it.start) : '', wantFolder: !p.pick || p.folder, wantArc: !p.pick || p.arc };
+  var ctx = { p: p, it: it, dob: dob, elig: dob ? eligibleGrade_(dob, it.start) : '', wantFolder: !p.pick || p.folder, wantArc: !p.pick || p.arc,
+    start: parseDob_(p.startDate, 2000), notes: !!p.site.notes };
 
   var s = survey_(p, it, apps);
   if (s.state === 'noYear') return nothingMade_(p, 'There’s no ' + it.ay + ' folder in ' + p.site.label + '. Add it in Drive, then try again.', true);
@@ -309,9 +324,10 @@ function apply_(ctx, s) {
   try {
     if (s.state === 'subMissing') { // D106: only the subfolders; the ARC is left exactly as it is
       stage = 'subfolders'; addSubs_(folder, s, p.appId, done);
-      return madePage_(ctx, s, folder, it.grade == null ? null : s.arc, done);
+      fileOnGenerate_(ctx, folder);
+      return madePage_(ctx, s, folder, s.arc, done);
     }
-    if (it.grade != null && ctx.wantArc && (s.state === 'confirm' || ((!s.arc || s.arcBand !== s.band) && s.state !== 'renameK'))) {
+    if (ctx.wantArc && (s.state === 'confirm' || !s.arc || s.arcBand !== s.band)) {
       try { tpl = DriveApp.getFileById(templateOf_(s.band)); } catch (err) { return failed_(ctx, s, done, folder, 'template', err); }
     }
     stage = 'folder';
@@ -324,7 +340,7 @@ function apply_(ctx, s) {
       if (folder.getName() !== s.newFolderName && (s.gradeChanged || s.state === 'move')) { folder.setName(s.newFolderName); done.push('Folder renamed'); }
     }
     ensureDescription_(folder, p);
-    if (it.grade == null || !ctx.wantArc) { stage = 'subfolders'; addSubs_(folder, s, p.appId, done); return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done); }
+    if (!ctx.wantArc) { stage = 'subfolders'; addSubs_(folder, s, p.appId, done); fileOnGenerate_(ctx, folder); return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done); }
 
     stage = 'arc';
     if (s.arc && s.arcBand !== s.band) {
@@ -341,6 +357,8 @@ function apply_(ctx, s) {
       if (arc.getName() !== s.newArcName && (s.gradeChanged || s.state === 'move')) { arc.setName(s.newArcName); done.push('ARC renamed'); }
     }
     stage = 'subfolders'; addSubs_(folder, s, p.appId, done); // D106: after the ARC, so a subfolder failure never costs the ARC
+    fileOnGenerate_(ctx, folder); // D109 R2a: the AIMS uploads this press carried, into the subfolders (never stops Generate)
+    if (ctx.filledCell) startNotes_(ctx, folder, arc); // D109 R2: waiting text and a queued job; Claude is never called here
     return madePage_(ctx, s, folder, arc, done);
   } catch (err) {
     return failed_(ctx, s, done, folder, stage, err);
@@ -356,10 +374,18 @@ function ensureDescription_(folder, p) {
 
 // ============================== the ARC ==============================
 // Tokens are found wherever the template puts them, so a layout change in the template needs no code change.
+// D109: a cell holding only a date token gets a real date shown "8 December 2026"; the notes and current-grade cells are left blank
+// and their places kept in ctx (filledCell, gradeCell) for the notes job.
+var DATE_FORMAT_ = 'd mmmm yyyy';
+function todayIso_() { return Utilities.formatDate(new Date(), 'Asia/Singapore', 'yyyy-MM-dd'); }
+function longDate_(iso) { var d = parseDob_(iso, 2000); return d ? d.text : ''; }
 function fillArc_(file, ctx) {
-  var p = ctx.p, ss = SpreadsheetApp.openById(file.getId());
+  var p = ctx.p, ss = SpreadsheetApp.openById(file.getId()), today = todayIso_();
+  var dates = { birth_date: p.dob, document_date: today, start_date: ctx.start ? p.startDate : '' };
   var text = { first_name: p.fullName, full_name: p.fullName, name: p.fullName, student_name: p.fullName, last_name: '', grade: ctx.elig,
-    eligible_grade: ctx.elig, birth_date: ctx.dob.text, app_id: p.appId, applicant_id: p.applicantId, intake: p.intake, academic_year: ctx.it.ay };
+    eligible_grade: ctx.elig, birth_date: ctx.dob.text, app_id: p.appId, applicant_id: p.applicantId, intake: p.intake, academic_year: ctx.it.ay,
+    gender: p.gender, nationality: p.nationality, applying_grade: ctx.it.label, document_date: longDate_(today), start_date: ctx.start ? ctx.start.text : '',
+    resident_status: p.residentStatus };
   var blank = { '': 1, current_grade: 1, admissions_notes: 1 };
   var sheets = ss.getSheets();
   for (var i = 0; i < sheets.length; i++) {
@@ -368,15 +394,25 @@ function fillArc_(file, ctx) {
       var r = cells[j];
       if (r.getFormula()) continue;
       var v = String(r.getValue());
-      var only = /^\s*\{\{\s*([a-z_]*)\s*\}\}\s*$/i.exec(v);
-      if (only && only[1].toLowerCase() === 'birth_date') { r.setValue(p.dob); continue; } // ISO yyyy-mm-dd: Sheets reads it as a date in every locale and time zone
-      if (only && blank.hasOwnProperty(only[1].toLowerCase())) { r.clearContent(); continue; }
+      var only = /^\s*\{\{\s*([a-z_]*)\s*\}\}\s*$/i.exec(v), key = only ? only[1].toLowerCase() : null;
+      if (key === 'birth_date') { r.setValue(p.dob); continue; } // ISO yyyy-mm-dd: Sheets reads it as a date in every locale and time zone
+      if (key === 'document_date' || key === 'start_date') {
+        if (!dates[key]) { r.clearContent(); continue; } // E236: no Course Period in AIMS: blank, never a guess
+        r.setNumberFormat(DATE_FORMAT_); r.setValue(dates[key]); continue;
+      }
+      if (key && blank.hasOwnProperty(key)) {
+        var at = { sheet: sheets[i].getSheetId(), row: r.getRow(), col: r.getColumn() };
+        if (key === 'admissions_notes' && !ctx.filledCell) ctx.filledCell = at;
+        if (key === 'current_grade' && !ctx.gradeCell) ctx.gradeCell = at;
+        r.clearContent(); continue;
+      }
       var out = v.replace(/\{\{\s*first_name\s*\}\}\s*\{\{\s*last_name\s*\}\}/gi, p.fullName)
         .replace(/\{\{\s*([a-z_]*)\s*\}\}/gi, function (m, k) { k = k.toLowerCase(); return text.hasOwnProperty(k) ? text[k] : ''; });
       if (!out.trim()) r.clearContent(); else r.setValue("'" + out); // the apostrophe keeps = + - @ as text
     }
   }
   SpreadsheetApp.flush();
+  ctx.filled = true;
 }
 
 // ============================== pages ==============================
@@ -387,17 +423,26 @@ function item_(label, value, note) {
   return '<div><small>' + esc_(label) + '</small>' + (value ? '<span class="v">' + esc_(value) + '</span>' : '') + (note ? '<span class="note">' + esc_(note) + '</span>' : '') + '</div>';
 }
 function items_(list) { return '<div class="items">' + list.join('') + '</div>'; }
-function fills_(ctx) { return 'Fills name, date of birth (' + ctx.dob.text + ') and age-eligible grade (' + (ctx.elig || 'outside the K1 to Grade 12 chart') + ').'; }
+// D109 design: every value named, dates spelt in full, a value AIMS doesn't have named as missing
+function fills_(ctx) {
+  var p = ctx.p, miss = function (v, what) { return v ? what : what + ' (not in AIMS)'; };
+  return 'Fills name, date of birth (' + ctx.dob.text + '), ' + miss(p.gender, 'gender') + ', ' + miss(p.nationality, 'nationality') + ', age-eligible grade (' +
+    (ctx.elig || 'outside the K1 to Grade 12 chart') + '), applying grade (' + ctx.it.label + '), start date (' + (ctx.start ? ctx.start.text : 'not in AIMS: Course Period empty') +
+    ') and today’s date.' + (ctx.notes ? ' Iris then writes the admissions notes and current grade from the documents.' : ' Current grade and notes stay blank for you.');
+}
+function uploadsNote_(p) { var n = (p.docs || []).filter(function (d) { return d.state === 'file'; }).length; return n ? 'The family’s ' + plural_(n, 'upload') + ' in AIMS are filed into them.' : 'No uploads in AIMS yet.'; }
 
 // a form that posts the same five fields back with a step; target _top because the page runs inside Google's frame
 // a button's code covers the application, its intake and the AIMS site, so a page shown for one site can't write for another (D104)
 function codeFor_(p) { return p.appId + '|' + p.intake + '|' + p.aims; }
+var FIELDS_ = ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate'];
 function postForm_(p, step, label, primary, busy, seen, extra, id) {
   var url = execUrl_();
   var f = '<form method="post" action="' + esc_(url) + '" target="_top"' + (id ? ' id="' + esc_(id) + '"' : '') + (busy ? ' data-busy="' + esc_(busy) + '"' : '') + '>';
   if (p.ref) f += '<input type="hidden" name="ref" value="' + esc_(p.ref) + '">';
   if (extra) f += extra;
-  ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims'].forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  FIELDS_.forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  if (p.docsRaw && step !== 'file') f += '<input type="hidden" name="docs" value="' + esc_(p.docsRaw) + '">'; // D109 R2a: the uploads go on to the press
   f += '<input type="hidden" name="step" value="' + esc_(step) + '"><input type="hidden" name="token" value="' + esc_(tokenFor_(codeFor_(p), 0)) + '">';
   if (seen) f += '<input type="hidden" name="seen" value="' + esc_(seen) + '">';
   return f + '<button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
@@ -473,26 +518,21 @@ var CSS_ = ':root{--maroon:#8B1B3F;--navy:#233746;--charcoal:#262626;--muted:#6b
 
 function previewPage_(ctx, s) {
   var p = ctx.p, it = ctx.it, band = s.band, folderUrl = s.folder ? FOLDER_URL + s.folder.getId() : '';
-  var arcItem = function () { return item_('ARC, from the ' + templateName_(band) + ' template', arcNameFor_(p, it), fills_(ctx)); };
+  var arcItem = function () { return item_('ARC, from the ' + templateCard_(band), arcNameFor_(p, it), fills_(ctx)); };
   var asIs = s.folder ? openLink_(folderUrl, 'Open folder as it is') : '';
   var subsItem = function () { return s.folder && s.subMissing && s.subMissing.length ? [item_('Add subfolders', s.subMissing.join(', '), 'Nothing in the folder moves.')] : []; };
   switch (s.state) {
     case 'confirm':
       return page_('Generate in Google Drive?', factsOf_(p), [items_([
-        pickItem_('folder', 'Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), (p.applicantId ? 'Description: Applicant ' + p.applicantId + '. ' : '') + subsNote_),
-        pickItem_('arc', 'ARC, from the ' + templateName_(band) + ' template', arcNameFor_(p, it), fills_(ctx) + ' Current grade and notes stay blank for you.',
+        pickItem_('folder', 'Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), (p.applicantId ? 'Description: Applicant ' + p.applicantId + '. ' : '') + subsNote_ + ' ' + uploadsNote_(p)),
+        pickItem_('arc', 'ARC, from the ' + templateCard_(band), arcNameFor_(p, it), fills_(ctx),
           '<span class="needs" hidden>Needs the folder: the ARC is saved inside it.</span>')]), '<p class="pickmsg" id="pickmsg" role="alert" hidden>Tick the folder to generate.</p>'],
         [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '<input type="hidden" name="pick" value="1">', 'gen'), closeLink_], PICK_JS_);
-    case 'confirmK':
-      return page_('Generate in Google Drive?', factsOf_(p), [items_([
-        item_('Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), (p.applicantId ? 'Description: Applicant ' + p.applicantId + '. ' : '') + subsNote_),
-        item_('ARC', '', 'No ARC for K1 and K2.')])],
-        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), closeLink_]);
     case 'ready':
       var arcUrl = s.arc ? s.arc.getUrl() : '';
       return page_('Opening the folder…', s.folder.getName() + ' · ' + s.oldAy, [linkStatus_(p)],
         [openLink_(folderUrl, 'Open folder', true), arcUrl ? openLink_(arcUrl, 'Open ARC') : ''],
-        sendLinks_(p, s.folder, it.grade == null ? null : s.arc, 'try{window.top.location.href=' + JSON.stringify(folderUrl) + '}catch(e){}'));
+        sendLinks_(p, s.folder, s.arc, 'try{window.top.location.href=' + JSON.stringify(folderUrl) + '}catch(e){}'));
     case 'arcMissing':
       var list = [];
       if (s.gradeChanged) list.push(item_('Rename folder to', s.newFolderName));
@@ -512,14 +552,9 @@ function previewPage_(ctx, s) {
         item_('Rename folder to', s.newFolderName),
         item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx))].concat(subsItem()))],
         [postForm_(p, 'rename', 'Rename and make new ARC', true, 'Renaming and making the new ARC…', s.state), asIs]);
-    case 'renameK':
-      return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder is named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
-        item_('Rename folder to', s.newFolderName), item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.')].concat(subsItem()))],
-        [postForm_(p, 'rename', 'Rename folder', true, 'Renaming…', s.state), asIs]);
     case 'move':
       var mv = [item_('Move to ' + p.site.label + ' › ' + it.ay + ' and rename', s.newFolderName)];
-      if (it.grade == null) mv.push(item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.'));
-      else if (!s.arc) mv.push(arcItem());
+      if (!s.arc) mv.push(arcItem());
       else if (s.arcBand !== band) mv.push(item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx)));
       else mv.push(item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.'));
       mv = mv.concat(subsItem());
@@ -530,13 +565,53 @@ function previewPage_(ctx, s) {
 }
 
 function madePage_(ctx, s, folder, arc, done) {
-  var p = ctx.p, title = s.state === 'confirm' ? (arc ? 'Folder and ARC made' : 'Folder made') : s.state === 'confirmK' ? 'Folder made' : s.state === 'arcMissing' ? (!arc ? 'Folder made' : s.arc ? 'ARC filled' : 'ARC made') : s.state === 'subMissing' ? 'Subfolders added' : 'Done';
-  var list = [item_('Folder', folder.getName()), item_('Subfolders', SUBFOLDERS.join(', '))];
-  if (arc) list.push(item_('ARC', arc.getName()));
-  log_(p, 'ok:' + s.state);
-  return page_(title, factsOf_(p, []), [items_(list), s.state === 'confirm' || s.state === 'confirmK' || !done.length ? '' : steps_(done, []), linkStatus_(p)],
+  var p = ctx.p, title = s.state === 'confirm' ? (arc ? 'Folder and ARC made' : 'Folder made') : s.state === 'arcMissing' ? (!arc ? 'Folder made' : s.arc ? 'ARC filled' : 'ARC made') : s.state === 'subMissing' ? 'Subfolders added' : 'Done';
+  var list = [item_('Folder', folder.getName()), item_('Subfolders', SUBFOLDERS.join(', '))], script = '', fd = ctx.filing;
+  if (arc) list.push(item_('ARC', arc.getName(), ctx.filled ? arcFilledNote_(ctx) : ''));
+  if (fd) list.push(item_('Documents', fd.error ? 'Not all filed' : fd.filed.length ? fd.filed.length + ' filed from AIMS' : fd.already.length ? 'Already in Drive' : 'None filed',
+    fd.error ? 'Google stopped part-way. Press Open in AIMS; it files only the rest.' : fd.not.length ? plural_(fd.not.length, 'upload') + ' not filed: press Open in AIMS to try again.' : ''));
+  else if (ctx.notesState) list.push(item_('Documents', 'None in AIMS yet'));
+  if (ctx.notesState === 'nodocs') list.push(item_('Admissions notes', 'Waiting for documents', 'Written when you press Open in AIMS after the family uploads documents.'));
+  if (ctx.notesState === 'writing') {
+    var outs = ctx.notesPlan.skip.map(function (x) { return x.file.getName(); }), why = ctx.notesPlan.skip.some(function (x) { return x.why === 'medical'; }) ? 'parents’ and medical documents stay out' : 'parents’ documents stay out';
+    list.push('<div><small>Admissions notes</small><span class="v" id="nst" role="status" aria-live="polite">Writing from ' + esc_(plural_(ctx.notesPlan.send.length, 'document')) + '…</span>' +
+      '<span class="note" id="nnote">Usually 1 to 2 minutes.' + (outs.length ? ' Not sent to Claude: ' + esc_(outs.join(', ')) + ' (' + why + ').' : '') + '</span></div>');
+    script = notesJs_(ctx.notesArc);
+  }
+  log_(p, 'ok:' + s.state + (ctx.notesState ? ':notes-' + ctx.notesState : ''));
+  return page_(title, factsOf_(p, []), [items_(list), s.state === 'confirm' || !done.length ? '' : steps_(done, []), linkStatus_(p)],
     arc ? [openLink_(arc.getUrl(), 'Open ARC', true), openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : [openLink_(FOLDER_URL + folder.getId(), 'Open folder', true), copyLink_(FOLDER_URL + folder.getId())],
-    sendLinks_(p, folder, ctx.it.grade == null ? null : arc, ''));
+    sendLinks_(p, folder, arc, '') + (fd && (fd.filed.length || fd.already.length) ? sendFiled_(p, fd.filed, fd.already, null) : '') + script);
+}
+function arcFilledNote_(ctx) {
+  return 'Filled: name, date of birth, gender, nationality, age-eligible and applying grade, ' +
+    (ctx.start ? 'start date ' + ctx.start.text : 'start date left blank (the Course Period is empty in AIMS)') + ', today’s date.' +
+    (ctx.notesState ? ' Current grade comes with the notes.' : ' Current grade and notes stay blank for you.');
+}
+// D109 R2a: the uploads this Generate press carried, filed like Open files them. A failure here never stops Generate.
+function fileOnGenerate_(ctx, folder) {
+  var p = ctx.p; if (!p.docs || !p.docs.length) return;
+  var fd = ctx.filing = { filed: [], already: [], fresh: [], subs: [], not: [], error: false };
+  try { fileDocs_(p, folder, fd.filed, fd.already, fd.fresh, fd.subs); }
+  catch (err) { fd.error = true; log_(p, 'generate:file-failed:' + kindOf_(err) + ':filed=' + fd.filed.length, err); }
+  fd.not = p.docs.filter(function (d) { return d.state !== 'file'; });
+}
+// The result page starts the notes job at once and learns the outcome; after 90 s it says whether the tab may close (D109 R3).
+function notesJs_(arcId) {
+  var J = { arc: arcId, token: tokenFor_('notes|' + arcId, 0), bg: backgroundState_().on, check: execUrl_() };
+  return '(function(){var J=' + JSON.stringify(J).replace(/</g, '\\u003c') + ',st=document.getElementById("nst"),nn=document.getElementById("nnote"),done=false,polls=0;' +
+    'var link=function(t,href){var a=document.createElement("a");a.className="link";a.href=href;a.target="_blank";a.rel="noopener";a.textContent=t;return a;};' +
+    'var poll=function(){if(done||polls++>80)return;google.script.run.withSuccessHandler(got).withFailureHandler(function(){setTimeout(poll,30000);}).notesStatus(J.arc,J.token);};' +
+    'var retry=function(){done=false;st.textContent="Writing…";nn.textContent="Usually 1 to 2 minutes.";google.script.run.withSuccessHandler(got).withFailureHandler(function(){setTimeout(poll,15000);}).notesRetry(J.arc,J.token);};' +
+    'var got=function(r){if(done)return;var s=r&&r.state;' +
+    'if(s==="done"){done=true;st.textContent="✓ Added to the ARC";nn.textContent="Review them in the ARC under Comments by admissions staff, Other.";return;}' +
+    'if(s==="failed"){done=true;st.textContent="✕ Couldn’t write them: "+r.reason+".";nn.textContent="The ARC says so in the notes box. ";var b=document.createElement("button");b.type="button";b.className="link";b.textContent="Try again";b.onclick=retry;nn.appendChild(b);nn.appendChild(document.createTextNode(" or write them yourself."));return;}' +
+    'if(s==="gone"){done=true;st.textContent="Not written";nn.textContent="The ARC was moved, binned or changed before the notes were ready, so Iris left it.";return;}' +
+    'if(s==="nodocs"){done=true;st.textContent="Waiting for documents";nn.textContent="Written when you press Open in AIMS after the family uploads documents.";return;}' +
+    'setTimeout(poll,15000);};' +
+    'setTimeout(function(){if(done)return;st.textContent="Still writing.";if(J.bg){nn.textContent="You can close this tab: Google adds them to the ARC within about 10 minutes.";}' +
+    'else{nn.textContent="Keep this tab open until they’re added. Background notes are off. ";nn.appendChild(link("Turn on background notes",J.check));}},90000);' +
+    'google.script.run.withSuccessHandler(got).withFailureHandler(function(){setTimeout(poll,15000);}).notesNow(J.arc,J.token);})();';
 }
 
 function steps_(done, bad) {
@@ -649,25 +724,8 @@ function file_(p) {
         para_('Bin or merge one in Drive, then press again.')], []);
     }
     folder = hits[0].folder; facts += ' · ' + folder.getName();
-    var have = filedRows_(folder);
-    var cached = recalled_('rows:' + folder.getId()) || '';
-    cached.split(',').forEach(function (pair) { // filed in the last 10 minutes (Drive's listing can lag)
-      var kv = pair.split(':'); if (kv.length !== 2 || have[kv[0]]) return;
-      try { if (!DriveApp.getFileById(kv[1]).isTrashed()) have[kv[0]] = 1; } catch (e) { /* binned or gone */ }
-    });
-    p.docs.forEach(function (d) {
-      if (d.state !== 'file') return;
-      if (have[d.row]) { already.push(d); return; }
-      var bytes = Utilities.base64Decode(d.data || '');
-      if (bytes.length !== d.size) { d.state = 'unreadable'; return; } // cut short on the way: not filed
-      var idx = subIndexOf_(d.category); var subName = SUBFOLDERS[idx < 0 ? 3 : idx];
-      var sub = subFolder_(folder, subName, p.appId, subsMade);
-      var name = (d.name || ('AIMS document ' + d.row)).slice(0, 250);
-      var file = sub.createFile(Utilities.newBlob(bytes, typeOf_(d), name));
-      try { file.setDescription('AIMS row ' + d.row + ' (filed by Iris from AIMS)'); } catch (err) { try { file.setTrashed(true); } catch (e2) { /* left without a row ID */ } throw err; }
-      have[d.row] = 1; cached = (cached ? cached + ',' : '') + d.row + ':' + file.getId(); remember_('rows:' + folder.getId(), cached);
-      filed.push({ d: d, sub: subName }); if (idx < 0) fresh.push(d);
-    });
+    fileDocs_(p, folder, filed, already, fresh, subsMade);
+    if (filed.length) requeueNotes_(p, folder); // D109 R7: a cell holding Iris's no-documents or failed text is written again
   } catch (err) {
     log_(p, 'file:failed:' + kindOf_(err) + ':filed=' + filed.length, err);
     if (!folder) return page_('Couldn’t finish', facts, [para_('Google didn’t answer in time. Nothing was filed. Press Open again in AIMS.')], []);
@@ -695,6 +753,30 @@ function file_(p) {
   if (filed.length) body.push(para_('To undo, bin these files in Drive.', 'facts'));
   return page_(title, facts, body, [openLink_(url, 'Open folder', true)], sendFiled_(p, filed, already, null));
 }
+
+// D107/D108 filing, shared by Open (file_) and Generate (D109 R2a). Fills the four lists as it goes, so a failure part-way still
+// reports what was filed. Runs inside the caller's script lock.
+function fileDocs_(p, folder, filed, already, fresh, subsMade) {
+    var have = filedRows_(folder);
+    var cached = recalled_('rows:' + folder.getId()) || '';
+    cached.split(',').forEach(function (pair) { // filed in the last 10 minutes (Drive's listing can lag)
+      var kv = pair.split(':'); if (kv.length !== 2 || have[kv[0]]) return;
+      try { if (!DriveApp.getFileById(kv[1]).isTrashed()) have[kv[0]] = 1; } catch (e) { /* binned or gone */ }
+    });
+    p.docs.forEach(function (d) {
+      if (d.state !== 'file') return;
+      if (have[d.row]) { already.push(d); return; }
+      var bytes = Utilities.base64Decode(d.data || '');
+      if (bytes.length !== d.size) { d.state = 'unreadable'; return; } // cut short on the way: not filed
+      var idx = subIndexOf_(d.category); var subName = SUBFOLDERS[idx < 0 ? 3 : idx];
+      var sub = subFolder_(folder, subName, p.appId, subsMade);
+      var name = (d.name || ('AIMS document ' + d.row)).slice(0, 250);
+      var file = sub.createFile(Utilities.newBlob(bytes, typeOf_(d), name));
+      try { file.setDescription('AIMS row ' + d.row + ' (filed by Iris from AIMS; category ' + (d.category || 'none') + ')'); } catch (err) { try { file.setTrashed(true); } catch (e2) { /* left without a row ID */ } throw err; }
+      have[d.row] = 1; cached = (cached ? cached + ',' : '') + d.row + ':' + file.getId(); remember_('rows:' + folder.getId(), cached);
+      filed.push({ d: d, sub: subName }); if (idx < 0) fresh.push(d);
+    });
+}
 // D108: the row IDs this post filed or found, to the AIMS tab that posted (its origin only, with its ref); ids only, never names or
 // links. With goUrl, the page then asks that tab to move this one to the folder, and tries itself (Google's frame may refuse).
 function sendFiled_(p, filed, already, goUrl) {
@@ -705,6 +787,397 @@ function sendFiled_(p, filed, already, goUrl) {
   if (goUrl) js += 'setTimeout(function(){send(' + JSON.stringify({ type: 'iris-drive-go', ref: p.ref, folder: goUrl }).replace(/</g, '\\u003c') + ');},1500);' +
     'setTimeout(function(){try{window.top.location.href=' + JSON.stringify(goUrl) + ';}catch(x){}},2000);';
   return js + '})();';
+}
+
+// ============================== D109: admissions notes (brief proposals/aims-arc-notes.md) ==============================
+// Queue in Script Properties, ids and AIMS facts only (never a name, file name or text):
+//   arc:<ARC id> = { app, folder, host, agent, res, start, grade, cg }   kept, so Open can queue the job again (R7)
+//   job:<ARC id> = { tries, lease, at }                                   while the notes are waiting
+// A job runs from the result page at once (notesNow) or from the 5-minute trigger (notesTick). Each run claims the job under
+// the script lock with an 8-minute lease, calls Claude outside the lock, then writes under the lock only into a cell that still
+// holds Iris's waiting text (E225, E241). 3 tries, then the cell says why (R9).
+var CONFIG_DB_ID = '1L-DKD9d4hilQEWhTlacxBfYKU4Bh_lL7Ar7W9TWmj7A'; // Configuration Database: tab ARC_ExpectedDocs (doc_type, classified_as, notes)
+var CLAUDE_URL_ = 'https://api.anthropic.com/v1/messages';
+var NOTES_MODEL = 'claude-opus-5-5'; // D109: Opus 5.5 at high effort, subject to the 5-family eval; Sonnet 5.5 is the fallback
+var NOTES_EFFORT = 'high';
+var NOTES_TRIES = 3, NOTES_LEASE_MS = 8 * 60000, NOTES_EVERY_MIN = 5, NOTES_RUN_MS = 4 * 60000;
+var NOTES_MAX_BYTES = 22 * 1024 * 1024; // file bytes per request: base64 makes it about 29 MB, under the API's 32 MB (E230)
+var IMAGE_MAX_BYTES = 5 * 1024 * 1024;   // the API's limit for one image (E229)
+var NOTES_HANDLER = 'notesTick';
+var W_WRITING_ = 'Iris is writing these notes. They appear here within about 10 minutes.';
+var W_NODOCS_ = 'No documents in the Drive folder yet. Notes are written after Open in AIMS files the family’s documents.';
+function wFail_(why) { return 'Iris couldn’t write these notes (' + why + '). Press Open in AIMS to try again, or write them yourself.'; }
+var W_FAIL_RE_ = /^Iris couldn[’']t write these notes \((.+)\)\. Press Open in AIMS to try again, or write them yourself\.$/;
+var NO_KEY_ = 'the API key isn’t set up';
+var MEDICAL_RE_ = /category (Medical Report|Relevant medical, psychoeducation)/i;
+var IMAGE_TYPES_ = { 'image/jpeg': 1, 'image/png': 1, 'image/gif': 1, 'image/webp': 1 };
+
+function props_() { return PropertiesService.getScriptProperties(); }
+function readJson_(key) { var v = props_().getProperty(key); if (!v) return null; try { return JSON.parse(v); } catch (e) { return null; } }
+function lockOr_(ms) { var l = LockService.getScriptLock(); return l.tryLock(ms) ? l : null; }
+function cellOf_(ss, at) {
+  var sh = ss.getSheets().filter(function (x) { return x.getSheetId() === at.sheet; })[0];
+  return sh ? sh.getRange(at.row, at.col) : null;
+}
+// the one cell in the ARC whose whole text is `text` (or matches re), or null
+function irisCell_(ss, probe, test) {
+  var hits = ss.createTextFinder(probe).findAll();
+  for (var i = 0; i < hits.length; i++) { var v = String(hits[i].getValue()); if (!hits[i].getFormula() && test(v)) return hits[i]; }
+  return null;
+}
+var isWriting_ = function (v) { return v === W_WRITING_; };
+var isNoDocs_ = function (v) { return v === W_NODOCS_; };
+var isFail_ = function (v) { return W_FAIL_RE_.test(v); };
+
+// ---- Generate: waiting text and the job (R2). No Claude call here. ----
+function startNotes_(ctx, folder, arc) {
+  var p = ctx.p;
+  if (!ctx.notes) return;
+  try {
+    var arcId = arc.getId();
+    props_().setProperty('arc:' + arcId, JSON.stringify({ app: p.appId, folder: folder.getId(), host: p.aims, agent: p.agent, res: p.residentStatus,
+      start: p.startDate, grade: ctx.it.label, cg: ctx.gradeCell || null }));
+    var plan = notesPlan_(folder), cell = cellOf_(SpreadsheetApp.openById(arcId), ctx.filledCell);
+    if (!cell) return;
+    ctx.notesPlan = plan; ctx.notesArc = arcId;
+    if (!plan.send.length) { cell.setValue(W_NODOCS_); ctx.notesState = 'nodocs'; return; } // E221: Open queues it later (R7)
+    cell.setValue(W_WRITING_); queueJob_(arcId); ctx.notesState = 'writing';
+  } catch (err) { log_(p, 'notes:start-failed', err); ctx.notesState = null; }
+}
+function queueJob_(arcId) { props_().setProperty('job:' + arcId, JSON.stringify({ tries: 0, lease: 0, at: Date.now() })); }
+
+// ---- Open (D108) filed something: a cell with Iris's no-documents or failed text is queued again (R7); anything else is Liang's ----
+function requeueNotes_(p, folder) {
+  try {
+    if (!p.site || !p.site.notes) return;
+    var arcs = arcsIn_(folder); if (arcs.length !== 1) return;
+    var arcId = arcs[0].getId(), info = readJson_('arc:' + arcId); if (!info || info.folder !== folder.getId()) return; // E242: made before D109
+    var ss = SpreadsheetApp.openById(arcId);
+    var cell = irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_) || irisCell_(ss, 'write these notes', isFail_);
+    if (cell) { cell.setValue(W_WRITING_); queueJob_(arcId); log_(p, 'notes:queued-after-open'); return; }
+    if (!props_().getProperty('job:' + arcId) && irisCell_(ss, 'Iris is writing these notes', isWriting_)) { queueJob_(arcId); log_(p, 'notes:requeued'); }
+  } catch (err) { log_(p, 'notes:requeue-failed', err); }
+}
+
+// ---- what the job reads: subfolders 1, 3 and 4 (reports first); never 2 or a medical upload (R6, E246) ----
+function filesUnder_(folder) {
+  var out = [], stack = [folder], guard = 0;
+  while (stack.length && guard++ < 200) {
+    var f = stack.pop();
+    live_(f.getFiles()).sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; }).forEach(function (x) { out.push(x); });
+    live_(f.getFolders()).forEach(function (x) { stack.push(x); });
+  }
+  return out;
+}
+function notesPlan_(folder) {
+  var subs = {}, send = [], skip = [];
+  live_(folder.getFolders()).forEach(function (f) { subs[subKey_(f.getName())] = f; });
+  [2, 0, 3].forEach(function (i) {
+    var sub = subs[subKey_(SUBFOLDERS[i])]; if (!sub) return;
+    filesUnder_(sub).forEach(function (f) { if (MEDICAL_RE_.test(f.getDescription() || '')) skip.push({ file: f, why: 'medical' }); else send.push(f); });
+  });
+  var par = subs[subKey_(SUBFOLDERS[1])];
+  if (par) filesUnder_(par).forEach(function (f) { skip.push({ file: f, why: 'parent' }); });
+  return { send: send, skip: skip };
+}
+
+// ---- turning Drive files into content blocks (E228 to E231, E244) ----
+function bytesText_(bytes, from, to) { var s = ''; for (var i = Math.max(0, from); i < Math.min(bytes.length, to); i++) s += String.fromCharCode(bytes[i] & 255); return s; }
+function sniff_(bytes) {
+  var h = bytesText_(bytes, 0, 16);
+  if (h.indexOf('%PDF') === 0) return 'application/pdf';
+  if ((bytes[0] & 255) === 0xFF && (bytes[1] & 255) === 0xD8) return 'image/jpeg';
+  if (h.indexOf('\x89PNG') === 0) return 'image/png';
+  if (h.indexOf('GIF8') === 0) return 'image/gif';
+  if (h.indexOf('RIFF') === 0 && h.slice(8, 12) === 'WEBP') return 'image/webp';
+  return '';
+}
+function encrypted_(bytes) { return bytesText_(bytes, bytes.length - 1048576, bytes.length).indexOf('/Encrypt') >= 0 || bytesText_(bytes, 0, 65536).indexOf('/Encrypt') >= 0; }
+function docBlocks_(plan) {
+  var out = { blocks: [], files: [], notSent: [] }, total = 0, seen = {};
+  var no = function (f, why) { out.notSent.push(f.getName() + ' ' + why); };
+  plan.send.forEach(function (f) {
+    var name = f.getName(), mime = f.getMimeType() || '', blob = null, type = '';
+    try {
+      if (mime === MimeType.FOLDER) return;
+      if (/^application\/vnd\.google-apps\./.test(mime)) { blob = f.getAs('application/pdf'); type = 'application/pdf'; }
+      else {
+        blob = f.getBlob(); var raw = blob.getBytes();
+        if (!raw.length) { no(f, 'is empty, so Iris didn’t send it'); return; }
+        type = sniff_(raw) || mime.split(';')[0];
+        if (/officedocument|msword|ms-excel|ms-powerpoint|opendocument/i.test(type)) {
+          try { blob = f.getAs('application/pdf'); type = 'application/pdf'; } catch (e) { no(f, 'is a Word, Excel or similar file Iris couldn’t turn into a PDF'); return; }
+        } else if (type === 'application/pdf') {
+          if (encrypted_(raw)) { no(f, 'is password-protected, so Iris couldn’t read it'); return; }
+        } else if (IMAGE_TYPES_[type]) {
+          if (raw.length > IMAGE_MAX_BYTES) { try { blob = blob.getAs('application/pdf'); type = 'application/pdf'; } catch (e) { no(f, 'is a photo too large to send'); return; } }
+        } else if (/^image\//.test(type)) { // HEIC, TIFF, BMP: through Drive's conversion when it can
+          try { blob = blob.getAs('image/jpeg'); type = 'image/jpeg'; if (blob.getBytes().length > IMAGE_MAX_BYTES) { blob = blob.getAs('application/pdf'); type = 'application/pdf'; } }
+          catch (e) { no(f, 'is a photo type Iris can’t read (' + (type.split('/')[1] || 'image').toUpperCase() + ')'); return; }
+        } else { no(f, 'is a file type Iris can’t read (' + (mime || 'unknown') + ')'); return; }
+      }
+      var bytes = blob.getBytes();
+      if (!bytes.length) { no(f, 'is empty, so Iris didn’t send it'); return; }
+      var digest = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes));
+      if (seen[digest]) return; // E244: the same file twice is read once
+      if (total + bytes.length > NOTES_MAX_BYTES) { no(f, 'was left out: the documents were too large to send together'); return; }
+      seen[digest] = 1; total += bytes.length;
+      var data = Utilities.base64Encode(bytes);
+      out.files.push(name);
+      out.blocks.push({ type: 'text', text: 'File: ' + name });
+      out.blocks.push(type === 'application/pdf' ? { type: 'document', title: name.slice(0, 200), source: { type: 'base64', media_type: 'application/pdf', data: data } }
+        : { type: 'image', source: { type: 'base64', media_type: type, data: data } });
+    } catch (err) { no(f, 'couldn’t be read from Drive'); }
+  });
+  return out;
+}
+
+// ---- ARC_ExpectedDocs (C6): [{ doc: 'School Transfer Form', kind: 'school_transfer_form', notes }] ----
+function expectedDocs_() {
+  try {
+    var sh = SpreadsheetApp.openById(CONFIG_DB_ID).getSheetByName('ARC_ExpectedDocs'); if (!sh) return null;
+    var rows = sh.getDataRange().getValues(), head = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+    var d = head.indexOf('doc_type'), k = head.indexOf('classified_as'), n = head.indexOf('notes'); if (d < 0 || k < 0) return null;
+    return rows.slice(1).filter(function (r) { return String(r[d]).trim() && String(r[k]).trim(); })
+      .map(function (r) { return { doc: String(r[d]).trim(), kind: String(r[k]).trim().toLowerCase(), notes: n >= 0 ? String(r[n]).trim() : '' }; });
+  } catch (e) { return null; }
+}
+
+// ---- the Claude call: one per applicant, structured JSON out; code renders the note ----
+var NOTES_SYSTEM_ = [
+  'You read the documents an international school\'s admissions office holds for one applicant and return facts for the admissions notes on the',
+  'Admissions Review Checklist (ARC). The programme head and the Deputy CEO read these notes to decide whether the child joins the grade applied for,',
+  'so they need where the child has studied, which reports exist for the two grades below the applying grade, and what is missing or worth checking.',
+  'The admissions officer reviews and edits the notes before anyone else sees them.',
+  '',
+  'How to read the documents:',
+  '- Classify each document by what it is, not by its file name or folder. A file named "transfer form" may be a report card.',
+  '- Decide whether each document belongs to the applicant named in the facts. A sibling\'s or another child\'s document is other_child true.',
+  '- reports: one entry per distinct report or transcript of the applicant: the school as written on the report, plus its English name in',
+  '  brackets if it is written in another language; the report\'s own title; its period as written (term, semester, year); and grades: the grade',
+  '  or grades it covers, as "K1", "K2" or "1" to "12" in the school\'s own numbering when it maps clearly, else the label the school uses (for',
+  '  example "N2" for a nursery class). A transcript covering two years lists both grades. The same report uploaded twice is one entry.',
+  '- comments: two to four plain sentences on the schools attended in order, with dates, and any gap, overlap or change of curriculum.',
+  '  Facts only: no marks, scores, judgement of the child, or recommendation.',
+  '- current_grade: the grade the child is in now, from the most recent report, as "1" to "12", "K1" or "K2"; "" when the reports do not make it clear.',
+  '- pass: the Singapore pass shown in the documents (Student\'s Pass, Dependant\'s Pass and so on) with its expiry as yyyy-mm-dd, or null.',
+  '- passport_expiry: the applicant\'s passport expiry as yyyy-mm-dd, or null.',
+  '- flags: one sentence for each thing the officer should check: a document that is hard to read, a name or date of birth that differs between',
+  '  documents, a pass or passport that expires before the start date, a report that seems incomplete. Leave it empty when nothing needs checking.',
+  '  Do not describe medical, psychological or learning-support content; at most say that such a report exists.',
+  'Use British English. Write nothing that is not in the documents or the facts.'
+].join('\n');
+function notesSchema_(kinds) {
+  var str = { type: 'string' };
+  return { type: 'object', additionalProperties: false, required: ['documents', 'pass', 'passport_expiry', 'comments', 'reports', 'current_grade', 'flags'], properties: {
+    documents: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['file', 'kind', 'other_child'], properties: { file: str, kind: { type: 'string', enum: kinds }, other_child: { type: 'boolean' } } } },
+    pass: { anyOf: [{ type: 'object', additionalProperties: false, required: ['type', 'expiry'], properties: { type: str, expiry: str } }, { type: 'null' }] },
+    passport_expiry: { anyOf: [str, { type: 'null' }] }, comments: str,
+    reports: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['school', 'title', 'period', 'grades'], properties: { school: str, title: str, period: str, grades: { type: 'array', items: str } } } },
+    current_grade: str, flags: { type: 'array', items: str } } };
+}
+function askClaude_(key, content, expected) {
+  var kinds = (expected || []).map(function (e) { return e.kind; }).concat(['passport', 'student_pass', 'dependant_pass', 'other'])
+    .filter(function (k, i, a) { return a.indexOf(k) === i; });
+  var body = { model: NOTES_MODEL, max_tokens: 16000, thinking: { type: 'adaptive' }, output_config: { effort: NOTES_EFFORT, format: { type: 'json_schema', schema: notesSchema_(kinds) } },
+    system: NOTES_SYSTEM_, messages: [{ role: 'user', content: content }] };
+  var r;
+  try { r = UrlFetchApp.fetch(CLAUDE_URL_, { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21' }, payload: JSON.stringify(body), muteHttpExceptions: true }); }
+  catch (err) { return { retry: true, why: 'Claude didn’t answer', kind: /timeout/i.test(String(err && err.message)) ? 'timeout' : 'unreachable' }; }
+  var code = r.getResponseCode(), j = null; try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
+  var msg = j && j.error && j.error.message ? String(j.error.message) : '';
+  if (code === 401 || code === 403) return { fail: true, why: NO_KEY_, kind: 'auth' };
+  if (code === 413) return { fail: true, why: 'the documents were too large to send', kind: '413' };
+  if (code === 429) return { retry: true, why: 'Claude’s rate limit was reached', kind: '429' };
+  if (code === 400 && /credit balance/i.test(msg)) return { retry: true, why: 'the Claude account is out of credit', kind: 'credit' };
+  if (code >= 500) return { retry: true, why: 'Claude was busy', kind: String(code) };
+  if (code !== 200 || !j) return { retry: true, why: 'Claude returned an error', kind: String(code) };
+  if (j.stop_reason === 'refusal') return { retry: true, why: 'Claude declined to read the documents', kind: 'refusal' };
+  var text = (j.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+  try { var a = JSON.parse(text); if (a && typeof a === 'object') return { answer: a }; } catch (e) { /* below */ }
+  return { retry: true, why: 'Claude’s answer couldn’t be read', kind: 'parse' };
+}
+
+// ---- the note, rendered by code from Claude's answer (R4 shape; C12) ----
+var normKey_ = function (s) { return String(s || '').toLowerCase().replace(/[’'`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+function gradeKey_(g) { var s = String(g || '').trim().toUpperCase().replace(/^(GRADE|GR\.?|G|YEAR|YR)\s*/, ''); return /^\d+$/.test(s) ? String(Number(s)) : s; }
+function gradeLabel_(n) { return n === 0 ? 'K2' : n === -1 ? 'K1' : 'Grade ' + n; }
+function renderNote_(ans, info, expected, notSent, medical) {
+  var out = [], other = [], flags = (ans.flags || []).map(String).filter(Boolean);
+  var said = function (re) { return flags.some(function (f) { return re.test(f); }); };
+  out.push('APPLICATION TYPE', info.agent ? 'Via ' + info.agent : 'Direct', '');
+  var pass = ans.pass && ans.pass.type ? ans.pass : null, passLine = info.res || (pass ? pass.type : 'Not given in AIMS');
+  if (pass && info.res && normKey_(pass.type) === normKey_(info.res) && longDate_(pass.expiry)) passLine += ', expires ' + longDate_(pass.expiry);
+  if (pass && info.res && normKey_(pass.type) !== normKey_(info.res)) other.push('The documents show a ' + pass.type + (longDate_(pass.expiry) ? ' (expires ' + longDate_(pass.expiry) + ')' : '') + '; AIMS says ' + info.res + '.');
+  out.push('PASS HELD', passLine, '');
+  out.push('ACADEMIC HISTORY', 'Comments: ' + (String(ans.comments || '').trim() || 'None.'), '');
+  var reps = [], keys = {};
+  (ans.reports || []).forEach(function (r) { var k = normKey_(r.school) + '|' + normKey_(r.title) + '|' + normKey_(r.period); if (keys[k]) return; keys[k] = 1; reps.push(r); });
+  var line = function (r) { return '- ' + [r.school, r.title, r.period].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(', '); };
+  var m = /^Grade (\d{1,2})$/.exec(info.grade || ''), g = m ? Number(m[1]) : null;
+  if (g != null && g >= 2) { // E234: the two grades below; K1, K2 and Grade 1 are listed without grade groups
+    [g - 1, g - 2].forEach(function (n) { // one below first, as Liang's notes read
+      var label = gradeLabel_(n), key = n <= 0 ? label : String(n);
+      var in_ = reps.filter(function (r) { return (r.grades || []).some(function (x) { return gradeKey_(x) === key; }); });
+      out.push(label); (in_.length ? in_.map(line) : ['No reports found']).forEach(function (x) { out.push(x); }); out.push('');
+    });
+    // a report for the applying grade or above, or one whose grade can't be read, is listed too; older ones are left to the Comments
+    var num = function (x) { var k = gradeKey_(x); return k === 'K1' ? -1 : k === 'K2' ? 0 : /^\d+$/.test(k) ? Number(k) : null; };
+    var rest = reps.filter(function (r) { var ns = (r.grades || []).map(num); return !ns.length || ns.some(function (n) { return n == null || n >= g; }); });
+    if (rest.length) { out.push('Other reports'); rest.forEach(function (r) { out.push(line(r)); }); out.push(''); }
+    var top = Math.max.apply(null, [-9].concat(reps.map(function (r) { return Math.max.apply(null, [-9].concat((r.grades || []).map(num).filter(function (n) { return n != null; }))); })));
+    if (top >= g) other.push('The reports go up to ' + gradeLabel_(top) + ', at or above the applying grade (' + info.grade + ').');
+  } else { (reps.length ? reps.map(line) : ['No reports found.']).forEach(function (x) { out.push(x); }); out.push(''); }
+  var mine = {}; (ans.documents || []).forEach(function (d) { if (d && !d.other_child) mine[String(d.kind || '').toLowerCase()] = 1; });
+  var missing = expected ? expected.filter(function (e) { return !mine[e.kind]; }).map(function (e) { return e.doc; }) : null;
+  out.push('DOCUMENTS MISSING', missing == null ? 'Iris couldn’t read the expected documents list (Configuration Database, ARC_ExpectedDocs).' : missing.length ? missing.join(', ') : 'None identified.', '');
+  (ans.documents || []).forEach(function (d) {
+    if (d && d.other_child && !flags.some(function (f) { return f.indexOf(d.file) >= 0; })) other.push(d.file + ' looks like it belongs to another child, so it isn’t counted.');
+  });
+  var start = info.start || '';
+  if (start && ans.passport_expiry && ans.passport_expiry < start && !said(/passport/i)) other.push('The passport expires on ' + (longDate_(ans.passport_expiry) || ans.passport_expiry) + ', before the start date (' + longDate_(start) + ').');
+  if (start && pass && pass.expiry && pass.expiry < start && !said(/pass\b.*expir|expir.*pass\b/i)) other.push('The ' + pass.type + ' expires on ' + (longDate_(pass.expiry) || pass.expiry) + ', before the start date (' + longDate_(start) + ').');
+  other = flags.concat(other, notSent.map(function (x) { return x + '.'; }));
+  if (medical) other.push('A medical or evaluation report is in the folder; Iris didn’t send it to Claude.');
+  if (other.length) { out.push('OTHER NOTES'); other.forEach(function (x) { out.push('- ' + x); }); }
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out.join('\n');
+}
+
+// ---- one run of one job ----
+function claimJob_(arcId) {
+  var lock = lockOr_(10000); if (!lock) return null;
+  try {
+    var job = readJson_('job:' + arcId); if (!job) return null;
+    var now = Date.now(); if (job.lease && job.lease > now) return null; // another run has it (E225, X1)
+    job.tries = (job.tries || 0) + 1; job.lease = now + NOTES_LEASE_MS;
+    props_().setProperty('job:' + arcId, JSON.stringify(job));
+    return job;
+  } finally { lock.releaseLock(); }
+}
+// what the job may touch: the ARC, still in its case folder, under the root of a site with notes on (E240, E243)
+function jobTargets_(arcId, info) {
+  var site = siteOf_(info.host); if (!site || !site.notes) return null;
+  var arc, folder; try { arc = DriveApp.getFileById(arcId); folder = DriveApp.getFolderById(info.folder); } catch (e) { return null; }
+  if (arc.isTrashed() || folder.isTrashed()) return null;
+  if (!live_(arc.getParents()).some(function (x) { return x.getId() === info.folder; })) return null; // moved to "Old" or elsewhere
+  var up = live_(folder.getParents()), ok = up.some(function (x) { return x.getId() === site.root || live_(x.getParents()).some(function (y) { return y.getId() === site.root; }); });
+  return ok ? { arc: arc, folder: folder } : null;
+}
+function runJob_(arcId) {
+  var info = readJson_('arc:' + arcId);
+  if (!info) { props_().deleteProperty('job:' + arcId); return { state: 'gone' }; }
+  var lp = { appId: info.app, step: 'notes' };
+  var job = claimJob_(arcId); if (!job) return null;
+  var res;
+  try { res = writeNotes_(arcId, info); }
+  catch (err) { res = { retry: true, why: 'Google didn’t answer', kind: 'google-' + kindOf_(err) }; }
+  log_(lp, 'notes:' + (res.done ? 'written' : res.end ? 'ended' : res.nodocs ? 'no-documents' : (res.fail ? 'failed:' : 'retry:') + res.kind) + ':try=' + job.tries);
+  return finishJob_(arcId, job, res);
+}
+function writeNotes_(arcId, info) {
+  var t = jobTargets_(arcId, info); if (!t) return { end: true };
+  var ss = SpreadsheetApp.openById(arcId);
+  if (!irisCell_(ss, 'Iris is writing these notes', isWriting_)) return { end: true }; // Liang wrote there, or it is done (R7)
+  var key = props_().getProperty('ANTHROPIC_API_KEY'); if (!key) return { fail: true, why: NO_KEY_, kind: 'no-key' };
+  var plan = notesPlan_(t.folder); if (!plan.send.length) return { nodocs: true };
+  var docs = docBlocks_(plan), expected = expectedDocs_(), medical = plan.skip.some(function (x) { return x.why === 'medical'; });
+  var name = (/^\[[^\]]+\]\s*(.*?)\s*(\((Grade \d{1,2}|K[12])\))?$/.exec(t.folder.getName()) || [])[1] || '';
+  var ans = { documents: [], pass: null, passport_expiry: null, comments: 'Iris couldn’t read any of the documents.', reports: [], current_grade: '', flags: [] };
+  if (docs.blocks.length) {
+    var facts = ['The applicant: ' + (name || 'named on the documents') + '.', 'Applying to: ' + info.grade + '.',
+      'Expected start date: ' + (longDate_(info.start) || 'not given') + '.', 'Today: ' + longDate_(todayIso_()) + '.',
+      'Resident status in AIMS: ' + (info.res || 'not given') + '.', 'Agent: ' + (info.agent || 'none (direct application)') + '.',
+      'Document kinds the school expects: ' + (expected ? expected.map(function (e) { return e.kind + ' (' + e.doc + (e.notes ? ': ' + e.notes : '') + ')'; }).join('; ') : 'not known') +
+      '. Use passport, student_pass, dependant_pass or other for any other document.',
+      'There are ' + docs.files.length + ' documents below, each after a line naming its file.'];
+    var r = askClaude_(key, [{ type: 'text', text: facts.join('\n') }].concat(docs.blocks), expected);
+    if (!r.answer) return r;
+    ans = r.answer;
+  }
+  return { done: true, note: renderNote_(ans, info, expected, docs.notSent, medical), grade: String(ans.current_grade || '').trim() };
+}
+function finishJob_(arcId, job, res) {
+  var lock = lockOr_(20000); if (!lock) return { state: 'waiting' };
+  try {
+    var key = 'job:' + arcId, info = readJson_('arc:' + arcId);
+    if (res.end) { props_().deleteProperty(key); return { state: 'gone' }; }
+    if (res.retry && job.tries < NOTES_TRIES) { job.lease = 0; props_().setProperty(key, JSON.stringify(job)); return { state: 'waiting' }; }
+    var ss = SpreadsheetApp.openById(arcId), cell = irisCell_(ss, 'Iris is writing these notes', isWriting_); // E241: checked just before writing
+    props_().deleteProperty(key);
+    if (!cell) return { state: 'gone' };
+    if (res.nodocs) { cell.setValue(W_NODOCS_); return { state: 'nodocs' }; }
+    if (!res.done) { var why = res.why + (res.retry ? ' after ' + NOTES_TRIES + ' tries' : ''); cell.setValue(wFail_(why)); return { state: 'failed', reason: why }; }
+    cell.setValue(res.note);
+    if (res.grade && info && info.cg) { // R5: only into a blank current-grade cell
+      var g = cellOf_(ss, info.cg); if (g && String(g.getValue()).trim() === '' && !g.getFormula()) g.setValue(/^\d{1,2}$/.test(res.grade) ? 'Grade ' + Number(res.grade) : res.grade);
+    }
+    SpreadsheetApp.flush();
+    return { state: 'done' };
+  } finally { lock.releaseLock(); }
+}
+// what the result page shows when it can't run the job itself
+function notesState_(arcId) {
+  if (props_().getProperty('job:' + arcId)) return { state: 'waiting' };
+  try {
+    var ss = SpreadsheetApp.openById(arcId), f = irisCell_(ss, 'write these notes', isFail_);
+    if (f) return { state: 'failed', reason: W_FAIL_RE_.exec(String(f.getValue()))[1] };
+    if (irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_)) return { state: 'nodocs' };
+    if (irisCell_(ss, 'Iris is writing these notes', isWriting_)) return { state: 'gone' };
+    return { state: 'done' };
+  } catch (e) { return { state: 'gone' }; }
+}
+
+// ---- called by the result page (google.script.run) and the trigger ----
+function notesNow(arcId, token) {
+  arcId = String(arcId || ''); if (!tokenOk_(String(token || ''), 'notes|' + arcId)) return { state: 'gone' };
+  return runJob_(arcId) || notesState_(arcId);
+}
+function notesStatus(arcId, token) {
+  arcId = String(arcId || ''); if (!tokenOk_(String(token || ''), 'notes|' + arcId)) return { state: 'gone' };
+  return notesState_(arcId);
+}
+// "Try again" on the result page: the failed cell goes back to the waiting text and the job runs now
+function notesRetry(arcId, token) {
+  arcId = String(arcId || ''); if (!tokenOk_(String(token || ''), 'notes|' + arcId)) return { state: 'gone' };
+  var lock = lockOr_(10000); if (!lock) return { state: 'waiting' };
+  try {
+    if (!readJson_('arc:' + arcId)) return { state: 'gone' };
+    var cell = irisCell_(SpreadsheetApp.openById(arcId), 'write these notes', isFail_);
+    if (cell) { cell.setValue(W_WRITING_); queueJob_(arcId); }
+  } finally { lock.releaseLock(); }
+  return runJob_(arcId) || notesState_(arcId);
+}
+// the 5-minute trigger: every waiting job, oldest first, while the run has time
+function notesTick() {
+  var t0 = Date.now();
+  var ids = props_().getKeys().filter(function (k) { return k.indexOf('job:') === 0; }).map(function (k) { return k.slice(4); });
+  for (var i = 0; i < ids.length && Date.now() - t0 < NOTES_RUN_MS; i++) {
+    try { runJob_(ids[i]); } catch (err) { log_({ appId: '', step: 'notes' }, 'notes:tick-error', err); }
+  }
+}
+
+// ---- background notes on the check page (R3, E224, E248) ----
+function backgroundState_() {
+  var st = { on: false, permission: true };
+  try { st.on = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === NOTES_HANDLER; }); } catch (e) { st.on = false; }
+  try { st.permission = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL).getAuthorizationStatus() !== ScriptApp.AuthorizationStatus.REQUIRED; } catch (e) { st.permission = true; }
+  return st;
+}
+function setBackground_(on) {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === NOTES_HANDLER) ScriptApp.deleteTrigger(t); });
+  if (on) ScriptApp.newTrigger(NOTES_HANDLER).timeBased().everyMinutes(NOTES_EVERY_MIN).create();
+  console.log('drive-arc background notes ' + (on ? 'on' : 'off'));
+}
+function notesRows_() {
+  var key = !!props_().getProperty('ANTHROPIC_API_KEY'), bg = backgroundState_();
+  var waiting = props_().getKeys().filter(function (k) { return k.indexOf('job:') === 0; }).length, w = waiting ? plural_(waiting, 'note') + ' waiting.' : '';
+  var rows = [item_('Claude API key', key ? 'Set' : 'Not set', key ? '' : 'In the Apps Script editor: Project Settings › Script properties › Add ANTHROPIC_API_KEY.')];
+  if (!bg.permission) rows.push(item_('Background notes', (bg.on ? 'On, but needs permission' : 'Off, needs permission'), 'Google needs a new permission: open the Apps Script editor, run notesTick once and allow it. ' + w));
+  else if (bg.on) rows.push(item_('Background notes', 'On, every ' + NOTES_EVERY_MIN + ' minutes', (key ? '' : 'Notes can’t be written until the API key is set. ') + w));
+  else rows.push(item_('Background notes', 'Off', 'Without it, notes are written only while the Generate tab stays open. ' + w));
+  var form = function (step, label, primary) { return '<form method="post" action="' + esc_(execUrl_()) + '" target="_top"><input type="hidden" name="step" value="' + step + '"><input type="hidden" name="token" value="' + esc_(tokenFor_('background', 0)) + '"><button class="' + (primary ? 'btn' : 'link') + '" type="submit">' + label + '</button></form>'; };
+  return { rows: rows, key: key, action: bg.on ? form('bgoff', 'Turn off background notes', false) : form('bgon', 'Turn on background notes', true) };
 }
 
 // ============================== logs (no personal data) ==============================
@@ -730,16 +1203,18 @@ function accessCheck_() {
     rows.push(item_('Year folders', ays.length ? ays.join(', ') : 'None found'));
     if (!ays.length) ok = false;
   }
-  [[TEMPLATE_1_5, 'Grades 1 to 5'], [TEMPLATE_6_12, 'Grades 6 to 12']].forEach(function (t) {
+  [[TEMPLATE_1_5, templateName_('1-5')], [TEMPLATE_6_12, templateName_('6-12')]].forEach(function (t) {
     try { DriveApp.getFileById(t[0]); rows.push(item_('ARC template, ' + t[1], 'Can open it')); } catch (e) { ok = false; rows.push(item_('ARC template, ' + t[1], 'Can’t open it')); }
   });
+  var nr = notesRows_(); rows = rows.concat(nr.rows); // D109: Claude API key and background notes
   var body = [para_('If you came here from AIMS, go back and use Google Drive, Generate, again: Google asked you to sign in, which loses what AIMS sent.'), items_(rows)];
   var acts = [];
   if (ok) {
     body.push(para_('The write test makes a folder "[TEST] Iris write test" in the newest year folder of ' + SITES['isstest.aimsapp.com'].label + ', copies and fills the Grades 1 to 5 template with an invented child, reads it back, then moves both to the bin.'));
     acts.push('<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Running the write test…"><input type="hidden" name="step" value="selftest"><input type="hidden" name="token" value="' + esc_(tokenFor_('selftest', 0)) + '"><button class="btn" type="submit">Run the write test</button></form>');
   }
-  return page_(ok ? 'Access check: OK' : 'Access check: something is missing', '', body, acts);
+  acts.push(nr.action); // D109: after the write test, so its form stays the first on the page
+  return page_(!nr.key ? 'Access check: Iris AIMS needs one more step' : ok ? 'Access check: OK' : 'Access check: something is missing', '', body, acts);
 }
 
 function selfTest_() {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.16.0
+// @version      1.17.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2439,19 +2439,57 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     addKnown(sent.app, ids);
   }
   // Read the application fresh at click time (AIMS's partial updates replace its elements), then post it in a new tab.
+  // D109 R1: the facts the ARC shows, read from AIMS at the click (AIMS's partial updates replace its elements). What AIMS shows,
+  // never its placeholder: "-- Select --", no radio checked or an empty date is ''. agent '' means Direct.
+  const isoDate = (d) => d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '';
+  const picked = (sel) => {
+    if (!sel || sel.selectedIndex < 0) return ''; const o = sel.options[sel.selectedIndex]; const t = o ? String(o.text || '').replace(/\s+/g, ' ').trim() : '';
+    return !o || o.value === '' || /^-*\s*select\b/i.test(t) ? '' : t;
+  };
+  function arcFacts() {
+    const r = $$('input[type=radio][id*="_CtrlAppACA1_rbGender_"]').find(x => x.checked);
+    let gender = ''; if (r) { const l = r.id ? $('label[for="' + r.id + '"]') : null; gender = (l ? txt(l) : '') || String(r.value || '').trim(); }
+    const nm = A('lblAffName')(); const box = A('txtAffURID')();
+    return { gender: gender, nationality: picked(A('cboNation')()), residentStatus: picked(A('cboResidentStatus')()),
+      agent: (nm ? txt(nm) : '') || val(box), startDate: isoDate(real(val(T('ASPxDateEdSDate_I')()))) };
+  }
   function generateDrive() {
     if (val(oth1())) { forceRender(); return; } // a link arrived since the row was drawn: show Open instead of making anything
     const d = real(val(A('ASPxDateEdDOB_I')())); const nameEl = A('txtFullname')();
     const f = { step: 'preview', appId: val(A('txtAppID')()), applicantId: val(A('txtURID')()), fullName: nameEl ? String(nameEl.value || '').trim() : '',
-      dob: d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '', intake: txt(T('lblIntakeID')()) };
+      dob: isoDate(d), intake: txt(T('lblIntakeID')()) };
     if (!f.appId || !SITE.generate) return;
+    Object.assign(f, arcFacts());
     f.aims = location.hostname; // D104: the web app picks this site's Drive root and sends the links back only to this site
     // D103: a one-time ref, and a named new tab (not noopener) so the web app page can send the links back to this tab
     f.ref = newRef(); driveUi.refs[f.ref] = { app: f.appId, t: Date.now() };
-    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: 'iris-drive-' + newRef(), hidden: true, class: 'iris-drive-post' },
-      Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
-    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
-    driveUi.genApp = f.appId; driveUi.note = null; forceRender();
+    const name = 'iris-drive-' + newRef();
+    const post = () => {
+      const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' },
+        Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+      document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+    };
+    driveUi.genApp = f.appId; driveUi.note = null;
+    // D109 R2a: on a site that files, the family's uploads not yet filed go with Generate, so the notes have documents to read
+    const known = FILING ? knownRows(f.appId) : []; const rows = FILING ? folderRows().filter(r => known.indexOf(r.row) < 0) : [];
+    if (!rows.length) { post(); forceRender(); return; }
+    // opened here, in the click, so Chrome's pop-up blocker allows it; the form posts into it once the files are read
+    const tab = window.open('', name);
+    if (!tab) { delete driveUi.refs[f.ref]; driveUi.fileNote = { app: f.appId, text: 'Chrome blocked the new tab. Allow pop-ups for AIMS, then press Generate again.' }; forceRender(); return; }
+    try { tab.document.open(); tab.document.write('<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Reading documents</title></head><body style="font:15px/1.45 \'Segoe UI\',system-ui,sans-serif;color:#262626;padding:32px"><p>Reading the family’s documents from AIMS…</p><p style="color:#6b6b6b">Keep this tab open.</p></body></html>'); tab.document.close(); } catch (e) { /* the post still goes to it */ }
+    fileUi.busy = true; driveUi.fileNote = { app: f.appId, text: 'Reading new documents from AIMS…' }; forceRender();
+    const go = (res) => {
+      fileUi.busy = false; driveUi.fileNote = null;
+      if (tab.closed) { delete driveUi.refs[f.ref]; driveUi.fileNote = { app: f.appId, text: 'The Google tab was closed, so nothing was made. Press Generate again.' }; forceRender(); return; }
+      if (res && res.signedOut) driveUi.fileNote = { app: f.appId, text: 'AIMS signed you out, so the documents weren’t sent. Sign in, then press Open to file them.' };
+      else if (res && res.docs && res.docs.length) {
+        f.docs = JSON.stringify(res.docs);
+        Object.keys(fileUi.refs).forEach(k => { if (Date.now() - fileUi.refs[k].t > 15 * 60000) delete fileUi.refs[k]; });
+        fileUi.refs[f.ref] = { app: f.appId, t: Date.now(), tab: tab }; // the web app's "iris-drive-filed" answer comes with the Generate ref
+      }
+      post(); forceRender();
+    };
+    readRows(rows).then(go, () => go(null));
   }
   // Q2 (Liang, 8 Dec 2026): Iris pastes, Liang saves. Fills Other 1 from the clipboard only when it holds one drive.google.com address.
   function pasteLink() {
