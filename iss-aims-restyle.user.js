@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.12.4
+// @version      1.13.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -19,6 +19,9 @@
      intake to DRIVE_APP_URL in a new tab, on Liang's click only, by a form the script makes (never AIMS's form).
      Exception 2 (D101): the row's "Paste link" fills Other 1 from the clipboard on Liang's click only; nothing is saved until
      Liang presses Save. "Open" only opens the address held in Other 1 in a new tab.
+     Exception 3 (D103, Liang 8 Dec 2026): when the web app page that a Generate click opened sends back the folder and ARC links
+     (checked: origin, one-time ref, App ID, link shapes), the script fills empty Other 1 and Other 2 and, only if the application
+     had no other unsaved changes, presses AIMS's own Save; it then reads both fields back.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -2072,7 +2075,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       dob: byLabel(/^Date of Birth$/i), nat: byLabel(/^Nationality$/i), res: byLabel(/^Resident Status$/i),
       contracts: ctr, docs: docs.length, prog: (() => { const e = T('lblProg')() || T('lblProgID')(); return e ? txt(e) : ''; })(),
       off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join(''),
-      hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note };
+      hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note, driveStat: driveUi.stat && driveUi.stat.app === val(need['App ID']) ? driveUi.stat.kind : '' };
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
@@ -2270,7 +2273,12 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const oth1 = othField(OTH1_INPUT), oth1Label = othField(OTH1_LABEL);
   const oth1Name = () => { const e = oth1Label(); const t = e ? txt(e).replace(/[*:]+\s*$/, '').trim() : ''; return t || 'Other 1'; };
   // After a Generate click in this visit: Paste link shows beside Generate while Other 1 is empty. note: 'none' | 'blocked' | null
-  const driveUi = { genApp: null, note: null };
+  const driveUi = { genApp: null, note: null, refs: {}, stat: null };
+  // D103: Other 2 holds the ARC link (AG Poly relabelled it "ARC"); found by its input id like Other 1
+  const oth2 = othField('txtOth2');
+  const FOLDER_LINK = /^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]+$/, ARC_LINK = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+\/edit$/;
+  const WEBAPP_ORIGIN = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/; // the frame Apps Script serves the page from
+  const newRef = () => { const b = new Uint8Array(18); crypto.getRandomValues(b); return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const driveAddress = (t) => /^https?:\/\//i.test(t) ? t : 'https://' + t; // javascript: and data: text can only become https://javascript:...
   // one https address on drive.google.com (no spaces, no user info), else null
   function driveFolderLink(t) {
@@ -2284,6 +2292,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const gen = driveUi.genApp === m.appId && !m.isNew; const none = (t) => h('span', { class: 'iris-pf-none' }, t);
     let kids = []; let note = null;
     if (m.o1) driveUi.note = null;
+    const st = m.driveStat;
+    if (st) note = h('p', { class: 'iris-pf-dnote', role: 'status' }, st === 'saved' ? 'Links saved' : st === 'saving' ? 'Saving the links…' : st === 'filled' ? 'Links filled. Press Save to keep them with your other changes.' : st === 'kept' ? 'Other 1 and Other 2 already hold something, so Iris left them.' : 'Links not saved. Press Save.');
     if (m.o1) kids = [h('button', { type: 'button', class: 'iris-link iris-pf-folder', title: m.o1, onclick: openOther1 }, 'Open ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'))];
     else if (m.isNew) kids = [none('After the first save')];
     else if (!m.intake) kids = [none('Add an intake first')];
@@ -2305,7 +2315,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const f = { step: 'preview', appId: val(A('txtAppID')()), applicantId: val(A('txtURID')()), fullName: nameEl ? String(nameEl.value || '').trim() : '',
       dob: d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '', intake: txt(T('lblIntakeID')()) };
     if (!f.appId) return;
-    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: '_blank', rel: 'noopener', hidden: true, class: 'iris-drive-post' },
+    // D103: a one-time ref, and a named new tab (not noopener) so the web app page can send the links back to this tab
+    f.ref = newRef(); driveUi.refs[f.ref] = { app: f.appId, t: Date.now() };
+    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: 'iris-drive-' + newRef(), hidden: true, class: 'iris-drive-post' },
       Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
     document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
     driveUi.genApp = f.appId; driveUi.note = null; forceRender();
@@ -2321,6 +2333,61 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       f.value = link; ['input', 'change'].forEach(n => f.dispatchEvent(new Event(n, { bubbles: true }))); driveUi.note = null; forceRender();
       const go = $('.iris-pf-drive .iris-pf-folder'); if (go) try { go.focus({ preventScroll: true }); } catch (e) { /* ok */ }
     }, () => fail('blocked'));
+  }
+  // D103: the links come back from the web app page. Accepted only from Apps Script's frame, with a ref this tab sent (used once),
+  // for the application on the page now, and in the exact shapes Drive and Sheets use. Fills empty fields only; saves only a clean page.
+  const SAVE_KEY = 'iris-drive-saving';
+  function onDriveLinks(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iris-drive-links' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref || !Object.prototype.hasOwnProperty.call(driveUi.refs, ref)) return;
+    const sent = driveUi.refs[ref]; const appNow = val(A('txtAppID')());
+    if (Date.now() - sent.t > 15 * 60000) { delete driveUi.refs[ref]; return; } // a ref lasts 15 minutes
+    if (sent.app !== d.appId || d.appId !== appNow) return;
+    const folder = typeof d.folder === 'string' ? d.folder : '', arc = d.arc === '' || d.arc == null ? '' : typeof d.arc === 'string' ? d.arc : null;
+    if (!FOLDER_LINK.test(folder) || arc === null || (arc && !ARC_LINK.test(arc))) return;
+    delete driveUi.refs[ref];
+    const ack = (saved) => { try { e.source.postMessage({ type: 'iris-drive-ack', ref: ref, saved: saved }, e.origin); } catch (x) { /* the page has gone */ } };
+    const f1 = oth1(), f2 = oth2(); const wasDirty = isDirty(); const put = [];
+    const fill = (f, v) => { if (!f || !v || f.disabled || f.readOnly || val(f)) return; f.value = v; ['input', 'change'].forEach(n => f.dispatchEvent(new Event(n, { bubbles: true }))); put.push(f); };
+    fill(f1, folder); fill(f2, arc);
+    const want = { app: appNow, folder: put.indexOf(f1) >= 0 ? folder : '', arc: put.indexOf(f2) >= 0 ? arc : '' };
+    driveUi.note = null;
+    if (!put.length) { driveUi.stat = { app: appNow, kind: 'kept' }; ack('kept'); forceRender(); return; } // both fields already hold something: left alone
+    if (wasDirty) { driveUi.stat = { app: appNow, kind: 'filled' }; ack(false); forceRender(); return; }
+    driveUi.stat = { app: appNow, kind: 'saving' }; driveUi.saving = { want: want, ack: ack };
+    try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ want: want, t: Date.now() })); } catch (x) { /* only the in-page check then */ }
+    ack('saving');
+    // AIMS's own alerts during the save still show; one that is not a success message means the save was refused
+    const oa = window.alert; driveUi.saving.alertWas = oa;
+    window.alert = function (msg) { if (driveUi.saving && !/success|saved/i.test(String(msg))) driveUi.saving.refused = true; return oa.apply(window, arguments); };
+    const m = readApp();
+    if (!m.missing && canNotice(m)) {
+      const lines = runAims(A('BnSaveT'), false);
+      if (lines === null || lines.length) { driveDone(false); if (lines && lines.length) setNotice({ kind: 'aims', lines: aimsLines(lines) }); return; }
+    } else if (!clickArmed(A('BnSaveT'))) { driveDone(false); return; }
+    forceRender();
+    setTimeout(() => { if (driveUi.saving && driveUi.saving.want === want) driveDone(false); }, 30000); // AIMS never answered: not confirmed
+  }
+  // the save's result: both links back in their fields after AIMS's round trip
+  // the save's request is over: saved only if AIMS reported no error or refusal and the page has no unsaved values left (endReq puts the
+  // old baseline back on an error), with both links still in their fields
+  const linksIn = (w) => val(A('txtAppID')()) === w.app && (!w.folder || val(oth1()) === w.folder) && (!w.arc || val(oth2()) === w.arc);
+  function driveCheck(failed) { const s = driveUi.saving; if (!s) return; driveDone(!failed && !s.refused && !isDirty() && linksIn(s.want)); }
+  function driveDone(ok) {
+    const s = driveUi.saving; driveUi.saving = null; try { sessionStorage.removeItem(SAVE_KEY); } catch (x) { /* ok */ }
+    if (s && s.alertWas) { const oa = s.alertWas; setTimeout(() => { window.alert = oa; }, 0); }
+    if (s) { driveUi.stat = { app: s.want.app, kind: ok ? 'saved' : 'notsaved' }; s.ack(ok); }
+    forceRender();
+  }
+  if (APP_REC) {
+    window.addEventListener('message', onDriveLinks);
+    try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest((sender, args) => { if (driveUi.saving) { const failed = !!(args && args.get_error && args.get_error()); setTimeout(() => driveCheck(failed), 0); } }); } catch (x) { /* no async postbacks */ }
+    // a full postback reloads the page: read the fields back once here
+    try { const r = JSON.parse(sessionStorage.getItem(SAVE_KEY) || 'null'); sessionStorage.removeItem(SAVE_KEY);
+      if (r && r.want && Date.now() - r.t < 120000 && val(A('txtAppID')()) === r.want.app) { const w = r.want;
+        driveUi.stat = { app: w.app, kind: linksIn(w) ? 'saved' : 'notsaved' }; } } catch (x) { /* ok */ }
+    // the note goes at the next change Liang makes
+    ['input', 'change'].forEach(n => document.addEventListener(n, (e) => { if (e.isTrusted && driveUi.stat && !driveUi.saving && !(e.target && e.target.closest && e.target.closest('.iris-pf,.iris-rp,.iris-bar,.iris-dlg'))) { driveUi.stat = null; forceRender(); } }, true));
   }
   function jumpToOth1() { const f = oth1(); if (f) jumpToCtl(f); }
   function profileEl(m, cur) {
