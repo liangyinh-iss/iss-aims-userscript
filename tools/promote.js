@@ -4,7 +4,8 @@
 // which names the date the beta was checked on the test site. It never pushes: push main and the tag afterwards.
 // Usage: node tools/promote.js --checked YYYY-MM-DD --webapp <N> [--from-tag live-vX.Y.Z] [--dry-run]
 //   --checked   the date the beta was checked on the test site (Liang's card)
-//   --webapp    the Apps Script web app version it was checked with (Deploy > Manage deployments), so a rollback moves both
+//   --webapp    the Apps Script web app version it was checked with (Deploy > Manage deployments), so a rollback moves both;
+//               'none' while the live entry has generate: false (the live install never calls the web app)
 //   --from-tag  roll back: re-release the live body of an earlier tag as the next patch version
 'use strict';
 const fs = require('fs'); const path = require('path'); const { execFileSync } = require('child_process');
@@ -28,7 +29,7 @@ const cd = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
 if (cd.getUTCFullYear() !== +m[1] || cd.getUTCMonth() !== +m[2] - 1 || cd.getUTCDate() !== +m[3]) fail('--checked ' + opt.checked + ' is not a real date');
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore' }).format(new Date());
 if (opt.checked > today) fail('--checked ' + opt.checked + ' is in the future');
-if (!/^[1-9]\d*$/.test(opt.webapp || '')) fail('--webapp <N> is needed: the web app version number it was checked with');
+if (!/^[1-9]\d*$/.test(opt.webapp || '') && opt.webapp !== 'none') fail('--webapp <N> is needed: the web app version number it was checked with (or none while Generate is off on live)');
 
 const split = (text, name) => { const i = text.indexOf('// ==/UserScript==\n'); if (i < 0 || !text.startsWith('// ==UserScript==')) fail(name + ' has no userscript header'); return { head: text.slice(0, i), body: text.slice(i + '// ==/UserScript==\n'.length) }; };
 const verOf = (head) => { const v = /^\/\/ @version\s+(\d+)\.(\d+)\.(\d+)\s*$/m.exec(head); return v ? [+v[1], +v[2], +v[3]] : null; };
@@ -57,6 +58,8 @@ if (!hosts) fail('the body has no HOSTS table');
 const lives = [...hosts[1].matchAll(/'([a-z0-9.-]+)'\s*:\s*\{[^}]*site:\s*'live'/g)].map(x => x[1]);
 if (lives.length !== 1) fail(lives.length ? 'the HOSTS table has more than one live host' : 'the HOSTS table has no live host yet (add it with site: \'live\' in the beta first)');
 const host = lives[0];
+// --webapp none: only while the live entry has Generate off, so the live install never calls the web app
+if (opt.webapp === 'none' && !new RegExp("'" + host.replace(/\./g, '\\.') + "'\\s*:\\s*\\{[^}]*generate:\\s*false").test(hosts[1])) fail('--webapp none is only for a live host with generate: false');
 if (cur && cmp(ver, cur) <= 0) fail('live is already ' + cur.join('.') + '; the new version ' + ver.join('.') + ' must be higher (bump the beta @version)');
 const V = ver.join('.'), TAG = 'live-v' + V;
 let tagExists = true; try { git('rev-parse', '-q', '--verify', 'refs/tags/' + TAG); } catch (e) { tagExists = false; }
