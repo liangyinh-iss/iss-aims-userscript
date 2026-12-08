@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.11.0
+// @version      1.12.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -15,8 +15,10 @@
 /* Google Drive is a trademark of Google LLC.
    Rules (D84, proposals/aims-userscript.md):
    - Never change a form value, submit a form, call the network or move an AIMS element.
-     One exception (D99): "Drive folder, Open or make" posts the application's App ID, Applicant ID, name, date of birth and
+     Exception 1 (D99): the Google Drive row's "Generate" posts the application's App ID, Applicant ID, name, date of birth and
      intake to DRIVE_APP_URL in a new tab, on Liang's click only, by a form the script makes (never AIMS's form).
+     Exception 2 (D101): the row's "Paste link" fills Other 1 from the clipboard on Liang's click only; nothing is saved until
+     Liang presses Save. "Open" only opens the address held in Other 1 in a new tab.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -2069,7 +2071,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       parent: selText(A('cboPURID')()), email: val(A('txtEMail')()), mobile: val(A('txtMobile')()),
       dob: byLabel(/^Date of Birth$/i), nat: byLabel(/^Nationality$/i), res: byLabel(/^Resident Status$/i),
       contracts: ctr, docs: docs.length, prog: (() => { const e = T('lblProg')() || T('lblProgID')(); return e ? txt(e) : ''; })(),
-      off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join('') };
+      off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join(''),
+      hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note };
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
@@ -2259,18 +2262,43 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       ol, h('p', { class: 'iris-trk-next' }, next));
   }
   const initialsOf = (n) => { const w = String(n || '').replace(/,/g, ' ').split(/\s+/).filter(Boolean); return ((w[0] || '')[0] || '') + ((w[1] || '')[0] || ''); };
-  // D99: the Drive folder row. AIMS can't know whether the folder exists, so the words are the same either way; the web app
-  // page says what it will make and makes nothing before Liang presses its button.
+  // D101: the Drive folder row reads Other 1. A link there shows "Open"; empty shows "Generate" (D99's flow). The field is found by its
+  // input id, never by its label, because AG Polytronics renames the label; if the vendor ever changes the id, change OTH1_INPUT.
+  const OTH1_INPUT = 'txtOth1', OTH1_LABEL = 'lblOth1';
+  const oth1 = A(OTH1_INPUT), oth1Label = A(OTH1_LABEL);
+  const oth1Name = () => { const e = oth1Label(); const t = e ? txt(e).replace(/[*:]+\s*$/, '').trim() : ''; return t || 'Other 1'; };
+  // After a Generate click in this visit: Paste link shows beside Generate while Other 1 is empty. note: 'none' | 'blocked' | null
+  const driveUi = { genApp: null, note: null };
+  const driveAddress = (t) => /^https?:\/\//i.test(t) ? t : 'https://' + t; // javascript: and data: text can only become https://javascript:...
+  // one https address on drive.google.com (no spaces, no user info), else null
+  function driveFolderLink(t) {
+    const s = String(t == null ? '' : t).trim(); if (!s || /\s/.test(s)) return null; let u; try { u = new URL(s); } catch (e) { return null; }
+    return u.protocol === 'https:' && u.hostname === 'drive.google.com' && !u.username && !u.password && !u.port ? s : null;
+  }
   // Google's Drive logo, unaltered except for size (Google LLC trademark; see the header)
   const DRIVE_SVG = '<svg viewBox="0 0 87.3 78" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>';
   function driveLogo() { const s = h('span', { class: 'iris-pf-logo', 'aria-hidden': 'true' }); s.innerHTML = DRIVE_SVG; return s; }
   function driveRow(m) {
-    const v = m.isNew ? h('span', { class: 'iris-pf-none' }, 'After the first save') : !m.intake ? h('span', { class: 'iris-pf-none' }, 'Add an intake first')
-      : h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: openDriveFolder }, 'Open or make ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'));
-    return [h('dt', {}, 'Google Drive'), h('dd', { class: 'iris-pf-drive' }, driveLogo(), v)];
+    const gen = driveUi.genApp === m.appId && !m.isNew; const none = (t) => h('span', { class: 'iris-pf-none' }, t);
+    let kids = []; let note = null;
+    if (m.o1) driveUi.note = null;
+    if (m.o1) kids = [h('button', { type: 'button', class: 'iris-link iris-pf-folder', title: m.o1, onclick: openOther1 }, 'Open ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'))];
+    else if (m.isNew) kids = [none('After the first save')];
+    else if (!m.intake) kids = [none('Add an intake first')];
+    else {
+      kids = [h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: generateDrive }, 'Generate ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'))];
+      if (gen && m.hasO1) {
+        kids.push(h('button', { type: 'button', class: 'iris-link iris-pf-paste', onclick: pasteLink }, 'Paste link'));
+        if (driveUi.note === 'none') note = h('p', { class: 'iris-pf-dnote', role: 'status' }, 'No Drive link on the clipboard. Copy the folder link first.');
+        else if (driveUi.note === 'blocked') note = h('p', { class: 'iris-pf-dnote', role: 'status' }, h('button', { type: 'button', class: 'iris-link iris-pf-jump', onclick: jumpToOth1 }, 'Chrome blocked the clipboard. Paste into ' + m.o1Label + ' yourself'));
+      }
+    }
+    return [h('dt', {}, 'Google Drive'), h('dd', { class: 'iris-pf-drive' + (note ? ' iris-pf-has-note' : '') }, driveLogo(), ...kids, note)];
   }
+  function openOther1() { const t = val(oth1()); if (!t) { forceRender(); return; } window.open(driveAddress(t), '_blank', 'noopener'); } // the field's value now, never the one drawn earlier
   // Read the application fresh at click time (AIMS's partial updates replace its elements), then post it in a new tab.
-  function openDriveFolder() {
+  function generateDrive() {
+    if (val(oth1())) { forceRender(); return; } // a link arrived since the row was drawn: show Open instead of making anything
     const d = real(val(A('ASPxDateEdDOB_I')())); const nameEl = A('txtFullname')();
     const f = { step: 'preview', appId: val(A('txtAppID')()), applicantId: val(A('txtURID')()), fullName: nameEl ? String(nameEl.value || '').trim() : '',
       dob: d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '', intake: txt(T('lblIntakeID')()) };
@@ -2278,7 +2306,21 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: '_blank', rel: 'noopener', hidden: true, class: 'iris-drive-post' },
       Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
     document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+    driveUi.genApp = f.appId; driveUi.note = null; forceRender();
   }
+  // Q2 (Liang, 8 Dec 2026): Iris pastes, Liang saves. Fills Other 1 from the clipboard only when it holds one drive.google.com address.
+  function pasteLink() {
+    const fail = (kind) => { driveUi.note = kind; forceRender(); };
+    let p; try { p = navigator.clipboard.readText(); } catch (e) { fail('blocked'); return; }
+    Promise.resolve(p).then(t => {
+      const link = driveFolderLink(t); const f = oth1();
+      if (driveUi.genApp !== val(A('txtAppID')())) { forceRender(); return; } // the page moved to another application while the clipboard was read
+      if (!f || f.disabled || f.readOnly) { fail('blocked'); return; } if (val(f)) { forceRender(); return; } if (!link) { fail('none'); return; }
+      f.value = link; ['input', 'change'].forEach(n => f.dispatchEvent(new Event(n, { bubbles: true }))); driveUi.note = null; forceRender();
+      const go = $('.iris-pf-drive .iris-pf-folder'); if (go) try { go.focus({ preventScroll: true }); } catch (e) { /* ok */ }
+    }, () => fail('blocked'));
+  }
+  function jumpToOth1() { const f = oth1(); if (f) jumpToCtl(f); }
   function profileEl(m, cur) {
     const age = ageOf(m.dob); const d = parseDate(m.dob);
     const born = d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
@@ -2639,7 +2681,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 .iris-pf-list{flex:1 10 auto;min-height:108px;overflow:auto;padding:8px 12px}
 .iris-pf-nav .iris-pf-go.iris-link{flex:none;align-self:flex-start;margin:0 0 10px 22px}
 .iris-pf-facts{grid-template-columns:88px minmax(0,1fr)}
-.iris-pf-facts dd.iris-pf-drive{display:flex;flex-wrap:nowrap;align-items:center;gap:6px}
+.iris-pf-facts dd.iris-pf-drive{display:flex;flex-wrap:nowrap;align-items:center;gap:0 6px}
+.iris-pf-facts dd.iris-pf-drive.iris-pf-has-note{flex-wrap:wrap}
+.iris-pf-dnote{flex:1 0 100%;margin:2px 0 0 22px;font:500 12px/16px var(--iss-font);color:var(--text-muted)}
+.iris-pf-dnote .iris-link{font:inherit;color:inherit;text-decoration:underline;text-align:left;height:auto;padding:0}
+.iris-pf-paste.iris-link{font:600 13px/20px var(--iss-font);white-space:nowrap;padding:0;margin-left:-2px;height:24px}
 .iris-pf-folder span[aria-hidden]{margin-left:3px}
 .iris-pf-logo{flex:none;display:inline-flex;width:16px;height:14px}
 .iris-pf-logo svg{width:16px;height:14px;display:block}

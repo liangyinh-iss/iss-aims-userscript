@@ -309,6 +309,8 @@ function postForm_(p, step, label, primary, busy, seen) {
 }
 function tryAgain_(p, primary) { return postForm_(p, p.step || 'preview', 'Try again', primary, 'Trying again…', p.seen); }
 function openLink_(url, label, primary) { return '<a class="' + (primary ? 'btn' : 'link') + '" href="' + esc_(url) + '" target="_top">' + esc_(label) + '</a>'; }
+// D101: "Copy folder link" next to "Open folder" on pages that do not redirect, so Liang can paste the address into AIMS's Other 1
+function copyLink_(url) { return '<button type="button" class="link" data-copy="' + esc_(url) + '">Copy folder link</button><span class="copied" role="status" aria-live="polite"></span>'; }
 var closeLink_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close without making</button>';
 
 function page_(title, facts, body, actions, script) {
@@ -319,7 +321,10 @@ function page_(title, facts, body, actions, script) {
   return HtmlService.createHtmlOutput(html).setTitle(title + ' · Drive folder and ARC');
 }
 // while a button's request is on its way: say what is happening and take the buttons away, so nothing is pressed twice
-var PAGE_JS_ = 'document.addEventListener("submit",function(e){var f=e.target,b=f.getAttribute("data-busy");if(!b)return;' +
+var PAGE_JS_ = 'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-copy]");if(!b)return;var t=b.getAttribute("data-copy"),m=b.nextElementSibling;' +
+  'var ok=function(){if(m)m.textContent="Copied";};var old=function(){try{var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();var r=document.execCommand("copy");document.body.removeChild(a);if(r)ok();else if(m)m.textContent="Could not copy. Copy the address from Drive instead.";}catch(x){if(m)m.textContent="Could not copy. Copy the address from Drive instead.";}};' +
+  'if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(ok,old);}else old();});' +
+  'document.addEventListener("submit",function(e){var f=e.target,b=f.getAttribute("data-busy");if(!b)return;' +
   'document.getElementById("h").textContent=b;var a=document.querySelector(".acts");if(a)a.style.display="none";' +
   'var s=document.getElementById("busy");s.textContent="This takes a few seconds. Keep this tab open.";s.hidden=false;});';
 var CSS_ = ':root{--maroon:#8B1B3F;--navy:#233746;--charcoal:#262626;--muted:#6b6b6b;--line:#e9e2e5;--tint:#fef0e5;--ortext:#A85602;--ok:#1d6b3a;--bad:#a4262c}' +
@@ -334,7 +339,7 @@ var CSS_ = ':root{--maroon:#8B1B3F;--navy:#233746;--charcoal:#262626;--muted:#6b
   '.link{background:none;border:0;padding:4px 0;color:var(--maroon);font:600 14px inherit;font-family:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}' +
   '.btn:focus-visible,.link:focus-visible{outline:2px solid var(--maroon);outline-offset:2px}' +
   '.steps{list-style:none;padding:0;margin:10px 0}.steps li{padding:3px 0;font-size:14px}.steps .d{color:var(--ok)}.steps .x{color:var(--bad)}' +
-  '.warn{background:var(--tint);color:var(--ortext);padding:10px 14px;border-radius:8px;font-size:14px}.busy{color:var(--muted)}';
+  '.copied{margin-left:8px;color:var(--ok);font-size:13px}.warn{background:var(--tint);color:var(--ortext);padding:10px 14px;border-radius:8px;font-size:14px}.busy{color:var(--muted)}';
 
 function previewPage_(ctx, s) {
   var p = ctx.p, it = ctx.it, band = s.band, folderUrl = s.folder ? FOLDER_URL + s.folder.getId() : '';
@@ -361,7 +366,7 @@ function previewPage_(ctx, s) {
       if (s.gradeChanged) list.push(item_('Rename folder to', s.newFolderName));
       list.push(s.arc ? item_('Fill the ARC already there', s.arc.getName(), fills_(ctx)) : arcItem());
       return page_(s.arc ? 'The folder is here, but its ARC isn’t filled' : 'The folder is here, but the ARC is missing', s.folder.getName() + ' · ' + s.oldAy, [items_(list)],
-        [postForm_(p, 'make', s.arc ? 'Fill ARC' : 'Make ARC', true, s.arc ? 'Filling the ARC…' : 'Making the ARC…', s.state), openLink_(folderUrl, 'Open folder')]);
+        [postForm_(p, 'make', s.arc ? 'Fill ARC' : 'Make ARC', true, s.arc ? 'Filling the ARC…' : 'Making the ARC…', s.state), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
     case 'rename':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder and ARC are named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName), item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.')])],
@@ -393,7 +398,7 @@ function madePage_(ctx, s, folder, arc, done) {
   if (arc) list.push(item_('ARC', arc.getName()));
   log_(p, 'ok:' + s.state);
   return page_(title, factsOf_(p, []), [items_(list), s.state === 'confirm' || s.state === 'confirmK' ? '' : steps_(done, [])],
-    arc ? [openLink_(arc.getUrl(), 'Open ARC', true), openLink_(FOLDER_URL + folder.getId(), 'Open folder')] : [openLink_(FOLDER_URL + folder.getId(), 'Open folder', true)]);
+    arc ? [openLink_(arc.getUrl(), 'Open ARC', true), openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : [openLink_(FOLDER_URL + folder.getId(), 'Open folder', true), copyLink_(FOLDER_URL + folder.getId())]);
 }
 
 function steps_(done, bad) {
@@ -414,20 +419,20 @@ function failed_(ctx, s, done, folder, stage, err) {
   if (kind === 'denied' && (stage === 'folder' || stage === 'arc' || stage === 'fill')) {
     var what = s.folder ? 'change folders' : 'add folders';
     return page_(done.length ? 'Couldn’t finish' : 'Nothing made', factsOf_(p), [done.length ? steps_(done, []) : '', para_('Your account can’t ' + what + ' in 1. Applications. Ask the drive’s manager.')],
-      folder ? [openLink_(FOLDER_URL + folder.getId(), 'Open folder')] : []);
+      folder ? [openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : []);
   }
   if (stage === 'template') {
     var tid = templateOf_(s.band);
     return page_('Couldn’t finish', factsOf_(p, []), [steps_(done, ['ARC not copied: your account can’t open the ' + templateName_(s.band) + ' template. Ask its owner to share it with you.']),
       para_(folder ? 'Nothing else was changed.' : 'Nothing was made. Once the template is shared with you, try again.')],
-      [openLink_('https://docs.google.com/spreadsheets/d/' + tid + '/edit', 'Open the template', true), tryAgain_(p, false), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '']);
+      [openLink_('https://docs.google.com/spreadsheets/d/' + tid + '/edit', 'Open the template', true), tryAgain_(p, false), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '', folder ? copyLink_(FOLDER_URL + folder.getId()) : '']);
   }
   var why = kind === 'notfound' ? 'Google couldn’t find a file it had just made, or your account lost access to it. Try again; it makes only what is missing.'
     : 'Google didn’t answer in time. Try again; it makes only what is missing.';
   var bad = stage === 'folder' ? (s.folder ? 'Folder not moved or renamed: ' : 'Folder not made: ') + why
     : stage === 'fill' ? 'ARC not filled: ' + why : 'ARC not copied: ' + why;
   return page_('Couldn’t finish', factsOf_(p, []), [steps_(done, [bad])],
-    [tryAgain_(p, true), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '']);
+    [tryAgain_(p, true), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '', folder ? copyLink_(FOLDER_URL + folder.getId()) : '']);
 }
 
 function nothingMade_(p, sentence, withFolderLink) {
