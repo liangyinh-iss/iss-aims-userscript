@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.13.1
+// @version      1.13.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2360,7 +2360,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     ack('saving');
     // AIMS's own alerts during the save still show; one that is not a success message means the save was refused
     const oa = window.alert; driveUi.saving.alertWas = oa;
-    window.alert = function (msg) { if (driveUi.saving && !/success|saved/i.test(String(msg))) driveUi.saving.refused = true; return oa.apply(window, arguments); };
+    // live 8 Dec 2026: AIMS answers every good save with "Record Saved!"; during this automatic save the row says "Links saved" instead
+    window.alert = function (msg) { const t = String(msg); if (driveUi.saving && /^\s*record saved!?\s*$/i.test(t)) return undefined; if (driveUi.saving && !/success|saved/i.test(t)) driveUi.saving.refused = true; return oa.apply(window, arguments); };
     const m = readApp();
     if (!m.missing && canNotice(m)) {
       const lines = runAims(A('BnSaveT'), false);
