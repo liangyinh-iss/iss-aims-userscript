@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.12.1
+// @version      1.12.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2685,6 +2685,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 .iris-pf-facts{grid-template-columns:88px minmax(0,1fr)}
 .iris-pf-facts dd.iris-pf-drive{display:flex;flex-wrap:nowrap;align-items:center;gap:0 6px}
 .iris-pf-facts dd.iris-pf-drive.iris-pf-has-note{flex-wrap:wrap}
+.iris-pf-drive .iris-pf-folder{white-space:nowrap}
+.iris-pf-facts dd.iris-pf-drive{container-type:inline-size}
+@container (max-width:150px){.iris-pf-drive{flex-wrap:wrap}.iris-pf-drive .iris-pf-paste{margin-left:22px}}
 .iris-pf-dnote{flex:1 0 100%;margin:2px 0 0 22px;font:500 12px/16px var(--iss-font);color:var(--text-muted)}
 .iris-pf-dnote .iris-link{font:inherit;color:inherit;text-decoration:underline;text-align:left;height:auto;padding:0}
 .iris-pf-paste.iris-link{font:600 13px/20px var(--iss-font);white-space:nowrap;padding:0;margin-left:-2px;height:24px}
