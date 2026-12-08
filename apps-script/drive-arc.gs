@@ -102,7 +102,9 @@ function readParams_(e) {
     aims: siteOf_(s('aims').trim()) ? s('aims').trim() : '', site: siteOf_(s('aims').trim()), // D104: the AIMS site, only if listed
     // D109: AIMS's own display texts, read at the click; '' when AIMS has none (agent '' = Direct)
     gender: fact_(s('gender')), nationality: fact_(s('nationality')), residentStatus: fact_(s('residentStatus')), agent: fact_(s('agent')),
-    startDate: parseDob_(s('startDate').trim(), 2000) ? s('startDate').trim() : '' };
+    startDate: parseDob_(s('startDate').trim(), 2000) ? s('startDate').trim() : '',
+    // live fix 9 Dec 2026 (APP100035): the uploads stay in the AIMS tab; the press asks for them, so no page carries them
+    docsAsk: s('docsAsk') === '1', uploads: /^\d{1,3}$/.test(s('uploads')) ? Number(s('uploads')) : 0 };
 }
 function fact_(v) { v = String(v || '').replace(/\s+/g, ' ').trim(); return /^-+\s*select\s*-+$/i.test(v) ? '' : v.slice(0, 120); }
 
@@ -430,19 +432,21 @@ function fills_(ctx) {
     (ctx.elig || 'outside the K1 to Grade 12 chart') + '), applying grade (' + ctx.it.label + '), start date (' + (ctx.start ? ctx.start.text : 'not in AIMS: Course Period empty') +
     ') and today’s date.' + (ctx.notes ? ' Iris then writes the admissions notes and current grade from the documents.' : ' Current grade and notes stay blank for you.');
 }
-function uploadsNote_(p) { var n = (p.docs || []).filter(function (d) { return d.state === 'file'; }).length; return n ? 'The family’s ' + plural_(n, 'upload') + ' in AIMS are filed into them.' : 'No uploads in AIMS yet.'; }
+function uploadsNote_(p) { var n = p.docs ? p.docs.filter(function (d) { return d.state === 'file'; }).length : p.docsAsk ? p.uploads : 0; return n ? 'The family’s ' + plural_(n, 'upload') + ' in AIMS are filed into them.' : 'No uploads in AIMS yet.'; }
 
 // a form that posts the same five fields back with a step; target _top because the page runs inside Google's frame
 // a button's code covers the application, its intake and the AIMS site, so a page shown for one site can't write for another (D104)
 function codeFor_(p) { return p.appId + '|' + p.intake + '|' + p.aims; }
-var FIELDS_ = ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate'];
+var DOCS_ECHO_MAX_ = 1000000;
+var FIELDS_ = ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate', 'docsAsk', 'uploads'];
 function postForm_(p, step, label, primary, busy, seen, extra, id) {
   var url = execUrl_();
   var f = '<form method="post" action="' + esc_(url) + '" target="_top"' + (id ? ' id="' + esc_(id) + '"' : '') + (busy ? ' data-busy="' + esc_(busy) + '"' : '') + '>';
   if (p.ref) f += '<input type="hidden" name="ref" value="' + esc_(p.ref) + '">';
   if (extra) f += extra;
   FIELDS_.forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
-  if (p.docsRaw && step !== 'file') f += '<input type="hidden" name="docs" value="' + esc_(p.docsRaw) + '">'; // D109 R2a: the uploads go on to the press
+  if (p.docsRaw && step !== 'file' && p.docsRaw.length <= DOCS_ECHO_MAX_) f += '<input type="hidden" name="docs" value="' + esc_(p.docsRaw) + '">'; // D109 R2a: small sets only
+  else if (p.docsAsk && (step === 'make' || step === 'preview') && p.ref) f += '<input type="hidden" name="docs" value="" data-ask="' + esc_('https://' + p.aims) + '">'; // filled from the AIMS tab at the press
   f += '<input type="hidden" name="step" value="' + esc_(step) + '"><input type="hidden" name="token" value="' + esc_(tokenFor_(codeFor_(p), 0)) + '">';
   if (seen) f += '<input type="hidden" name="seen" value="' + esc_(seen) + '">';
   return f + '<button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
@@ -494,6 +498,13 @@ function page_(title, facts, body, actions, script) {
 var PAGE_JS_ = 'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-copy]");if(!b)return;var t=b.getAttribute("data-copy"),m=b.nextElementSibling;' +
   'var ok=function(){if(m)m.textContent="Copied";};var old=function(){try{var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();var r=document.execCommand("copy");document.body.removeChild(a);if(r)ok();else if(m)m.textContent="Could not copy. Copy the address from Drive instead.";}catch(x){if(m)m.textContent="Could not copy. Copy the address from Drive instead.";}};' +
   'if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(ok,old);}else old();});' +
+  'document.addEventListener("submit",function(e){var f=e.target,d=f.querySelector("input[name=docs][data-ask]");if(e.defaultPrevented||!d||f.getAttribute("data-asked"))return;' +
+  'e.preventDefault();e.stopImmediatePropagation();f.setAttribute("data-asked","1");var O=d.getAttribute("data-ask"),r=f.querySelector("input[name=ref]"),ref=r?r.value:"",gone=false;' +
+  'var a=document.querySelector(".acts");if(a)a.style.display="none";var s=document.getElementById("busy");s.textContent="Getting the family’s documents from AIMS… Keep the AIMS tab open.";s.hidden=false;' +
+  'var go=function(v){if(gone)return;gone=true;window.removeEventListener("message",on);d.value=v||"";var b=f.getAttribute("data-busy");if(b){document.getElementById("h").textContent=b;s.textContent="This takes a few seconds. Keep this tab open.";}f.submit();};' +
+  'var on=function(m){var x=m.data;if(m.origin!==O||!x||x.type!=="iris-drive-docs"||x.ref!==ref)return;go(typeof x.docs==="string"?x.docs:"");};' +
+  'window.addEventListener("message",on);try{var w=window.top.opener;if(w)w.postMessage({type:"iris-drive-docs-ask",ref:ref},O);else go("");}catch(x){go("");}' +
+  'setTimeout(function(){go("");},120000);});' +
   'document.addEventListener("submit",function(e){var f=e.target,b=f.getAttribute("data-busy");if(!b)return;' +
   'document.getElementById("h").textContent=b;var a=document.querySelector(".acts");if(a)a.style.display="none";' +
   'var s=document.getElementById("busy");s.textContent="This takes a few seconds. Keep this tab open.";s.hidden=false;});';
@@ -570,7 +581,7 @@ function madePage_(ctx, s, folder, arc, done) {
   if (arc) list.push(item_('ARC', arc.getName(), ctx.filled ? arcFilledNote_(ctx) : ''));
   if (fd) list.push(item_('Documents', fd.error ? 'Not all filed' : fd.filed.length ? fd.filed.length + ' filed from AIMS' : fd.already.length ? 'Already in Drive' : 'None filed',
     fd.error ? 'Google stopped part-way. Press Open in AIMS; it files only the rest.' : fd.not.length ? plural_(fd.not.length, 'upload') + ' not filed: press Open in AIMS to try again.' : ''));
-  else if (ctx.notesState) list.push(item_('Documents', 'None in AIMS yet'));
+  else if (ctx.notesState) list.push(item_('Documents', p.docsAsk ? 'Not brought from AIMS. Press Open in AIMS to file them.' : 'None in AIMS yet'));
   if (ctx.notesState === 'nodocs') list.push(item_('Admissions notes', 'Waiting for documents', 'Written when you press Open in AIMS after the family uploads documents.'));
   if (ctx.notesState === 'writing') {
     var outs = ctx.notesPlan.skip.map(function (x) { return x.file.getName(); }), why = ctx.notesPlan.skip.some(function (x) { return x.why === 'medical'; }) ? 'parents’ and medical documents stay out' : 'parents’ documents stay out';

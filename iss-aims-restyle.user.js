@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.17.0
+// @version      1.17.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2470,26 +2470,34 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
     };
     driveUi.genApp = f.appId; driveUi.note = null;
-    // D109 R2a: on a site that files, the family's uploads not yet filed go with Generate, so the notes have documents to read
+    // D109 R2a: on a site that files, the family's uploads not yet filed go with Generate, so the notes have documents to read.
+    // Live fix 9 Dec 2026 (APP100035): Google won't show a page carrying many MB, so the uploads stay here; the Google tab's
+    // Generate press asks for them ("iris-drive-docs-ask") and this tab answers once they are read.
     const known = FILING ? knownRows(f.appId) : []; const rows = FILING ? folderRows().filter(r => known.indexOf(r.row) < 0) : [];
-    if (!rows.length) { post(); forceRender(); return; }
-    // opened here, in the click, so Chrome's pop-up blocker allows it; the form posts into it once the files are read
-    const tab = window.open('', name);
-    if (!tab) { delete driveUi.refs[f.ref]; driveUi.fileNote = { app: f.appId, text: 'Chrome blocked the new tab. Allow pop-ups for AIMS, then press Generate again.' }; forceRender(); return; }
-    try { tab.document.open(); tab.document.write('<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Reading documents</title></head><body style="font:15px/1.45 \'Segoe UI\',system-ui,sans-serif;color:#262626;padding:32px"><p>Reading the family’s documents from AIMS…</p><p style="color:#6b6b6b">Keep this tab open.</p></body></html>'); tab.document.close(); } catch (e) { /* the post still goes to it */ }
-    fileUi.busy = true; driveUi.fileNote = { app: f.appId, text: 'Reading new documents from AIMS…' }; forceRender();
-    const go = (res) => {
-      fileUi.busy = false; driveUi.fileNote = null;
-      if (tab.closed) { delete driveUi.refs[f.ref]; driveUi.fileNote = { app: f.appId, text: 'The Google tab was closed, so nothing was made. Press Generate again.' }; forceRender(); return; }
-      if (res && res.signedOut) driveUi.fileNote = { app: f.appId, text: 'AIMS signed you out, so the documents weren’t sent. Sign in, then press Open to file them.' };
-      else if (res && res.docs && res.docs.length) {
-        f.docs = JSON.stringify(res.docs);
-        Object.keys(fileUi.refs).forEach(k => { if (Date.now() - fileUi.refs[k].t > 15 * 60000) delete fileUi.refs[k]; });
-        fileUi.refs[f.ref] = { app: f.appId, t: Date.now(), tab: tab }; // the web app's "iris-drive-filed" answer comes with the Generate ref
-      }
-      post(); forceRender();
-    };
-    readRows(rows).then(go, () => go(null));
+    if (rows.length) {
+      f.docsAsk = '1'; f.uploads = String(rows.length);
+      Object.keys(genDocs).forEach(k => { if (Date.now() - genDocs[k].t > 15 * 60000) delete genDocs[k]; });
+      genDocs[f.ref] = { app: f.appId, t: Date.now(), read: readRows(rows).then(res => res, () => null) };
+      Object.keys(fileUi.refs).forEach(k => { if (Date.now() - fileUi.refs[k].t > 15 * 60000) delete fileUi.refs[k]; });
+      fileUi.refs[f.ref] = { app: f.appId, t: Date.now(), tab: null }; // the web app's "iris-drive-filed" answer comes with the Generate ref
+    }
+    post(); forceRender();
+  }
+  // The Google tab asks for the uploads when Generate is pressed there: only Apps Script's frame, only a ref this tab sent in the
+  // last 15 minutes. The answer goes back to that frame alone.
+  const genDocs = {};
+  function onDocsAsk(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iris-drive-docs-ask' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref) return;
+    const src = e.source, org = e.origin; const none = () => { try { src.postMessage({ type: 'iris-drive-docs', ref: ref, docs: '' }, org); } catch (x) { /* gone */ } };
+    // a ref this tab doesn't hold (AIMS was reloaded, or over 15 minutes): answer at once with nothing, so the Google tab doesn't wait
+    if (!Object.prototype.hasOwnProperty.call(genDocs, ref)) { none(); return; }
+    const g = genDocs[ref]; if (Date.now() - g.t > 15 * 60000) { delete genDocs[ref]; none(); return; }
+    g.read.then(res => {
+      if (res && res.signedOut) { driveUi.fileNote = { app: g.app, text: 'AIMS signed you out, so the documents weren’t sent. Sign in, then press Open to file them.' }; forceRender(); }
+      const docs = res && !res.signedOut && res.docs && res.docs.length ? JSON.stringify(res.docs) : '';
+      try { src.postMessage({ type: 'iris-drive-docs', ref: ref, docs: docs }, org); } catch (x) { /* the Google tab has gone */ }
+    });
   }
   // Q2 (Liang, 8 Dec 2026): Iris pastes, Liang saves. Fills Other 1 from the clipboard only when it holds one drive.google.com address.
   function pasteLink() {
@@ -2552,6 +2560,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   if (APP_REC && SITE.generate) { // D104: with Generate off nothing listens for links, so nothing is filled or saved
     window.addEventListener('message', onDriveLinks);
     if (FILING) window.addEventListener('message', onFiled); // D108
+    if (FILING) window.addEventListener('message', onDocsAsk); // D109 live fix: the Google tab asks for the uploads
     try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest((sender, args) => { if (driveUi.saving) { const failed = !!(args && args.get_error && args.get_error()); setTimeout(() => driveCheck(failed), 0); } }); } catch (x) { /* no async postbacks */ }
     // a full postback reloads the page: read the fields back once here
     try { const r = JSON.parse(sessionStorage.getItem(SAVE_KEY) || 'null'); sessionStorage.removeItem(SAVE_KEY);
