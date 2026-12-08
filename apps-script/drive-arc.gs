@@ -17,6 +17,9 @@
  * D104: the userscript sends its AIMS host as `aims`; SITES says which Drive root that site may use (test site: the sandbox
  * "Iris test – 1. Applications"; live AIMS: the real root, added with the live address). Any other host: nothing is made.
  *
+ * D106: every case folder holds four subfolders (SUBFOLDERS, Liang's names); the ARC stays at the top. Generate adds any that
+ * are missing (a name matches after trimming, ignoring case, ’ read as '); nothing in the folder is moved or renamed.
+ *
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
  * date of birth; names are written to the sheet as text; one script lock stops a double click making two folders.
  */
@@ -30,6 +33,8 @@ var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1 };
 var GRADES = ['K1', 'K2', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var FOLDER_URL = 'https://drive.google.com/drive/folders/';
+// D106 (Liang, 8 Dec 2026): made inside every case folder; which AIMS document category goes where is in proposals/aims-drive-subfolders.md
+var SUBFOLDERS = ["1. Student's Document", "2. Parents' Document", '3. Academic Reports', '4. Others'];
 var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive > Iris test – 1. Applications (D104, made 8 Dec 2026)
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
 // Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
@@ -130,6 +135,28 @@ function findCaseFolders_(apps, appId) {
   return hits;
 }
 
+// D106: the subfolders this case folder still lacks (binned ones don't count; near names do)
+var subKey_ = function (n) { return String(n || '').replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase(); };
+// Drive's listing can lag behind a folder just made, so subfolders made in the last 10 minutes also count from the script cache
+function missingSubs_(folder, appId) {
+  var have = {};
+  live_(folder.getFolders()).forEach(function (f) { have[subKey_(f.getName())] = true; });
+  (recalled_('subs:' + appId) || '').split(',').filter(Boolean).forEach(function (id) {
+    try { var f = DriveApp.getFolderById(id); var par = firstLive_(f.getParents()); if (!f.isTrashed() && par && par.getId() === folder.getId()) have[subKey_(f.getName())] = true; } catch (e) { /* gone */ }
+  });
+  return SUBFOLDERS.filter(function (n) { return !have[subKey_(n)]; });
+}
+// Makes the missing ones; if one fails, the ones made are listed before the error goes on
+function addSubs_(folder, s, appId, done) {
+  var made = [], ids = (recalled_('subs:' + appId) || '').split(',').filter(Boolean);
+  try {
+    (s.folder ? s.subMissing : SUBFOLDERS).forEach(function (n) { ids.push(folder.createFolder(n).getId()); remember_('subs:' + appId, ids.join(',')); made.push(n); });
+  } finally {
+    if (made.length) done.push((made.length === SUBFOLDERS.length ? 'Subfolders made: ' : 'Subfolders added: ') + made.join(', '));
+  }
+}
+var subsNote_ = 'With subfolders ' + SUBFOLDERS.join(', ') + '. The ARC stays at the top.';
+
 function arcsIn_(folder) {
   return live_(folder.getFilesByType(MimeType.GOOGLE_SHEETS)).filter(function (f) { return /^ARC/i.test(f.getName()); });
 }
@@ -171,6 +198,7 @@ function survey_(p, it, apps) {
   s.band = bandOf_(it.grade);
   if (!hits.length) { s.state = it.grade == null ? 'confirmK' : 'confirm'; return s; }
   s.folder = hits[0].folder; s.parent = hits[0].parent;
+  s.subMissing = missingSubs_(s.folder, p.appId);
   s.oldAy = s.parent.getName();
   var arcs = arcsIn_(s.folder); s.arc = arcs[0] || recordedArc_(p.appId, s.folder) || null;
   var old = gradeInName_(s.folder.getName());
@@ -186,18 +214,19 @@ function survey_(p, it, apps) {
   else if (s.gradeChanged && s.arc && s.arcBand !== s.band) s.state = 'renameNewArc';
   else if (s.gradeChanged && s.arc) s.state = 'rename';
   else if (it.grade != null && (!s.arc || !(s.arcFilled = isFilled_(s.arc)))) s.state = 'arcMissing'; // an unfilled ARC (a fill that stopped) is not "made"
+  else if (s.subMissing.length) s.state = 'subMissing'; // D106: folders made before the subfolders existed
   else s.state = 'ready';
   return s;
 }
 
-var ACTION_OF = { confirm: 'make', confirmK: 'make', arcMissing: 'make', rename: 'rename', renameNewArc: 'rename', renameK: 'rename', move: 'move' };
+var ACTION_OF = { confirm: 'make', confirmK: 'make', arcMissing: 'make', subMissing: 'make', rename: 'rename', renameNewArc: 'rename', renameK: 'rename', move: 'move' };
 
 // ============================== the run ==============================
 // The press matches what Drive holds now: the same state the page showed, or a "make" page whose folder was made before a
 // failure (Try again on "Couldn't finish" then makes only the ARC, which that press already asked for).
 function pressFits_(p, state) {
   if (ACTION_OF[state] !== p.step) return false;
-  return p.seen === state || (p.step === 'make' && state === 'arcMissing' && p.seen === 'confirm');
+  return p.seen === state || (p.step === 'make' && ((state === 'arcMissing' && p.seen === 'confirm') || (state === 'subMissing' && (p.seen === 'confirm' || p.seen === 'confirmK'))));
 }
 
 // D103: with no folder yet, the press must ask for the folder (the ARC is saved inside it)
@@ -244,6 +273,10 @@ function apply_(ctx, s) {
   var p = ctx.p, it = ctx.it, done = [], folder = s.folder, tpl = null, arc = null;
   var stage = 'template';
   try {
+    if (s.state === 'subMissing') { // D106: only the subfolders; the ARC is left exactly as it is
+      stage = 'subfolders'; addSubs_(folder, s, p.appId, done);
+      return madePage_(ctx, s, folder, it.grade == null ? null : s.arc, done);
+    }
     if (it.grade != null && ctx.wantArc && (s.state === 'confirm' || ((!s.arc || s.arcBand !== s.band) && s.state !== 'renameK'))) {
       try { tpl = DriveApp.getFileById(templateOf_(s.band)); } catch (err) { return failed_(ctx, s, done, folder, 'template', err); }
     }
@@ -257,7 +290,7 @@ function apply_(ctx, s) {
       if (folder.getName() !== s.newFolderName && (s.gradeChanged || s.state === 'move')) { folder.setName(s.newFolderName); done.push('Folder renamed'); }
     }
     ensureDescription_(folder, p);
-    if (it.grade == null || !ctx.wantArc) return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done);
+    if (it.grade == null || !ctx.wantArc) { stage = 'subfolders'; addSubs_(folder, s, p.appId, done); return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done); }
 
     stage = 'arc';
     if (s.arc && s.arcBand !== s.band) {
@@ -273,6 +306,7 @@ function apply_(ctx, s) {
       if (s.state === 'arcMissing') { stage = 'fill'; fillArc_(arc, ctx); done.push('ARC filled'); }
       if (arc.getName() !== s.newArcName && (s.gradeChanged || s.state === 'move')) { arc.setName(s.newArcName); done.push('ARC renamed'); }
     }
+    stage = 'subfolders'; addSubs_(folder, s, p.appId, done); // D106: after the ARC, so a subfolder failure never costs the ARC
     return madePage_(ctx, s, folder, arc, done);
   } catch (err) {
     return failed_(ctx, s, done, folder, stage, err);
@@ -406,16 +440,17 @@ function previewPage_(ctx, s) {
   var p = ctx.p, it = ctx.it, band = s.band, folderUrl = s.folder ? FOLDER_URL + s.folder.getId() : '';
   var arcItem = function () { return item_('ARC, from the ' + templateName_(band) + ' template', arcNameFor_(p, it), fills_(ctx)); };
   var asIs = s.folder ? openLink_(folderUrl, 'Open folder as it is') : '';
+  var subsItem = function () { return s.folder && s.subMissing && s.subMissing.length ? [item_('Add subfolders', s.subMissing.join(', '), 'Nothing in the folder moves.')] : []; };
   switch (s.state) {
     case 'confirm':
       return page_('Generate in Google Drive?', factsOf_(p), [items_([
-        pickItem_('folder', 'Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
+        pickItem_('folder', 'Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), (p.applicantId ? 'Description: Applicant ' + p.applicantId + '. ' : '') + subsNote_),
         pickItem_('arc', 'ARC, from the ' + templateName_(band) + ' template', arcNameFor_(p, it), fills_(ctx) + ' Current grade and notes stay blank for you.',
           '<span class="needs" hidden>Needs the folder: the ARC is saved inside it.</span>')]), '<p class="pickmsg" id="pickmsg" role="alert" hidden>Tick the folder to generate.</p>'],
         [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '<input type="hidden" name="pick" value="1">', 'gen'), closeLink_], PICK_JS_);
     case 'confirmK':
       return page_('Generate in Google Drive?', factsOf_(p), [items_([
-        item_('Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), p.applicantId ? 'Description: Applicant ' + p.applicantId : ''),
+        item_('Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), (p.applicantId ? 'Description: Applicant ' + p.applicantId + '. ' : '') + subsNote_),
         item_('ARC', '', 'No ARC for K1 and K2.')])],
         [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), closeLink_]);
     case 'ready':
@@ -427,20 +462,24 @@ function previewPage_(ctx, s) {
       var list = [];
       if (s.gradeChanged) list.push(item_('Rename folder to', s.newFolderName));
       list.push(s.arc ? item_('Fill the ARC already there', s.arc.getName(), fills_(ctx)) : arcItem());
+      list = list.concat(subsItem());
       return page_(s.arc ? 'The folder is here, but its ARC isn’t filled' : 'The folder is here, but the ARC is missing', s.folder.getName() + ' · ' + s.oldAy, [items_(list)],
+        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
+    case 'subMissing':
+      return page_(s.subMissing.length === SUBFOLDERS.length ? 'The folder is here, but its subfolders are missing' : s.subMissing.length === 1 ? 'The folder is here, but a subfolder is missing' : 'The folder is here, but some subfolders are missing', s.folder.getName() + ' · ' + s.oldAy, [items_(subsItem())],
         [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
     case 'rename':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder and ARC are named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
-        item_('Rename folder to', s.newFolderName), item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.')])],
+        item_('Rename folder to', s.newFolderName), item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.')].concat(subsItem()))],
         [postForm_(p, 'rename', 'Rename folder and ARC', true, 'Renaming…', s.state), asIs]);
     case 'renameNewArc':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder is named ' + s.oldLabel + ' and its ARC uses the ' + templateName_(s.arcBand) + ' template. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName),
-        item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx))])],
+        item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx))].concat(subsItem()))],
         [postForm_(p, 'rename', 'Rename and make new ARC', true, 'Renaming and making the new ARC…', s.state), asIs]);
     case 'renameK':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder is named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
-        item_('Rename folder to', s.newFolderName), item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.')])],
+        item_('Rename folder to', s.newFolderName), item_('ARC', '', s.arc ? 'The ARC stays as it is. K1 and K2 have no ARC.' : 'No ARC for K1 and K2.')].concat(subsItem()))],
         [postForm_(p, 'rename', 'Rename folder', true, 'Renaming…', s.state), asIs]);
     case 'move':
       var mv = [item_('Move to ' + p.site.label + ' › ' + it.ay + ' and rename', s.newFolderName)];
@@ -448,6 +487,7 @@ function previewPage_(ctx, s) {
       else if (!s.arc) mv.push(arcItem());
       else if (s.arcBand !== band) mv.push(item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx)));
       else mv.push(item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.'));
+      mv = mv.concat(subsItem());
       return page_('AIMS now says ' + it.ay, factsOf_(p), [para_('The folder is in ' + s.oldAy + '. Move it below, or open it as it is.'), items_(mv)],
         [postForm_(p, 'move', 'Move and rename', true, 'Moving and renaming…', s.state), asIs]);
   }
@@ -455,8 +495,8 @@ function previewPage_(ctx, s) {
 }
 
 function madePage_(ctx, s, folder, arc, done) {
-  var p = ctx.p, title = s.state === 'confirm' ? (arc ? 'Folder and ARC made' : 'Folder made') : s.state === 'confirmK' ? 'Folder made' : s.state === 'arcMissing' ? (!arc ? 'Folder made' : s.arc ? 'ARC filled' : 'ARC made') : 'Done';
-  var list = [item_('Folder', folder.getName())];
+  var p = ctx.p, title = s.state === 'confirm' ? (arc ? 'Folder and ARC made' : 'Folder made') : s.state === 'confirmK' ? 'Folder made' : s.state === 'arcMissing' ? (!arc ? 'Folder made' : s.arc ? 'ARC filled' : 'ARC made') : s.state === 'subMissing' ? 'Subfolders added' : 'Done';
+  var list = [item_('Folder', folder.getName()), item_('Subfolders', SUBFOLDERS.join(', '))];
   if (arc) list.push(item_('ARC', arc.getName()));
   log_(p, 'ok:' + s.state);
   return page_(title, factsOf_(p, []), [items_(list), s.state === 'confirm' || s.state === 'confirmK' || !done.length ? '' : steps_(done, []), linkStatus_(p)],
@@ -479,7 +519,7 @@ function kindOf_(err) {
 function failed_(ctx, s, done, folder, stage, err) {
   var p = ctx.p, kind = kindOf_(err);
   log_(p, 'failed:' + stage + ':' + kind, err);
-  if (kind === 'denied' && (stage === 'folder' || stage === 'arc' || stage === 'fill')) {
+  if (kind === 'denied' && (stage === 'folder' || stage === 'arc' || stage === 'fill' || stage === 'subfolders')) {
     var what = s.folder ? 'change folders' : 'add folders';
     return page_(done.length ? 'Couldn’t finish' : 'Nothing made', factsOf_(p), [done.length ? steps_(done, []) : '', para_('Your account can’t ' + what + ' in ' + p.site.label + '. Ask the drive’s manager.')],
       folder ? [openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : []);
@@ -493,7 +533,7 @@ function failed_(ctx, s, done, folder, stage, err) {
   var why = kind === 'notfound' ? 'Google couldn’t find a file it had just made, or your account lost access to it. Try again; it makes only what is missing.'
     : 'Google didn’t answer in time. Try again; it makes only what is missing.';
   var bad = stage === 'folder' ? (s.folder ? 'Folder not moved or renamed: ' : 'Folder not made: ') + why
-    : stage === 'fill' ? 'ARC not filled: ' + why : 'ARC not copied: ' + why;
+    : stage === 'fill' ? 'ARC not filled: ' + why : stage === 'subfolders' ? 'Subfolders not all made: ' + why : 'ARC not copied: ' + why;
   return page_('Couldn’t finish', factsOf_(p, []), [steps_(done, [bad])],
     [tryAgain_(p, true), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '', folder ? copyLink_(FOLDER_URL + folder.getId()) : '']);
 }
