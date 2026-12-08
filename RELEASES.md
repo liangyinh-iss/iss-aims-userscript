@@ -2,3 +2,4 @@
 
 One line per promotion to live AIMS (tools/promote.js, D104). Roll back: `node tools/promote.js --from-tag live-vX.Y.Z --checked <date> --webapp <N>`, and put the web app back to the version named on that line.
 - live-v1.14.0, 2026-12-08: checked on test 2026-12-08, web app version none, beta 1.14.0 at ebee4cb.
+  - Web app at this release: version 5 (deployed 8 Dec 2026, 15:43 SGT; Liang, Manage deployments). Not used by live while Generate is off.
