@@ -32,7 +32,7 @@
   // D104: one body for the beta (test site) and live installs; each AIMS host it may run on, and whether Generate (a Drive write) is on there.
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true } };
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true }, 'iss.aimsapp.com': { site: 'live', generate: false } };
   const SITE = Object.prototype.hasOwnProperty.call(HOSTS, location.hostname) ? HOSTS[location.hostname] : null;
   if (!SITE || !/^\/aimsweb\//i.test(location.pathname)) return;
   const root = document.documentElement;
