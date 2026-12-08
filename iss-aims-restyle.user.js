@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.12.0
+// @version      1.12.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2265,7 +2265,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // D101: the Drive folder row reads Other 1. A link there shows "Open"; empty shows "Generate" (D99's flow). The field is found by its
   // input id, never by its label, because AG Polytronics renames the label; if the vendor ever changes the id, change OTH1_INPUT.
   const OTH1_INPUT = 'txtOth1', OTH1_LABEL = 'lblOth1';
-  const oth1 = A(OTH1_INPUT), oth1Label = A(OTH1_LABEL);
+  // live (8 Dec 2026): the Others tab controls carry the _ASPxPageTabMain_ prefix, not _CtrlAppACA1_; both are accepted
+  const othField = (suffix) => () => $('[id$="_ASPxPageTabMain_' + suffix + '"]') || $('[id$="_CtrlAppACA1_' + suffix + '"]');
+  const oth1 = othField(OTH1_INPUT), oth1Label = othField(OTH1_LABEL);
   const oth1Name = () => { const e = oth1Label(); const t = e ? txt(e).replace(/[*:]+\s*$/, '').trim() : ''; return t || 'Other 1'; };
   // After a Generate click in this visit: Paste link shows beside Generate while Other 1 is empty. note: 'none' | 'blocked' | null
   const driveUi = { genApp: null, note: null };
