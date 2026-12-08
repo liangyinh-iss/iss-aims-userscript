@@ -2121,7 +2121,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   let baseSnap = null, prevBase = null, prevT = null;
   // a Save or discard makes the current values the saved ones at once; if AIMS's request then fails, the earlier baseline comes back so edits are not shown as saved
   const armBase = () => { prevBase = baseSnap; baseSnap = snap(); clearTimeout(prevT); prevT = setTimeout(() => { prevBase = null; }, 15000); };
-  const endReq = (sender, args) => { if (prevBase === null) return; if (args && args.get_error && args.get_error()) { baseSnap = prevBase; if (args.set_errorHandled) args.set_errorHandled(false); } prevBase = null; setTimeout(forceRender, 0); };
+  // live 8 Dec 2026: AIMS's answer to a Save changes its own fields (txtChangedDate, hidden state), so a save that worked takes the values it returns as the saved ones
+  const endReq = (sender, args) => { if (prevBase === null) return; if (args && args.get_error && args.get_error()) { baseSnap = prevBase; if (args.set_errorHandled) args.set_errorHandled(false); } else baseSnap = snap(); prevBase = null; setTimeout(forceRender, 0); };
   try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(endReq); } catch (e) { /* no async postbacks */ }
   function snap() {
     const up = UP(); if (!up) return '';
@@ -2366,7 +2367,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     ack('saving');
     // AIMS's own alerts during the save still show; one that is not a success message means the save was refused
     const oa = window.alert; driveUi.saving.alertWas = oa;
-    window.alert = function (msg) { if (driveUi.saving && !/success|saved/i.test(String(msg))) driveUi.saving.refused = true; return oa.apply(window, arguments); };
+    // live 8 Dec 2026: AIMS answers every good save with "Record Saved!"; during this automatic save the row says "Links saved" instead
+    window.alert = function (msg) { const t = String(msg); if (driveUi.saving && /^\s*record saved!?\s*$/i.test(t)) return undefined; if (driveUi.saving && !/success|saved/i.test(t)) driveUi.saving.refused = true; return oa.apply(window, arguments); };
     const m = readApp();
     if (!m.missing && canNotice(m)) {
       const lines = runAims(A('BnSaveT'), false);
