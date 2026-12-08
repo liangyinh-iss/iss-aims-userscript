@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.13.0
+// @version      1.13.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2116,7 +2116,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   let baseSnap = null, prevBase = null, prevT = null;
   // a Save or discard makes the current values the saved ones at once; if AIMS's request then fails, the earlier baseline comes back so edits are not shown as saved
   const armBase = () => { prevBase = baseSnap; baseSnap = snap(); clearTimeout(prevT); prevT = setTimeout(() => { prevBase = null; }, 15000); };
-  const endReq = (sender, args) => { if (prevBase === null) return; if (args && args.get_error && args.get_error()) { baseSnap = prevBase; if (args.set_errorHandled) args.set_errorHandled(false); } prevBase = null; setTimeout(forceRender, 0); };
+  // live 8 Dec 2026: AIMS's answer to a Save changes its own fields (txtChangedDate, hidden state), so a save that worked takes the values it returns as the saved ones
+  const endReq = (sender, args) => { if (prevBase === null) return; if (args && args.get_error && args.get_error()) { baseSnap = prevBase; if (args.set_errorHandled) args.set_errorHandled(false); } else baseSnap = snap(); prevBase = null; setTimeout(forceRender, 0); };
   try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(endReq); } catch (e) { /* no async postbacks */ }
   function snap() {
     const up = UP(); if (!up) return '';
