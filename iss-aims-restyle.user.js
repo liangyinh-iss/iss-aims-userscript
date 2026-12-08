@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.12.3
+// @version      1.12.4
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2704,14 +2704,53 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 .iris-pf-r1 .iris-btn.iris-save{flex:1 1 0}
 ` }));
 
+  document.head.append(h('style', { id: 'iris-skin-r10', text: `/* ===== D102: the record fits a laptop screen (Liang's MacBook, 1470 x 712) ===== */
+/* the left panel is one scrolling column: cards at full height, Save pinned at the panel's foot */
+.iris-pf{overflow-y:auto;scrollbar-width:thin;scroll-padding-bottom:76px}
+.iris-pf>*{flex:none!important}
+.iris-pf .iris-pf-body,.iris-pf .iris-pf-list{overflow:visible}
+.iris-pf .iris-pf-nav{overflow:clip}
+.iris-pf .iris-pf-foot{position:sticky;bottom:0;z-index:1}
+/* fit: the form column is under 840 px (the Student block with AIMS's photo box needs 826 px) */
+body.iris-form-fit :is(.iris-cd,.iris-tab-card) td[class*="Label"]:not([colspan]){width:160px!important;min-width:160px;max-width:160px}
+body.iris-form-fit .iris-ar-up :is(input,select).iris-w-m{width:min(320px,100%)!important}
+body.iris-form-fit .iris-ar-up :is(input,select).iris-w-s{width:min(180px,100%)!important}
+body.iris-form-fit .iris-ar-up :is(input,select).iris-joined.iris-w-m{width:min(282px,calc(100% - 38px))!important}
+body.iris-form-fit .iris-ar-up :is(input,select).iris-joined.iris-w-s{width:min(142px,calc(100% - 38px))!important}
+body.iris-form-fit .iris-ar-up :is(input:not([type=checkbox]):not([type=radio]):not([type=image]),select,textarea,table.dxeButtonEditSys){max-width:100%;box-sizing:border-box}
+body.iris-form-fit .iris-ar-up textarea{width:100%!important}
+body.iris-form-fit .iris-ar-up :is(.iris-cd,.iris-tab-card) tr:has(>td[class*="Label"]) input:is([type=button],[type=submit]){white-space:normal;height:auto!important;min-height:32px;line-height:18px;padding-top:6px;padding-bottom:6px}
+body.iris-form-fit .iris-ar-up table:has(>tbody>tr>td.iris-fmt)>tbody>tr:has(>td.iris-fmt){display:flex;flex-wrap:wrap;align-items:flex-start}
+body.iris-form-fit .iris-ar-up td.iris-fmt{flex-basis:100%;line-height:20px!important;padding:2px 0 0!important}
+body.iris-form-fit .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:fixed;width:100%!important}
+body.iris-form-fit .iris-ar-up table.iris-cd:has(.clsTablePhoto)>tbody>tr:first-child>td:nth-child(3){width:128px!important;padding:6px 0 6px 16px!important}
+body.iris-form-fit .iris-ar-up .clsTablePhoto{width:112px!important;height:140px!important}
+/* stack: under 600 px, labels sit above their fields */
+body.iris-form-stack .iris-ar-up :is(.iris-cd,.iris-tab-card) table:has(>tbody>tr>td[class*="Label"]:not([colspan])),body.iris-form-stack .iris-ar-up :is(.iris-cd,.iris-tab-card) table:has(>tbody>tr>td[class*="Label"]:not([colspan]))>tbody{display:block!important;width:auto!important}
+body.iris-form-stack .iris-ar-up table.iris-cd:has(>tbody>tr>td[class*="Label"]:not([colspan])),body.iris-form-stack .iris-ar-up table.iris-cd:has(>tbody>tr>td[class*="Label"]:not([colspan]))>tbody{display:block!important;width:auto!important}
+body.iris-form-stack .iris-ar-up :is(.iris-cd,.iris-tab-card) tr:has(>td[class*="Label"]:not([colspan])){display:flex;flex-wrap:wrap;align-items:flex-start}
+body.iris-form-stack .iris-ar-up :is(.iris-cd,.iris-tab-card) tr>td[class*="Label"]:not([colspan]){flex:0 0 100%;width:auto!important;min-width:0;max-width:none;height:auto!important;min-height:0!important;padding:8px 0 4px!important}
+body.iris-form-stack .iris-ar-up :is(.iris-cd,.iris-tab-card) tr:has(>td[class*="Label"]:not([colspan]))>td:not([class*="Label"]){flex:1 1 60%;min-width:0;padding-left:0!important}
+body.iris-form-stack .iris-ar-up :is(.iris-cd,.iris-tab-card) tr:has(>td[class*="Label"]:not([colspan]))>td:has(.clsTablePhoto){flex:0 0 auto;padding-left:16px!important}
+body.iris-form-stack .iris-ar-up :is(table.iris-cd,.iris-tab-card table):has(>tbody>tr>td[class*="Label"]:not([colspan]))>tbody>tr:not(:has(>td[class*="Label"]:not([colspan]))){display:flex}
+body.iris-form-stack .iris-ar-up :is(table.iris-cd,.iris-tab-card table):has(>tbody>tr>td[class*="Label"]:not([colspan]))>tbody>tr:not(:has(>td[class*="Label"]:not([colspan])))>td{flex:1 1 auto}
+body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:auto}
+` }));
+  // D102: the form adapts to its own column width, so a wide window keeps the layout it had
+  function fitForm() { const up = UP(); const on = !!(up && document.body.classList.contains('iris-apprec')); const w = on ? up.getBoundingClientRect().width : 9999;
+    document.body.classList.toggle('iris-form-fit', on && w > 0 && w < 840); document.body.classList.toggle('iris-form-stack', on && w > 0 && w < 600); }
+
   function watchWidth(host) {
     if (widthWatch) return; widthWatch = true; const tb = host.closest('table') || host;
     const set = () => { const cw = tb.getBoundingClientRect().width - 30; document.body.classList.toggle('iris-apprec-narrow', cw < 1100); document.body.classList.toggle('iris-apprec-tight', cw < 1500);
-      const t = $('#iris-topbar'); document.documentElement.style.setProperty('--iris-top', (t && getComputedStyle(t).display !== 'none' ? t.offsetHeight : 0) + 'px'); };
-    set(); if (window.ResizeObserver) new ResizeObserver(set).observe(tb); window.addEventListener('resize', () => { set(); onScroll(); }); window.addEventListener('scroll', onScroll, { passive: true });
+      requestAnimationFrame(fitForm); const t = $('#iris-topbar'); document.documentElement.style.setProperty('--iris-top', (t && getComputedStyle(t).display !== 'none' ? t.offsetHeight : 0) + 'px'); };
+    set(); if (window.ResizeObserver) { const ro = new ResizeObserver(set); ro.observe(tb); const up = UP(); if (up) ro.observe(up); } window.addEventListener('resize', () => { set(); onScroll(); }); window.addEventListener('scroll', onScroll, { passive: true });
   }
   // the panel never runs past the window, whether it is stuck below the overview or still at its place in the page
-  function fitPanel() { ['.iris-pf', '.iris-rp'].forEach(sel => { const rp = $(sel); if (!rp) return; rp.style.maxHeight = ''; if (getComputedStyle(rp).display === 'none') return; const top = Math.max(rp.getBoundingClientRect().top, 0); const up = UP(); const room = up ? up.getBoundingClientRect().bottom + 100 - Math.max(top, 0) : 1e6; rp.style.maxHeight = Math.max(300, Math.min(window.innerHeight - top - 12, sel === '.iris-pf' ? Math.max(room, 470) : room)) + 'px'; }); }
+  // D102: the left panel never shrinks so far that the Save footer leaves the screen; its own scroll position is kept
+  function fitPanel() { ['.iris-pf', '.iris-rp'].forEach(sel => { const rp = $(sel); if (!rp) return; const st = rp.scrollTop; rp.style.maxHeight = ''; if (getComputedStyle(rp).display === 'none') return; const top = Math.max(rp.getBoundingClientRect().top, 0); const up = UP(); const room = up ? up.getBoundingClientRect().bottom + 100 - Math.max(top, 0) : 1e6;
+    let floor = 470; if (sel === '.iris-pf') { const nav = $('.iris-pf-nav', rp), hd = nav && $('.iris-pf-h3', nav), ft = $('.iris-pf-foot', rp); if (nav && ft) floor = Math.max(floor, nav.getBoundingClientRect().top - rp.getBoundingClientRect().top + (hd ? hd.offsetHeight : 0) + ft.offsetHeight + 8); }
+    rp.style.maxHeight = Math.max(300, Math.min(window.innerHeight - top - 12, sel === '.iris-pf' ? Math.max(room, floor) : room)) + 'px'; if (st) rp.scrollTop = st; }); }
   let scrollQueued = false;
   function onScroll() { if (scrollQueued) return; scrollQueued = true; requestAnimationFrame(() => { scrollQueued = false; markInView(); fitPanel(); }); }
   function markInView() {
@@ -2761,6 +2800,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const placeAt = (el) => () => { if (anchor && anchor.parentElement === up) anchor.before(el); else up.append(el); };
     if (appEls.pc) put('.iris-pcard', appEls.pc, placeAt(appEls.pc)); else $$('.iris-pcard').forEach(e => e.remove());
     if (appEls.rc) put('.iris-rcard', appEls.rc, placeAt(appEls.rc)); else $$('.iris-rcard').forEach(e => e.remove());
+    fitForm();
     if (fkey) { const [w, k] = fkey.split('|'); const root2 = $(w === 'pf' ? '.iris-pf' : w === 'rp' ? '.iris-rp' : '.iris-bar'); const nf = root2 && $$('button', root2).find(b => !b.disabled && (b.dataset.toc || b.textContent.trim()) === k); if (nf) try { nf.focus({ preventScroll: true }); } catch (e) { /* ok */ } }
     markInView();
   }
@@ -2769,7 +2809,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     $$('[id$="_CtrlAppACA1_BnAppProg"],[id$="_CtrlAppACA1_PnAppProg"]').forEach(e => e.classList.remove('iris-c-hide'));
     $$('[id$="_CtrlAppACA1_ASPxPageTabMain"]').forEach(e => { e.classList.remove('iris-c-hide'); e.style.removeProperty('display'); });
     $$('[data-iris-bad]').forEach(e => { e.removeAttribute('data-iris-bad'); e.removeAttribute('aria-invalid'); });
-    $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow', 'iris-apprec-tight'); appEls = null; }
+    $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow', 'iris-apprec-tight', 'iris-form-fit', 'iris-form-stack'); appEls = null; }
   function dropPanel() { $$('#iris-list-panel').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; if (PAGE === 'app') dropApp(); }
   // Any failure falls back to AIMS as AIMS drew it.
   function safeRender() { try { render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
