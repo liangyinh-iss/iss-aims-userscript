@@ -54,12 +54,13 @@ if (opt['from-tag']) {
 // the live host: the one HOSTS entry in the body whose site is 'live'
 const hosts = /const HOSTS = \{([\s\S]*?)\};/.exec(body);
 if (!hosts) fail('the body has no HOSTS table');
-const lives = [...hosts[1].matchAll(/'([a-z0-9.-]+)'\s*:\s*\{[^}]*site:\s*'live'/gi)].map(x => x[1]);
+const lives = [...hosts[1].matchAll(/'([a-z0-9.-]+)'\s*:\s*\{[^}]*site:\s*'live'/g)].map(x => x[1]);
 if (lives.length !== 1) fail(lives.length ? 'the HOSTS table has more than one live host' : 'the HOSTS table has no live host yet (add it with site: \'live\' in the beta first)');
 const host = lives[0];
 if (cur && cmp(ver, cur) <= 0) fail('live is already ' + cur.join('.') + '; the new version ' + ver.join('.') + ' must be higher (bump the beta @version)');
 const V = ver.join('.'), TAG = 'live-v' + V;
-try { git('rev-parse', '-q', '--verify', 'refs/tags/' + TAG); fail('tag ' + TAG + ' already exists'); } catch (e) { if (e && e.status === undefined && /already exists/.test(String(e))) throw e; }
+let tagExists = true; try { git('rev-parse', '-q', '--verify', 'refs/tags/' + TAG); } catch (e) { tagExists = false; }
+if (tagExists) fail('tag ' + TAG + ' already exists');
 
 const head = [
   '// ==UserScript==',
@@ -81,12 +82,20 @@ const line = '- ' + TAG + ', ' + today + ': checked on test ' + opt.checked + ',
 if (opt.dry) { console.log('promote (dry run): would write ' + LIVE + ' version ' + V + ' for ' + host + ', tag ' + TAG + '\n' + line); process.exit(0); }
 
 const logPath = path.join(ROOT, LOG);
+const before = { live: fs.existsSync(livePath) ? fs.readFileSync(livePath) : null, log: fs.existsSync(logPath) ? fs.readFileSync(logPath) : null };
 const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '# Live releases\n\nOne line per promotion to live AIMS (tools/promote.js, D104). Roll back: `node tools/promote.js --from-tag live-vX.Y.Z ...`, and put the web app back to the version named on that line.\n\n';
 fs.writeFileSync(livePath, out);
 fs.writeFileSync(logPath, log.replace(/\n*$/, '\n') + line + '\n');
+// all or nothing: if the commit or the tag fails, put both files and HEAD back as they were
+const headBefore = git('rev-parse', 'HEAD');
 try {
   git('add', LIVE, LOG);
   git('commit', '-m', 'Promote ' + TAG + ' to live AIMS (checked on test ' + opt.checked + ', web app version ' + opt.webapp + ')');
   git('tag', '-a', TAG, '-m', TAG + ': checked on test ' + opt.checked + ', web app version ' + opt.webapp + ', ' + source);
-} catch (e) { console.error(String(e.stderr || e)); fail('git commit or tag failed'); }
+} catch (e) {
+  console.error(String(e.stderr || e));
+  try { git('reset', '-q', '--mixed', headBefore); } catch (x) { /* reported below */ }
+  for (const [p, b] of [[livePath, before.live], [logPath, before.log]]) { if (b === null) { try { fs.unlinkSync(p); } catch (x) { /* not there */ } } else fs.writeFileSync(p, b); }
+  fail('git commit or tag failed');
+}
 console.log('promote: ' + LIVE + ' is ' + V + ' for ' + host + ', tagged ' + TAG + '. Push main and the tag: git push origin main ' + TAG);

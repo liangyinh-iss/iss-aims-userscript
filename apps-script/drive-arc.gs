@@ -43,7 +43,7 @@ function doPost(e) {
   var p = readParams_(e);
   try {
     if (p.step === 'selftest') return tokenOk_(p.token, 'selftest') ? selfTest_() : accessCheck_();
-    if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Use Generate from the AIMS test site, or ask Claude to add this site.')], []); }
+    if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Ask Claude to add it.')], []); }
     return run_(p);
   } catch (err) {
     log_(p, 'unexpected', err);
