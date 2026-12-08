@@ -34,7 +34,8 @@ var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
 // Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
 var SITES = {
-  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications' }
+  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications' },
+  'iss.aimsapp.com': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } // live AIMS (D104, Liang's card 8 Dec 2026)
 };
 function siteOf_(host) { return Object.prototype.hasOwnProperty.call(SITES, host) ? SITES[host] : null; }
 

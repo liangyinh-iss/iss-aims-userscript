@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.14.0
+// @version      1.15.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -32,7 +32,7 @@
   // D104: one body for the beta (test site) and live installs; each AIMS host it may run on, and whether Generate (a Drive write) is on there.
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true }, 'iss.aimsapp.com': { site: 'live', generate: false } };
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true }, 'iss.aimsapp.com': { site: 'live', generate: true } };
   const SITE = Object.prototype.hasOwnProperty.call(HOSTS, location.hostname) ? HOSTS[location.hostname] : null;
   if (!SITE || !/^\/aimsweb\//i.test(location.pathname)) return;
   const root = document.documentElement;
