@@ -73,7 +73,7 @@ function doPost(e) {
   var p = readParams_(e);
   try {
     if (p.step === 'selftest') return tokenOk_(p.token, 'selftest') ? selfTest_() : accessCheck_();
-    if (p.step === 'bgon' || p.step === 'bgoff') { if (tokenOk_(p.token, 'background')) setBackground_(p.step === 'bgon'); return accessCheck_(); }
+    if (p.step === 'bgon' || p.step === 'bgoff') { if (tokenOk_(p.token, 'background') && isOwner_()) setBackground_(p.step === 'bgon'); return accessCheck_(); }
     if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Ask Claude to add it.')], []); }
     if (p.step === 'file') return file_(p);
     return run_(p);
@@ -800,7 +800,7 @@ var CONFIG_DB_ID = '1L-DKD9d4hilQEWhTlacxBfYKU4Bh_lL7Ar7W9TWmj7A'; // Configurat
 var CLAUDE_URL_ = 'https://api.anthropic.com/v1/messages';
 var NOTES_MODEL = 'claude-opus-5-5'; // D109: Opus 5.5 at high effort, subject to the 5-family eval; Sonnet 5.5 is the fallback
 var NOTES_EFFORT = 'high';
-var NOTES_TRIES = 3, NOTES_LEASE_MS = 8 * 60000, NOTES_EVERY_MIN = 5, NOTES_RUN_MS = 4 * 60000;
+var NOTES_TRIES = 3, NOTES_LEASE_MS = 8 * 60000, NOTES_EVERY_MIN = 5, NOTES_RUN_MS = 60000; // a tick starts no job after its first minute, so a long job never runs past 6 minutes
 var NOTES_MAX_BYTES = 22 * 1024 * 1024; // file bytes per request: base64 makes it about 29 MB, under the API's 32 MB (E230)
 var IMAGE_MAX_BYTES = 5 * 1024 * 1024;   // the API's limit for one image (E229)
 var NOTES_HANDLER = 'notesTick';
@@ -854,6 +854,7 @@ function requeueNotes_(p, folder) {
     var arcId = arcs[0].getId(), info = readJson_('arc:' + arcId); if (!info || info.folder !== folder.getId()) return; // E242: made before D109
     var ss = SpreadsheetApp.openById(arcId);
     var cell = irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_) || irisCell_(ss, 'write these notes', isFail_);
+    if (cell && !backgroundState_().on) { cell.setValue(wFail_('background notes are off; turn them on on the access check page')); log_(p, 'notes:background-off'); return; } // review S6
     if (cell) { cell.setValue(W_WRITING_); queueJob_(arcId); log_(p, 'notes:queued-after-open'); return; }
     if (!props_().getProperty('job:' + arcId) && irisCell_(ss, 'Iris is writing these notes', isWriting_)) { queueJob_(arcId); log_(p, 'notes:requeued'); }
   } catch (err) { log_(p, 'notes:requeue-failed', err); }
@@ -874,7 +875,12 @@ function notesPlan_(folder) {
   live_(folder.getFolders()).forEach(function (f) { subs[subKey_(f.getName())] = f; });
   [2, 0, 3].forEach(function (i) {
     var sub = subs[subKey_(SUBFOLDERS[i])]; if (!sub) return;
-    filesUnder_(sub).forEach(function (f) { if (MEDICAL_RE_.test(f.getDescription() || '')) skip.push({ file: f, why: 'medical' }); else send.push(f); });
+    filesUnder_(sub).forEach(function (f) {
+      var d = f.getDescription() || '';
+      if (MEDICAL_RE_.test(d)) skip.push({ file: f, why: 'medical' });
+      else if (/^AIMS row \S+ \(filed by Iris from AIMS\)/.test(d)) skip.push({ file: f, why: 'uncategorised' }); // review B2: filed before D109, category unknown
+      else send.push(f);
+    });
   });
   var par = subs[subKey_(SUBFOLDERS[1])];
   if (par) filesUnder_(par).forEach(function (f) { skip.push({ file: f, why: 'parent' }); });
@@ -991,8 +997,10 @@ function askClaude_(key, content, expected) {
   if (code === 429) return { retry: true, why: 'Claude’s rate limit was reached', kind: '429' };
   if (code === 400 && /credit balance/i.test(msg)) return { retry: true, why: 'the Claude account is out of credit', kind: 'credit' };
   if (code >= 500) return { retry: true, why: 'Claude was busy', kind: String(code) };
+  if (code === 400) return { fail: true, why: 'Claude couldn’t take these documents', kind: '400' };
   if (code !== 200 || !j) return { retry: true, why: 'Claude returned an error', kind: String(code) };
   if (j.stop_reason === 'refusal') return { retry: true, why: 'Claude declined to read the documents', kind: 'refusal' };
+  if (j.stop_reason === 'max_tokens') return { fail: true, why: 'Claude’s answer was too long', kind: 'max-tokens' };
   var text = (j.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
   try { var a = JSON.parse(text); if (a && typeof a === 'object') return { answer: a }; } catch (e) { /* below */ }
   return { retry: true, why: 'Claude’s answer couldn’t be read', kind: 'parse' };
@@ -1050,6 +1058,12 @@ function claimJob_(arcId) {
   try {
     var job = readJson_('job:' + arcId); if (!job) return null;
     var now = Date.now(); if (job.lease && job.lease > now) return null; // another run has it (E225, X1)
+    if ((job.tries || 0) >= NOTES_TRIES) { // review B1: every try was cut off (Apps Script stopped the run): end it, say so
+      props_().deleteProperty('job:' + arcId);
+      try { var c = irisCell_(SpreadsheetApp.openById(arcId), 'Iris is writing these notes', isWriting_); if (c) c.setValue(wFail_('it took too long')); } catch (e) { /* the ARC has gone */ }
+      log_({ appId: (readJson_('arc:' + arcId) || {}).app, step: 'notes' }, 'notes:failed:cut-off:try=' + job.tries);
+      return null;
+    }
     job.tries = (job.tries || 0) + 1; job.lease = now + NOTES_LEASE_MS;
     props_().setProperty('job:' + arcId, JSON.stringify(job));
     return job;
@@ -1082,6 +1096,8 @@ function writeNotes_(arcId, info) {
   var key = props_().getProperty('ANTHROPIC_API_KEY'); if (!key) return { fail: true, why: NO_KEY_, kind: 'no-key' };
   var plan = notesPlan_(t.folder); if (!plan.send.length) return { nodocs: true };
   var docs = docBlocks_(plan), expected = expectedDocs_(), medical = plan.skip.some(function (x) { return x.why === 'medical'; });
+  var unc = plan.skip.filter(function (x) { return x.why === 'uncategorised'; }).length;
+  if (unc) docs.notSent = (docs.notSent || []).concat([plural_(unc, 'document') + ' filed before 8 December 2026 ' + (unc === 1 ? 'wasn’t' : 'weren’t') + ' sent, because Iris can’t tell whether they are medical']);
   var name = (/^\[[^\]]+\]\s*(.*?)\s*(\((Grade \d{1,2}|K[12])\))?$/.exec(t.folder.getName()) || [])[1] || '';
   var ans = { documents: [], pass: null, passport_expiry: null, comments: 'Iris couldn’t read any of the documents.', reports: [], current_grade: '', flags: [] };
   if (docs.blocks.length) {
@@ -1098,7 +1114,7 @@ function writeNotes_(arcId, info) {
   return { done: true, note: renderNote_(ans, info, expected, docs.notSent, medical), grade: String(ans.current_grade || '').trim() };
 }
 function finishJob_(arcId, job, res) {
-  var lock = lockOr_(20000); if (!lock) return { state: 'waiting' };
+  var lock = lockOr_(60000); // review S8: filing 20 MB can hold the lock; a paid answer is worth waiting for if (!lock) return { state: 'waiting' };
   try {
     var key = 'job:' + arcId, info = readJson_('arc:' + arcId);
     if (res.end) { props_().deleteProperty(key); return { state: 'gone' }; }
@@ -1164,6 +1180,9 @@ function backgroundState_() {
   try { st.permission = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL).getAuthorizationStatus() !== ScriptApp.AuthorizationStatus.REQUIRED; } catch (e) { st.permission = true; }
   return st;
 }
+function isOwner_() { // review S5
+  try { var o = DriveApp.getFileById(ScriptApp.getScriptId()).getOwner(); return !o || o.getEmail() === Session.getActiveUser().getEmail(); } catch (e) { return true; }
+}
 function setBackground_(on) {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === NOTES_HANDLER) ScriptApp.deleteTrigger(t); });
   if (on) ScriptApp.newTrigger(NOTES_HANDLER).timeBased().everyMinutes(NOTES_EVERY_MIN).create();
@@ -1177,7 +1196,8 @@ function notesRows_() {
   else if (bg.on) rows.push(item_('Background notes', 'On, every ' + NOTES_EVERY_MIN + ' minutes', (key ? '' : 'Notes can’t be written until the API key is set. ') + w));
   else rows.push(item_('Background notes', 'Off', 'Without it, notes are written only while the Generate tab stays open. ' + w));
   var form = function (step, label, primary) { return '<form method="post" action="' + esc_(execUrl_()) + '" target="_top"><input type="hidden" name="step" value="' + step + '"><input type="hidden" name="token" value="' + esc_(tokenFor_('background', 0)) + '"><button class="' + (primary ? 'btn' : 'link') + '" type="submit">' + label + '</button></form>'; };
-  return { rows: rows, key: key, action: bg.on ? form('bgoff', 'Turn off background notes', false) : form('bgon', 'Turn on background notes', true) };
+  if (!isOwner_()) rows.push(item_('Who can change it', 'Only the owner of the Iris AIMS script'));
+  return { rows: rows, key: key, action: !isOwner_() ? '' : bg.on ? form('bgoff', 'Turn off background notes', false) : form('bgon', 'Turn on background notes', true) };
 }
 
 // ============================== logs (no personal data) ==============================

@@ -2451,7 +2451,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     let gender = ''; if (r) { const l = r.id ? $('label[for="' + r.id + '"]') : null; gender = (l ? txt(l) : '') || String(r.value || '').trim(); }
     const nm = A('lblAffName')(); const box = A('txtAffURID')();
     return { gender: gender, nationality: picked(A('cboNation')()), residentStatus: picked(A('cboResidentStatus')()),
-      agent: (nm ? txt(nm) : '') || val(box), startDate: isoDate(real(val(T('ASPxDateEdSDate_I')()))) };
+      agent: (nm ? txt(nm) : '') || (val(box) ? 'an agent (name not shown in AIMS)' : ''), startDate: isoDate(real(val(T('ASPxDateEdSDate_I')()))) };
   }
   function generateDrive() {
     if (val(oth1())) { forceRender(); return; } // a link arrived since the row was drawn: show Open instead of making anything
