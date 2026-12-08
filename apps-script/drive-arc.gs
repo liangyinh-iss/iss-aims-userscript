@@ -20,6 +20,12 @@
  * D106: every case folder holds four subfolders (SUBFOLDERS, Liang's names); the ARC stays at the top. Generate adds any that
  * are missing (a name matches after trimming, ignoring case, ’ read as '); nothing in the folder is moved or renamed.
  *
+ * D107/D108: step=file. Open on the AIMS application page posts the new Folder-tab uploads (base64, one form); each real file is
+ * copied into the case folder's subfolder for its AIMS category (CATEGORY_SUB), named as in AIMS, with "AIMS row <row ID>" in its
+ * description so a row is never filed twice (a non-binned file anywhere under the case folder). Nothing is replaced, moved or deleted.
+ * All filed and nothing else to report: the page says so, answers the AIMS tab with the row IDs and goes to the folder; otherwise it
+ * shows what was filed, what was already there and what was not filed and why.
+ *
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
  * date of birth; names are written to the sheet as text; one script lock stops a double click making two folders.
  */
@@ -29,12 +35,21 @@ var TEMPLATE_6_12 = '1DJEf0yyM8xC8bSKWfs_7Zmfl4P-5nGYznXFvhYSJktM'; // ARC templ
 var EXEC_URL = ''; // leave empty unless the page's buttons post to a /dev address: then paste the deployment's /exec address here
 var LOCK_WAIT_MS = 8000;
 var TOKEN_DAYS = 2; // a button's code works on the day its page was shown and the next
-var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1 };
+var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1, file: 1 };
 var GRADES = ['K1', 'K2', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var FOLDER_URL = 'https://drive.google.com/drive/folders/';
 // D106 (Liang, 8 Dec 2026): made inside every case folder; which AIMS document category goes where is in proposals/aims-drive-subfolders.md
 var SUBFOLDERS = ["1. Student's Document", "2. Parents' Document", '3. Academic Reports', '4. Others'];
+// D107: which subfolder each AIMS Application Folder category goes in (proposals/aims-drive-subfolders.md); any other category: 4. Others
+var CATEGORY_SUB = {
+  'Birth Certificate': 0, 'Passport': 0, 'Photograph': 0, 'NRIC/ Re-Entry Permit (Permanent Resident only) / FIN card': 0, 'Immunisation Record': 0, 'Medical Report': 0,
+  'Relevant medical, psychoeducation, developmental or special education evaluation reports': 0,
+  "Father's NRIC/ Re-Entry Permit (Permanent Resident only) / FIN card": 1, "Father's Passport": 1, "Father's Photograph": 1,
+  "Mother's NRIC/ Re-Entry Permit (Permanent Resident only) / FIN card": 1, "Mother's Passport": 1, "Mother's Photograph": 1, 'Parent Letter of Consent': 1,
+  "Parents' Marriage Certificate / Divorce Certificate & Official Custody Papers": 1,
+  'Academic Progress Report': 2, 'Transfer Certificate': 3, 'Others': 3
+};
 var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive > Iris test – 1. Applications (D104, made 8 Dec 2026)
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
 // Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
@@ -50,6 +65,7 @@ function doPost(e) {
   try {
     if (p.step === 'selftest') return tokenOk_(p.token, 'selftest') ? selfTest_() : accessCheck_();
     if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Ask Claude to add it.')], []); }
+    if (p.step === 'file') return file_(p);
     return run_(p);
   } catch (err) {
     log_(p, 'unexpected', err);
@@ -72,8 +88,26 @@ function readParams_(e) {
   return { step: STEPS.hasOwnProperty(step) ? step : '', rawStep: step, appId: s('appId').trim().toUpperCase(), applicantId: s('applicantId').trim(),
     fullName: s('fullName').replace(/^\s+|\s+$/g, ''), dob: s('dob').trim(), intake: s('intake').trim(), token: s('token').trim(), seen: s('seen').trim(),
     ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref').trim()) ? s('ref').trim() : '', // the AIMS tab's one-time code for the links it gets back (D103)
-    pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1',
+    docs: p_docs_(q), pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1',
     aims: siteOf_(s('aims').trim()) ? s('aims').trim() : '', site: siteOf_(s('aims').trim()) }; // D104: the AIMS site, only if listed
+}
+
+// D107: the docs field (JSON array). null when it is missing or not readable: then nothing is filed.
+var ROW_ID_ = /^GIDA[0-9A-Za-z]+$/;
+var DOC_STATES_ = { file: 1, nofile: 1, unreadable: 1, toolarge: 1, left: 1 };
+function p_docs_(q) {
+  if (q.docs == null) return null;
+  var list; try { list = JSON.parse(String(q.docs)); } catch (e) { return null; }
+  if (!Array.isArray(list)) return null;
+  var seen = {}, out = [];
+  list.forEach(function (d) {
+    if (!d || typeof d !== 'object') return;
+    var row = String(d.row == null ? '' : d.row).trim(); if (!ROW_ID_.test(row) || seen[row]) return; seen[row] = 1;
+    var str = function (v) { return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); };
+    out.push({ row: row, subject: str(d.subject), category: str(d.category), name: str(d.name), type: str(d.type), size: Number(d.size) || 0,
+      state: DOC_STATES_.hasOwnProperty(d.state) ? d.state : 'unreadable', data: d.state === 'file' && typeof d.data === 'string' ? d.data : '' });
+  });
+  return out;
 }
 
 // Intake ID such as AY26-27-G3 or AY27-28-K2 -> { ay: 'AY 2026-2027', start: 2026, label: 'Grade 3' | 'K2', grade: 3 | null }
@@ -434,7 +468,8 @@ var CSS_ = ':root{--maroon:#8B1B3F;--navy:#233746;--charcoal:#262626;--muted:#6b
   '.pick input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--maroon);cursor:pointer}.pick-b{min-width:0}.pick small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}' +
   '.pick .v{display:block;overflow-wrap:anywhere}.pick .note,.pick .needs{display:block;color:var(--muted);font-size:13px}.pick .needs[hidden]{display:none}.pick.off .v{color:var(--muted)}' +
   '.pickmsg{color:var(--bad);font-size:14px;margin:-4px 0 10px}.lstat{font-size:13px;color:var(--charcoal);margin:8px 0 0}.lstat:empty{display:none}' +
-  '.copied{margin-left:8px;color:var(--ok);font-size:13px}.warn{background:var(--tint);color:var(--ortext);padding:10px 14px;border-radius:8px;font-size:14px}.busy{color:var(--muted)}';
+  '.copied{margin-left:8px;color:var(--ok);font-size:13px}.warn{background:var(--tint);color:var(--ortext);padding:10px 14px;border-radius:8px;font-size:14px}.busy{color:var(--muted)}' +
+  'h2{font-size:15px;margin:18px 0 4px;color:var(--navy)}details.items summary{padding:10px 14px;cursor:pointer;color:var(--maroon);font-weight:600;font-size:14px}details.items>div{padding:8px 14px;border-top:1px solid var(--line);font-size:14px}';
 
 function previewPage_(ctx, s) {
   var p = ctx.p, it = ctx.it, band = s.band, folderUrl = s.folder ? FOLDER_URL + s.folder.getId() : '';
@@ -558,6 +593,118 @@ function wrongAccount_() {
   return page_('Wrong Google account', '', [para_(email ? 'Signed in as ' + email : 'Google didn’t say which account is signed in.'),
     para_('This page only works with your ISS account, and that account needs edit access to the Admissions shared drive.')],
     [openLink_(back, 'Switch to your ISS account', true)]);
+}
+
+// ============================== D107/D108: file the AIMS Folder documents ==============================
+var REASON_ = { nofile: 'AIMS has no file', unreadable: 'Couldn’t read from AIMS', toolarge: 'Too large, file it by hand', left: 'Left for your next press (size limit)' };
+var TYPES_ = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', txt: 'text/plain' };
+var CATEGORY_KEYS_ = (function () { var o = {}; Object.keys(CATEGORY_SUB).forEach(function (k) { o[subKey_(k)] = CATEGORY_SUB[k]; }); return o; })();
+function subIndexOf_(category) { var k = subKey_(category); return CATEGORY_KEYS_.hasOwnProperty(k) ? CATEGORY_KEYS_[k] : -1; }
+function typeOf_(d) {
+  if (d.type && !/octet-stream|^text\/html/i.test(d.type)) return d.type.split(';')[0].trim();
+  var m = /\.([A-Za-z0-9]{1,5})$/.exec(d.name || ''); return m && TYPES_[m[1].toLowerCase()] || 'application/octet-stream';
+}
+var plural_ = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
+// every row ID in a live file's description anywhere under the case folder (any depth, binned items skipped)
+function filedRows_(folder) {
+  var rows = {}, stack = [folder], guard = 0;
+  while (stack.length && guard++ < 500) {
+    var f = stack.pop();
+    live_(f.getFiles()).forEach(function (x) { var d = x.getDescription() || ''; var m = d.match(/GIDA[0-9A-Za-z]+/g); if (m) m.forEach(function (r) { rows[r] = 1; }); });
+    live_(f.getFolders()).forEach(function (x) { stack.push(x); });
+  }
+  return rows;
+}
+// the case folder's subfolder by name (D106 match), made when missing; subfolders made in the last 10 minutes come from the cache
+function subFolder_(folder, name, appId, made) {
+  var want = subKey_(name);
+  var hit = live_(folder.getFolders()).filter(function (f) { return subKey_(f.getName()) === want; })[0];
+  if (hit) return hit;
+  var ids = (recalled_('subs:' + appId) || '').split(',').filter(Boolean);
+  for (var i = 0; i < ids.length; i++) {
+    try { var f = DriveApp.getFolderById(ids[i]); var par = firstLive_(f.getParents()); if (!f.isTrashed() && par && par.getId() === folder.getId() && subKey_(f.getName()) === want) return f; } catch (e) { /* gone */ }
+  }
+  var nf = folder.createFolder(name); ids.push(nf.getId()); remember_('subs:' + appId, ids.join(',')); made.push(name);
+  return nf;
+}
+function file_(p) {
+  var facts = '[' + p.appId + '] ' + p.fullName;
+  if (!/^APP\d+$/i.test(p.appId) || !p.docs) {
+    log_(p, p.docs ? 'no-app' : 'bad-docs');
+    return page_('Nothing filed', '', [para_('This page opens from Open on an application in AIMS, and what it sent could not be read. Nothing was filed. Press Open again in AIMS.')], []);
+  }
+  var apps; try { apps = DriveApp.getFolderById(p.site.root); } catch (err) { log_(p, 'no-drive-access', err); return wrongAccount_(); }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_WAIT_MS)) return page_('Already filing', facts, [para_('Another tab is filing or making folders a moment ago. Wait a few seconds, then press Open again in AIMS.')], []);
+  var filed = [], already = [], fresh = [], subsMade = [], folder = null;
+  try {
+    var hits = withRecorded_(findCaseFolders_(apps, p.appId), apps, p.appId);
+    if (!hits.length) { log_(p, 'file:no-folder'); return page_('No folder yet', facts, [para_('There is no folder for ' + p.appId + ' in ' + p.site.label + ', so nothing was filed.'), para_('Generate the folder first in AIMS, then press Open again.')], []); }
+    if (hits.length > 1) {
+      log_(p, 'file:several-folders');
+      return page_('Found ' + hits.length + ' folders for this application', facts, [para_('Nothing was filed.'),
+        items_(hits.map(function (h) { return '<div><small>' + esc_(h.parent.getName()) + '</small><a class="link" target="_top" href="' + esc_(FOLDER_URL + h.folder.getId()) + '">' + esc_(h.folder.getName()) + '</a></div>'; })),
+        para_('Bin or merge one in Drive, then press again.')], []);
+    }
+    folder = hits[0].folder; facts += ' · ' + folder.getName();
+    var have = filedRows_(folder);
+    var cached = recalled_('rows:' + folder.getId()) || '';
+    cached.split(',').forEach(function (pair) { // filed in the last 10 minutes (Drive's listing can lag)
+      var kv = pair.split(':'); if (kv.length !== 2 || have[kv[0]]) return;
+      try { if (!DriveApp.getFileById(kv[1]).isTrashed()) have[kv[0]] = 1; } catch (e) { /* binned or gone */ }
+    });
+    p.docs.forEach(function (d) {
+      if (d.state !== 'file') return;
+      if (have[d.row]) { already.push(d); return; }
+      var bytes = Utilities.base64Decode(d.data || '');
+      if (bytes.length !== d.size) { d.state = 'unreadable'; return; } // cut short on the way: not filed
+      var idx = subIndexOf_(d.category); var subName = SUBFOLDERS[idx < 0 ? 3 : idx];
+      var sub = subFolder_(folder, subName, p.appId, subsMade);
+      var name = (d.name || ('AIMS document ' + d.row)).slice(0, 250);
+      var file = sub.createFile(Utilities.newBlob(bytes, typeOf_(d), name));
+      try { file.setDescription('AIMS row ' + d.row + ' (filed by Iris from AIMS)'); } catch (err) { try { file.setTrashed(true); } catch (e2) { /* left without a row ID */ } throw err; }
+      have[d.row] = 1; cached = (cached ? cached + ',' : '') + d.row + ':' + file.getId(); remember_('rows:' + folder.getId(), cached);
+      filed.push({ d: d, sub: subName }); if (idx < 0) fresh.push(d);
+    });
+  } catch (err) {
+    log_(p, 'file:failed:' + kindOf_(err) + ':filed=' + filed.length, err);
+    if (!folder) return page_('Couldn’t finish', facts, [para_('Google didn’t answer in time. Nothing was filed. Press Open again in AIMS.')], []);
+    return page_('Couldn’t finish', facts, [steps_(filed.map(function (x) { return x.d.name + ' → ' + x.sub; }), [kindOf_(err) === 'denied' ? 'Your account can’t add files in ' + p.site.label + '. Ask the drive’s manager.' : 'Google didn’t answer in time.']),
+      para_('Press Open again in AIMS; it files only the rest.')], [openLink_(FOLDER_URL + folder.getId(), 'Open folder', true)], sendFiled_(p, filed, already, null));
+  } finally {
+    lock.releaseLock();
+  }
+  var not = p.docs.filter(function (d) { return d.state !== 'file'; });
+  var left = not.filter(function (d) { return d.state === 'left'; }).length;
+  log_(p, 'file:filed=' + filed.length + ',already=' + already.length + ',not=' + not.length + ',subs=' + subsMade.length);
+  var url = FOLDER_URL + folder.getId();
+  var title = filed.length ? 'Filed ' + plural_(filed.length, 'document') : already.length ? 'Nothing new to file' : 'Nothing filed';
+  if (!not.length && !fresh.length) { // D108: everything new was filed (or was there already): straight to the folder
+    return page_(title, facts, [para_('Opening the folder… If it doesn’t open by itself, use Open folder.')], [openLink_(url, 'Open folder', true)], sendFiled_(p, filed, already, url));
+  }
+  var body = [];
+  if (left) body.push(para_(left + ' left. Press Open again in AIMS.'));
+  if (filed.length) body.push('<h2>Filed</h2>', items_(filed.map(function (x) { return '<div>' + esc_(x.d.name + ' → ' + x.sub) + '</div>'; })));
+  if (not.length) body.push('<h2>Not filed</h2>', items_(not.map(function (d) { return '<div>' + esc_((d.subject || d.name || d.row) + ': ' + REASON_[d.state]) + '</div>'; })));
+  if (already.length) body.push('<h2>Already in Drive · ' + already.length + '</h2>', '<details class="items"><summary>Show</summary>' +
+    already.map(function (d) { return '<div>' + esc_(d.name || d.row) + '</div>'; }).join('') + '</details>');
+  if (fresh.length) body.push('<h2>Filed in 4. Others because the category is new to Iris</h2>', items_(fresh.map(function (d) { return '<div>' + esc_(d.name) + '<span class="note">' + esc_(d.category || 'No category') + '</span></div>'; })));
+  if (subsMade.length) body.push(para_('Subfolders added: ' + subsMade.join(', ') + '.'));
+  if (filed.length) body.push(para_('To undo, bin these files in Drive.', 'facts'));
+  return page_(title, facts, body, [openLink_(url, 'Open folder', true)], sendFiled_(p, filed, already, null));
+}
+// D108: the row IDs this post filed or found, to the AIMS tab that posted (its origin only, with its ref); ids only, never names or
+// links. With goUrl, the page then asks that tab to move this one to the folder, and tries itself (Google's frame may refuse).
+function sendFiled_(p, filed, already, goUrl) {
+  if (!p.ref) return goUrl ? 'setTimeout(function(){try{window.top.location.href=' + JSON.stringify(goUrl) + ';}catch(x){}},2000);' : '';
+  var M = { type: 'iris-drive-filed', ref: p.ref, appId: p.appId, filed: filed.map(function (x) { return x.d.row; }), already: already.map(function (d) { return d.row; }) };
+  var js = '(function(){var O=' + JSON.stringify('https://' + p.aims) + ',M=' + JSON.stringify(M).replace(/</g, '\\u003c') + ';' +
+    'var send=function(m){try{var w=window.top.opener;if(w)w.postMessage(m,O);}catch(x){}};send(M);';
+  if (goUrl) js += 'setTimeout(function(){send(' + JSON.stringify({ type: 'iris-drive-go', ref: p.ref, folder: goUrl }).replace(/</g, '\\u003c') + ');},1500);' +
+    'setTimeout(function(){try{window.top.location.href=' + JSON.stringify(goUrl) + ';}catch(x){}},2000);';
+  return js + '})();';
 }
 
 // ============================== logs (no personal data) ==============================
