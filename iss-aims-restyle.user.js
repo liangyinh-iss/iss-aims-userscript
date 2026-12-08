@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.17.1
+// @version      1.17.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2447,9 +2447,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     return !o || o.value === '' || /^-*\s*select\b/i.test(t) ? '' : t;
   };
   function arcFacts() {
-    const r = $$('input[type=radio][id*="_CtrlAppACA1_rbGender_"]').find(x => x.checked);
+    // Live AIMS ids are RBNGender_0..2 (Male, Female, NA); match any case.
+    const r = $$('input[type=radio][id*="CtrlAppACA1_" i]').find(x => x.checked && /_rbn?gender_\d+$/i.test(x.id));
     let gender = ''; if (r) { const l = r.id ? $('label[for="' + r.id + '"]') : null; gender = (l ? txt(l) : '') || String(r.value || '').trim(); }
-    const nm = A('lblAffName')(); const box = A('txtAffURID')();
+    const nm = A('lblAffiliate')() || A('lblAffName')(); const box = A('txtAffURID')(); // live AIMS: lblAffiliate
     return { gender: gender, nationality: picked(A('cboNation')()), residentStatus: picked(A('cboResidentStatus')()),
       agent: (nm ? txt(nm) : '') || (val(box) ? 'an agent (name not shown in AIMS)' : ''), startDate: isoDate(real(val(T('ASPxDateEdSDate_I')()))) };
   }
