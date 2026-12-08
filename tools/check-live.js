@@ -10,8 +10,16 @@ const text = fs.readFileSync(p);
 const v = /^\/\/ @version\s+(\d+\.\d+\.\d+)\s*$/m.exec(text.toString('utf8'));
 if (!v) { console.error('check-live: FAIL ' + LIVE + ' has no @version'); process.exit(1); }
 const tag = 'live-v' + v[1];
-let tagged;
-try { tagged = execFileSync('git', ['show', tag + ':' + LIVE], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }); }
-catch (e) { console.error('check-live: FAIL no tag ' + tag + ' for the live file: it was changed without tools/promote.js'); process.exit(1); }
-if (!Buffer.from(tagged).equals(text)) { console.error('check-live: FAIL ' + LIVE + ' differs from ' + tag + ': it was changed without tools/promote.js'); process.exit(1); }
-console.log('check-live: OK ' + LIVE + ' is ' + tag);
+// the promotion's own commit: its tag, or (where tags can't be pushed, as from Claude's cloud sessions) the last commit that
+// touched the live file, when its subject is the promote script's "Promote live-v<version> to live AIMS"
+const git = (...a) => execFileSync('git', a, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+let tagged, via = tag;
+try { tagged = git('show', tag + ':' + LIVE); }
+catch (e) {
+  let last = ''; try { last = git('log', '-1', '--format=%H %s', '--', LIVE).toString().trim(); } catch (x) { /* no history */ }
+  const sp = last.indexOf(' '), sha = last.slice(0, sp), subj = last.slice(sp + 1);
+  if (!sha || subj.indexOf('Promote ' + tag + ' to live AIMS') !== 0) { console.error('check-live: FAIL no tag ' + tag + ' and the last change to the live file is not its promotion: it was changed without tools/promote.js'); process.exit(1); }
+  tagged = git('show', sha + ':' + LIVE); via = 'promotion commit ' + sha.slice(0, 7);
+}
+if (!Buffer.from(tagged).equals(text)) { console.error('check-live: FAIL ' + LIVE + ' differs from ' + via + ': it was changed without tools/promote.js'); process.exit(1); }
+console.log('check-live: OK ' + LIVE + ' is ' + tag + ' (' + via + ')');
