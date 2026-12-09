@@ -6,3 +6,4 @@ One line per promotion to live AIMS (tools/promote.js, D104). Roll back: `node t
 - live-v1.15.0, 2026-12-08: checked on test 2026-12-08, web app version 6, beta 1.15.0 at 1dd4903.
 - live-v1.19.0, 2026-12-09: checked on test 2026-12-09, web app version 13, beta 1.19.0 at 2d38d75.
 - live-v1.20.0, 2026-12-09: checked on test 2026-12-09, web app version 15, beta 1.20.0 at c467605.
+- live-v1.20.1, 2026-12-09: checked on test 2026-12-09, web app version 15, beta 1.20.1 at 65cd852.
