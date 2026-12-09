@@ -2120,11 +2120,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const step = currentByApproval(a, c, m);
     return stop ? { id: step.id, bad: true, badLabel: stop } : step;
   }
-  const sentButPending = (m) => { if (m.isNew) return false; const s = A('BnSubmitApproval')(), ap = A('BnApproveApp')(); return !!s && isOff(s) && !!ap && !isOff(ap); };
   function currentByApproval(a, c, m) {
-    // live 9 Dec 2026 (APP100006): AIMS can take the Submit for Approval press yet keep "Pending Submission"; it then switches its
-    // own Submit off and Approve/Reject on. That application waits for a decision, so it is shown at Decide, with the reason.
-    if (a === 'pending submission' && sentButPending(m)) return { id: 'decide', unsent: true };
     if (a === 'pending submission' || (a === '' && c === '')) return { id: 'received' };
     if (a.includes('reject')) return { id: 'decide', bad: true };
     if (a === 'pending approval') return { id: 'decide' };
@@ -2691,7 +2687,6 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (step === 'contract') top.append(h('p', { class: 'iris-muted' }, m.contracts.length ? m.contracts.map(k => (k.no || 'Contract') + ' ' + (k.appr || '') + (k.void ? ' (void)' : '')).join(' · ') : 'No contract yet.'));
     if (step === 'fees') top.append(h('p', { class: 'iris-muted' }, 'Payables and payment records are raised and paid in finance.'), m.tabs.Payables !== undefined ? link('Open Payables tab', () => jumpToTab('Payables')) : null, m.tabs['Payment Records'] !== undefined ? link('Open Payment Records tab', () => jumpToTab('Payment Records')) : null);
     if (step === 'enrol') top.append(h('p', { class: 'iris-muted' }, cur.allDone ? 'This application is enrolled.' : 'Convert the accepted application to an enrolment.'));
-    if (step === 'decide' && cur.unsent) top.append(h('p', {}, 'Submitted, but AIMS still shows Pending Submission, so the Applications list keeps it under To submit, not To decide. AIMS lets you approve or reject it here.'));
     if (showAimsMsg(m)) top.append(aimsMsgEl(m));
     if (step === 'decide' && !cur.bad && m.cond) top.append(h('p', { class: 'iris-muted' }, 'Conditional offer: ' + (m.condText || 'yes')));
     const kids = [top];
