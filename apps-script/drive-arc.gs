@@ -336,7 +336,7 @@ function apply_(ctx, s) {
       return madePage_(ctx, s, folder, s.arc, done);
     }
     if (ctx.wantArc && (s.state === 'confirm' || !s.arc || s.arcBand !== s.band)) {
-      at('copy'); try { tpl = DriveApp.getFileById(templateOf_(s.band)); } catch (err) { return failed_(ctx, s, done, folder, 'template', err); }
+      at('copy'); try { tpl = DriveApp.getFileById(templateOf_(s.band)); } catch (err) { return failed_(ctx, s, done, folder, 'template', err); } at('');
     }
     stage = 'folder';
     if (!folder) {
@@ -347,7 +347,7 @@ function apply_(ctx, s) {
       if (s.state === 'move') { at('move'); folder.moveTo(s.ayFolder); done.push('Folder moved to ' + it.ay); prog.move = true; }
       if (folder.getName() !== s.newFolderName && (s.gradeChanged || s.state === 'move')) { at('rename'); folder.setName(s.newFolderName); done.push('Folder renamed'); prog.rename = true; }
     }
-    ensureDescription_(folder, p);
+    at(''); ensureDescription_(folder, p);
     subs();
     if (!ctx.wantArc) { if (subErr) throw subErr; filing(); return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done); }
 
@@ -550,19 +550,19 @@ function pageClient_() {
     var lis = labels.map(function (t) { var li = document.createElement('li'), ic = document.createElement('span'), tx = document.createElement('span'); ic.className = 'ic'; ic.setAttribute('aria-hidden', 'true'); tx.textContent = t; li.appendChild(ic); li.appendChild(tx); ul.appendChild(li); return li; });
     var slow = document.createElement('p'); slow.className = 'slow';
     w.appendChild(bar); w.appendChild(ul); w.appendChild(slow);
-    var n = labels.length, st = labels.map(function () { return ''; }), k = 0, real = f.getAttribute('data-real') === '1', timer = 0;
+    var n = labels.length, st = labels.map(function () { return ''; }), k = 0, real = f.getAttribute('data-real') === '1';
     var paint = function () {
       var ticked = 0;
       for (var i = 0; i < n; i++) { if (st[i] === 'done' || st[i] === 'done est') ticked++; lis[i].className = st[i]; }
       var pct = Math.min(99, Math.round(1000 * (ticked + 0.5) / n) / 10); bar.setAttribute('aria-valuenow', String(pct)); fill.style.width = pct + '%';
     };
-    var tick = function () { if (k >= n - 1) return; st[k] = 'done est'; k++; st[k] = 'now'; paint(); timer = setTimeout(tick, 1200); };
+    var tick = function () { if (k >= n - 1) return; st[k] = 'done est'; k++; st[k] = 'now'; paint(); setTimeout(tick, 1200); };
     st[0] = 'now'; k = 0; paint();
     slow.textContent = real ? 'Getting the family’s uploads from the AIMS tab. Keep both tabs open.' : 'Usually under a minute. Keep this tab open.';
     var sent = function () { // the press goes to Google now
       slow.textContent = 'Usually under a minute. Keep this tab open.';
       if (real) { st[0] = 'done'; if (n > 1) { k = 1; st[1] = 'now'; } } paint();
-      if (n > (real ? 2 : 1)) timer = setTimeout(tick, 1200);
+      if (n > (real ? 2 : 1)) setTimeout(tick, 1200);
       setTimeout(function () { slow.textContent = 'Taking longer than usual: Google is still working on these steps. Keep this tab open; it finishes on its own.'; }, 30000);
     };
     if (!real) sent();
@@ -732,7 +732,7 @@ function madePage_(ctx, s, folder, arc, done) {
   if (arc) list.push(item_('ARC', arc.getName(), ctx.filled ? arcFilledNote_(ctx) : ''));
   if (fd) list.push(item_('Documents', fd.error ? 'Not all filed' : fd.filed.length ? fd.filed.length + ' filed from AIMS' : fd.already.length ? 'Already in Drive' : 'None filed',
     (fd.filed.length ? filedNames_(fd.filed) + '. ' : '') + (fd.error ? 'Google stopped part-way. Press Open in AIMS; it files only the rest.' : fd.not.length ? plural_(fd.not.length, 'upload') + ' not filed: press Open in AIMS to try again.' : '')));
-  else if (ctx.notesState || (p.docsAsk && p.docsRaw === '')) list.push(item_('Documents', p.docsAsk && p.docsRaw === '' ? 'Not brought from AIMS. Press Open in AIMS to file them.' : 'None in AIMS yet'));
+  else if (ctx.notesState || (p.step === 'make' && p.docsAsk && p.docsRaw === '')) list.push(item_('Documents', p.docsAsk && p.docsRaw === '' ? 'Not brought from AIMS. Press Open in AIMS to file them.' : 'None in AIMS yet'));
   if (ctx.notesState === 'nodocs') list.push(item_('Admissions notes', 'Waiting for documents', 'Written when you press Open in AIMS after the family uploads documents.'));
   if (ctx.notesState === 'writing') {
     var outs = ctx.notesPlan.skip.map(function (x) { return x.file.getName(); }), why = ctx.notesPlan.skip.some(function (x) { return x.why === 'medical'; }) ? 'parents’ and medical documents stay out' : 'parents’ documents stay out';
@@ -766,7 +766,7 @@ function notesJob_(arcId) { return { arc: arcId, token: tokenFor_('notes|' + arc
 function notesClient_(J) {
   var $ = function (id) { return document.getElementById(id); };
   var li = $('nwrite'), sub = $('nnote'), add = $('nadd'), steps = $('nsteps'), bar = li.querySelector('.bar'), fill = bar.firstElementChild;
-  var done = false, polls = 0, t0 = Date.now(), still = false, clock = 0;
+  var done = false, polls = 0, t0 = Date.now(), clock = 0, late = 0;
   var setBar = function (pct) { pct = Math.round(pct * 10) / 10; bar.setAttribute('aria-valuenow', String(pct)); fill.style.width = pct + '%'; };
   var grow = function () { if (done) return; var t = Math.min(120, (Date.now() - t0) / 1000), r = 1 - t / 120; setBar(90 * (1 - r * r)); };
   setBar(0); clock = setInterval(grow, 1000);
@@ -774,7 +774,7 @@ function notesClient_(J) {
   var link = function (t, href) { var a = document.createElement('a'); a.className = 'link'; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t; return a; };
   var poll = function () { if (done || polls++ > 80) return; google.script.run.withSuccessHandler(got).withFailureHandler(function () { setTimeout(poll, 30000); }).notesStatus(J.arc, J.token); };
   var retry = function () {
-    done = false; still = false; t0 = Date.now(); li.className = 'now'; sub.textContent = 'Usually 1 to 2 minutes.'; add.className = ''; bar.hidden = false; bar.className = 'bar'; setBar(0); clock = setInterval(grow, 1000);
+    done = false; polls = 0; t0 = Date.now(); arm(); li.className = 'now'; sub.textContent = 'Usually 1 to 2 minutes.'; add.className = ''; bar.hidden = false; bar.className = 'bar'; setBar(0); clock = setInterval(grow, 1000);
     google.script.run.withSuccessHandler(got).withFailureHandler(function () { setTimeout(poll, 15000); }).notesRetry(J.arc, J.token);
   };
   var got = function (r) {
@@ -788,11 +788,12 @@ function notesClient_(J) {
     if (s === 'nodocs') { stop(false); steps.outerHTML = '<span class="v">Waiting for documents</span><span class="note">Written when you press Open in AIMS after the family uploads documents.</span>'; return; }
     setTimeout(poll, 15000);
   };
-  setTimeout(function () {
+  var arm = function () { clearTimeout(late); late = setTimeout(function () {
     if (done) return; sub.textContent = 'Still writing. ';
     if (J.bg) { sub.textContent += 'You can close this tab: Google adds them to the ARC within about 10 minutes.'; li.className = 'now still'; }
     else { sub.textContent += 'Keep this tab open until they’re added. Background notes are off. '; sub.appendChild(link('Turn on background notes', J.check)); }
-  }, 90000);
+  }, 90000); };
+  arm();
   google.script.run.withSuccessHandler(got).withFailureHandler(function () { setTimeout(poll, 15000); }).notesNow(J.arc, J.token);
 }
 
@@ -807,7 +808,7 @@ function kindOf_(err) {
 function pressRows_(ctx, s, failKey, why) {
   var p = ctx.p, prog = ctx.prog || {}, plan = ctx.plan || plan_(ctx, s, p.step), rows = [], pending = [];
   var keys = plan.map(function (x) { return x.k; });
-  if (keys.indexOf(failKey) < 0) { var first = plan.filter(function (x) { return prog[x.k] !== true; })[0]; failKey = first ? first.k : ''; }
+  if (keys.indexOf(failKey) < 0 || prog[failKey] === true) { var first = plan.filter(function (x) { return prog[x.k] !== true; })[0]; failKey = first ? first.k : ''; }
   if (p.docsAsk && p.ref && p.step === 'make') rows.push(step_(p.docsRaw !== '' ? 'done' : 'nd', getLabel_(p), p.docsRaw !== '' ? '' : 'Not done'));
   plan.forEach(function (x) {
     if (prog[x.k] === true) { rows.push(step_('done', x.t)); return; }
@@ -822,7 +823,7 @@ function madeSubs_(ctx) { // D106: a failure part-way still names the subfolders
   var m = (ctx.done || []).filter(function (t) { return /^Subfolders (made|added): /.test(t); })[0];
   return m ? m + '. ' : '';
 }
-function failPage_(ctx, s, title, failKey, why, extra, actions, primaryTry) {
+function failPage_(ctx, s, title, failKey, why, extra, actions) {
   var p = ctx.p, r = pressRows_(ctx, s, failKey, why);
   return page_(title, factsOf_(p), [r.list].concat(extra || []), actions(r.pending));
 }
