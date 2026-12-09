@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.18.0
+// @version      1.19.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -36,7 +36,7 @@
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: false } };
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true } }; // D111: filing on live, Liang 9 Dec 2026
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;
@@ -2455,7 +2455,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       Object.keys(fileUi.refs).forEach(k => { if (Date.now() - fileUi.refs[k].t > 15 * 60000) delete fileUi.refs[k]; });
       fileUi.refs[ref] = { app: app, t: Date.now(), tab: tab };
       paintIrisTab(tab, ['done', 'now', '']); // the reading has really ended
-      const f = { step: 'file', aims: location.hostname, appId: app, fullName: fullName, ref: ref, docs: JSON.stringify(res.docs) };
+      const f = { step: 'file', aims: location.hostname, appId: app, fullName: fullName, ref: ref, link: driveAddress(link), docs: JSON.stringify(res.docs) }; // D111: link = Other 1, used only when Iris made no folder
       const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
       document.body.append(form); form.submit(); form.remove(); // the data stays in no element of the page
       forceRender();

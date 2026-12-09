@@ -32,7 +32,10 @@
  * parents' or medical documents), asks Claude (one call, structured JSON) and writes the admissions notes and, if blank, the current
  * grade, only into a cell that still holds Iris's own waiting text. The result page starts the job at once (google.script.run);
  * a 5-minute trigger (notesTick, turned on from the check page) finishes it when the tab is closed. The queue in Script Properties
- * holds ids, agent, resident status and dates only. Notes run only on sites with notes: true (the test site for now).
+ * holds ids, agent, resident status and dates only. Notes run only on sites with notes: true (both sites since 9 Dec 2026, D111).
+ *
+ * D111: Open also sends Other 1's address as `link`. When no Iris case folder exists (a folder made by hand before Iris), nothing is
+ * filed and the page sends the tab to that folder (a plain Drive folder address only), so Open still opens the family's folder.
  *
  * Safety: details come by POST, never in a URL; logs carry the App ID and an error kind only, never a name, Applicant ID or
  * date of birth; names are written to the sheet as text; one script lock stops a double click making two folders.
@@ -63,8 +66,8 @@ var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
 // Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
 var SITES = {
-  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications', notes: true }, // D109: notes on the test site only (R10)
-  'iss.aimsapp.com': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } // live AIMS (D104, Liang's card 8 Dec 2026)
+  'isstest.aimsapp.com': { root: SANDBOX_ID, label: 'Iris test – 1. Applications', notes: true }, // D109 notes; live too since D111
+  'iss.aimsapp.com': { root: APPLICATIONS_ID, label: '2. Admissions Ops', notes: true } // live AIMS (D104; notes on, D111, Liang 9 Dec 2026)
 };
 function siteOf_(host) { return Object.prototype.hasOwnProperty.call(SITES, host) ? SITES[host] : null; }
 
@@ -104,7 +107,13 @@ function readParams_(e) {
     gender: fact_(s('gender')), nationality: fact_(s('nationality')), residentStatus: fact_(s('residentStatus')), agent: fact_(s('agent')),
     startDate: parseDob_(s('startDate').trim(), 2000) ? s('startDate').trim() : '',
     // live fix 9 Dec 2026 (APP100035): the uploads stay in the AIMS tab; the press asks for them, so no page carries them
-    docsAsk: s('docsAsk') === '1', uploads: /^\d{1,3}$/.test(s('uploads')) ? Number(s('uploads')) : 0 };
+    docsAsk: s('docsAsk') === '1', uploads: /^\d{1,3}$/.test(s('uploads')) ? Number(s('uploads')) : 0,
+    link: folderLink_(s('link')) }; // D111: Other 1, rebuilt as a plain folder address, or ''
+}
+// D111: a Drive folder address as people paste it (…/drive/folders/<id>, …/drive/u/0/folders/<id>, ?usp=sharing) -> FOLDER_URL + id, else ''
+function folderLink_(v) {
+  var m = /^https:\/\/drive\.google\.com\/(?:drive\/(?:u\/\d{1,2}\/)?)?folders\/([A-Za-z0-9_-]{10,})\/?(?:[?#][^\s"'<>]*)?$/.exec(String(v || '').trim());
+  return m ? FOLDER_URL + m[1] : '';
 }
 function fact_(v) { v = String(v || '').replace(/\s+/g, ' ').trim(); return /^-+\s*select\s*-+$/i.test(v) ? '' : v.slice(0, 120); }
 
@@ -917,6 +926,11 @@ function file_(p) {
   var filed = [], already = [], fresh = [], subsMade = [], folder = null;
   try {
     var hits = withRecorded_(findCaseFolders_(apps, p.appId), apps, p.appId);
+    if (!hits.length && p.link) { // D111: a folder made by hand before Iris: file nothing, open that folder as a plain Open would
+      log_(p, 'file:hand-folder');
+      return page_('Nothing filed', facts, [para_('Iris found no folder named [' + p.appId + '] in ' + p.site.label + ', so the AIMS documents were not filed. Opening the folder in AIMS’s Google Drive field…'),
+        para_('Iris files documents only into folders made with Generate.')], [openLink_(p.link, 'Open folder', true)], sendFiled_(p, [], [], p.link));
+    }
     if (!hits.length) { log_(p, 'file:no-folder'); return page_('No folder yet', facts, [para_('There is no folder for ' + p.appId + ' in ' + p.site.label + ', so nothing was filed.'), para_('Generate the folder first in AIMS, then press Open again.')], []); }
     if (hits.length > 1) {
       log_(p, 'file:several-folders');
@@ -1011,6 +1025,8 @@ function wFail_(why) { return 'Iris couldn’t write these notes (' + why + '). 
 var W_FAIL_RE_ = /^Iris couldn[’']t write these notes \((.+)\)\. Press Open in AIMS to try again, or write them yourself\.$/;
 var NO_KEY_ = 'the API key isn’t set up';
 var MEDICAL_RE_ = /category (Medical Report|Relevant medical, psychoeducation)/i;
+// D111 (live): a file added to Drive by hand has no AIMS category, so its name is checked; a medical scan with a plain name still goes
+var MEDICAL_NAME_RE_ = /medical|health|psych|diagnos|therap|clinic|hospital|doctor|vaccin|immuni|allerg|speech|occupational|neuro|adhd|autism|\bASD\b|learning support|educational (needs|assessment)|\bIEP\b|evaluation/i;
 var IMAGE_TYPES_ = { 'image/jpeg': 1, 'image/png': 1, 'image/gif': 1, 'image/webp': 1 };
 
 function props_() { return PropertiesService.getScriptProperties(); }
@@ -1079,6 +1095,7 @@ function notesPlan_(folder) {
     filesUnder_(sub).forEach(function (f) {
       var d = f.getDescription() || '';
       if (MEDICAL_RE_.test(d)) skip.push({ file: f, why: 'medical' });
+      else if (!/^AIMS row /.test(d) && MEDICAL_NAME_RE_.test(f.getName())) skip.push({ file: f, why: 'medical' }); // D111: added by hand, medical by its name
       else if (/^AIMS row \S+ \(filed by Iris from AIMS\)/.test(d)) skip.push({ file: f, why: 'uncategorised' }); // review B2: filed before D109, category unknown
       else send.push(f);
     });
