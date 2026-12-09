@@ -127,9 +127,15 @@ function p_docs_(q) {
   var seen = {}, out = [];
   list.forEach(function (d) {
     if (!d || typeof d !== 'object') return;
-    var row = String(d.row == null ? '' : d.row).trim(); if (!ROW_ID_.test(row) || seen[row]) return; seen[row] = 1;
+    var row = String(d.row == null ? '' : d.row).trim(); if (!ROW_ID_.test(row)) return;
+    // D113: one entry per file. A Folder row can hold several files: file is then each link's own id (its strRefID), and the row
+    // id when the row has one link (so ids kept before D113 still hold); media is always the link's strRefID. A post from an older
+    // userscript has neither, so the row id stands for its one file. A file id that is sent but not a GIDA id is not filed.
+    var fileId = d.file == null ? row : String(d.file).trim(); if (!ROW_ID_.test(fileId)) return;
+    var media = String(d.media == null ? '' : d.media).trim(); if (!ROW_ID_.test(media)) media = fileId !== row ? fileId : '';
+    if (seen[fileId]) return; seen[fileId] = 1;
     var str = function (v) { return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); };
-    out.push({ row: row, subject: str(d.subject), category: str(d.category), name: str(d.name), type: str(d.type), size: Number(d.size) || 0,
+    out.push({ row: row, file: fileId, media: media, subject: str(d.subject), category: str(d.category), name: str(d.name), type: str(d.type), size: Number(d.size) || 0,
       state: DOC_STATES_.hasOwnProperty(d.state) ? d.state : 'unreadable', data: d.state === 'file' && typeof d.data === 'string' ? d.data : '' });
   });
   return out;
@@ -894,15 +900,40 @@ function typeOf_(d) {
   var m = /\.([A-Za-z0-9]{1,5})$/.exec(d.name || ''); return m && TYPES_[m[1].toLowerCase()] || 'application/octet-stream';
 }
 var plural_ = function (n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); };
-// every row ID in a live file's description anywhere under the case folder (any depth, binned items skipped)
+// D113: a filed copy's description. "AIMS row <row>, file <the link's strRefID>"; before D113 (or from an older userscript) only
+// "AIMS row <row>". filedRows_ reads this shape; notesPlan_'s pre-D109 check (no category) does not match the new one.
+var FILED_NEW_RE_ = /^AIMS row (GIDA[0-9A-Za-z]+), file (GIDA[0-9A-Za-z]+)\b/;
+var FILED_OLD_RE_ = /^AIMS row (GIDA[0-9A-Za-z]+) \(filed by Iris/;
+function filedDesc_(d) { return 'AIMS row ' + d.row + (d.media ? ', file ' + d.media : '') + ' (filed by Iris from AIMS; category ' + (d.category || 'none') + ')'; }
+// What is filed anywhere under the case folder (any depth, binned items skipped): the file id of each copy filed since D113; the row
+// id of each older copy (also kept in legacy, as it stands for one file of a row that may now hold several); any GIDA id in another
+// description (written by hand).
 function filedRows_(folder) {
-  var rows = {}, stack = [folder], guard = 0;
+  var rows = {}, legacy = [], stack = [folder], guard = 0;
   while (stack.length && guard++ < 500) {
     var f = stack.pop();
-    live_(f.getFiles()).forEach(function (x) { var d = x.getDescription() || ''; var m = d.match(/GIDA[0-9A-Za-z]+/g); if (m) m.forEach(function (r) { rows[r] = 1; }); });
+    live_(f.getFiles()).forEach(function (x) {
+      var d = x.getDescription() || '', m;
+      if ((m = FILED_NEW_RE_.exec(d))) rows[m[2]] = 1;
+      else if ((m = FILED_OLD_RE_.exec(d))) { rows[m[1]] = 1; legacy.push({ row: m[1], name: x.getName(), size: x.getSize(), f: x, desc: d }); }
+      else (d.match(/GIDA[0-9A-Za-z]+/g) || []).forEach(function (r) { rows[r] = 1; });
+    });
     live_(f.getFolders()).forEach(function (x) { stack.push(x); });
   }
-  return rows;
+  return { ids: rows, legacy: legacy };
+}
+// D113: an older copy ("AIMS row <row>" only) of a row that now holds several files stands for the posted file of that row with the
+// same name and size, else the same size (renamed in Drive), else the same name; it counts only when that file was read whole this
+// time, so a file not read this time is never taken for it. The match is written onto the copy (", file <id>"), so it is decided once; if that write fails it still counts for this press.
+function claimLegacy_(docs, legacy, have) {
+  legacy.forEach(function (L) {
+    var mine = docs.filter(function (d) { return d.row === L.row && d.file !== d.row && !have[d.file]; }); if (!mine.length) return;
+    var hit = mine.filter(function (d) { return d.name === L.name && d.size === L.size; })[0] || mine.filter(function (d) { return d.size === L.size; })[0] ||
+      mine.filter(function (d) { return d.name && d.name === L.name; })[0];
+    if (!hit || hit.state !== 'file') return; // the copy's file wasn't read whole this time: decide when it is
+    have[hit.file] = 1;
+    try { L.f.setDescription(L.desc.replace(/^AIMS row GIDA[0-9A-Za-z]+/, function (x) { return x + ', file ' + hit.media; })); } catch (e) { /* matched again next press */ }
+  });
 }
 // the case folder's subfolder by name (D106 match), made when missing; subfolders made in the last 10 minutes come from the cache
 function subFolder_(folder, name, appId, made) {
@@ -974,23 +1005,24 @@ function file_(p) {
 // D107/D108 filing, shared by Open (file_) and Generate (D109 R2a). Fills the four lists as it goes, so a failure part-way still
 // reports what was filed. Runs inside the caller's script lock.
 function fileDocs_(p, folder, filed, already, fresh, subsMade) {
-    var have = filedRows_(folder);
+    var found = filedRows_(folder), have = found.ids;
     var cached = recalled_('rows:' + folder.getId()) || '';
     cached.split(',').forEach(function (pair) { // filed in the last 10 minutes (Drive's listing can lag)
       var kv = pair.split(':'); if (kv.length !== 2 || have[kv[0]]) return;
       try { if (!DriveApp.getFileById(kv[1]).isTrashed()) have[kv[0]] = 1; } catch (e) { /* binned or gone */ }
     });
+    claimLegacy_(p.docs, found.legacy, have);
     p.docs.forEach(function (d) {
       if (d.state !== 'file') return;
-      if (have[d.row]) { already.push(d); return; }
+      if (have[d.file] || (d.media && have[d.media])) { already.push(d); return; }
       var bytes = Utilities.base64Decode(d.data || '');
       if (bytes.length !== d.size) { d.state = 'unreadable'; return; } // cut short on the way: not filed
       var idx = subIndexOf_(d.category); var subName = SUBFOLDERS[idx < 0 ? 3 : idx];
       var sub = subFolder_(folder, subName, p.appId, subsMade);
       var name = (d.name || ('AIMS document ' + d.row)).slice(0, 250);
       var file = sub.createFile(Utilities.newBlob(bytes, typeOf_(d), name));
-      try { file.setDescription('AIMS row ' + d.row + ' (filed by Iris from AIMS; category ' + (d.category || 'none') + ')'); } catch (err) { try { file.setTrashed(true); } catch (e2) { /* left without a row ID */ } throw err; }
-      have[d.row] = 1; cached = (cached ? cached + ',' : '') + d.row + ':' + file.getId(); remember_('rows:' + folder.getId(), cached);
+      try { file.setDescription(filedDesc_(d)); } catch (err) { try { file.setTrashed(true); } catch (e2) { /* left without a row ID */ } throw err; }
+      have[d.file] = 1; cached = (cached ? cached + ',' : '') + (d.media || d.file) + ':' + file.getId(); remember_('rows:' + folder.getId(), cached);
       filed.push({ d: d, sub: subName }); if (idx < 0) fresh.push(d);
     });
 }
@@ -998,7 +1030,7 @@ function fileDocs_(p, folder, filed, already, fresh, subsMade) {
 // links. With goUrl, the page then asks that tab to move this one to the folder, and tries itself (Google's frame may refuse).
 function sendFiled_(p, filed, already, goUrl) {
   if (!p.ref) return goUrl ? 'setTimeout(function(){try{window.top.location.href=' + JSON.stringify(goUrl) + ';}catch(x){}},2000);' : '';
-  var M = { type: 'iris-drive-filed', ref: p.ref, appId: p.appId, filed: filed.map(function (x) { return x.d.row; }), already: already.map(function (d) { return d.row; }) };
+  var M = { type: 'iris-drive-filed', ref: p.ref, appId: p.appId, filed: filed.map(function (x) { return x.d.file; }), already: already.map(function (d) { return d.file; }) };
   var js = '(function(){var O=' + JSON.stringify('https://' + p.aims) + ',M=' + JSON.stringify(M).replace(/</g, '\\u003c') + ';' +
     'var send=function(m){try{var w=window.top.opener;if(w)w.postMessage(m,O);}catch(x){}};send(M);';
   if (goUrl) js += 'setTimeout(function(){send(' + JSON.stringify({ type: 'iris-drive-go', ref: p.ref, folder: goUrl }).replace(/</g, '\\u003c') + ');},1500);' +

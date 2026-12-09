@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.19.1
+// @version      1.19.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2331,7 +2331,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const t = val(oth1()); if (!t) { forceRender(); return; }
     if (fileUi.busy) return; // still reading the last Open's documents
     const app = val(A('txtAppID')()); driveUi.fileNote = null;
-    const fresh = app && FILING ? folderRows().filter(r => knownRows(app).indexOf(r.row) < 0) : [];
+    const fresh = app && FILING ? folderRows().filter(r => knownRows(app).indexOf(r.file) < 0) : [];
     if (!fresh.length) { window.open(driveAddress(t), '_blank', 'noopener'); forceRender(); return; }
     fileDocs(app, t, fresh);
   }
@@ -2350,16 +2350,24 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const all = knownRows(app); ids.forEach(x => { if (typeof x === 'string' && ROW_ID.test(x) && all.indexOf(x) < 0) all.push(x); });
     try { localStorage.setItem(memKey(app), JSON.stringify(all)); } catch (e) { /* the next Open re-sends; the web app files nothing twice */ }
   }
-  // the application's Folder grid (in the page at load, no tab click needed): rows with a Download link, in grid order, each once
+  // the application's Folder grid (in the page at load, no tab click needed): one entry per Download link, in grid order, each once.
+  // D113: a row can hold several files (a report per term, an IC's front and back), each link with its own id (strRefID). A row
+  // with one link keeps the row id as its file id (as filed before D113); a row with several uses each link's strRefID. media is
+  // always the link's strRefID, so the web app knows the file again if its row later gains or loses a file.
   function folderRows() {
     const t = $('[id$="_CtrlAppFolderList1_GVResultAppFolder_DXMainTable"]'); if (!t) return [];
     const cell = (c) => (c ? c.textContent || '' : '').replace(/\s+/g, ' ').trim(); const seen = {}; const out = [];
     t.querySelectorAll('tr.dxgvDataRow').forEach(tr => {
       if (tr.closest('table') !== t || tr.cells.length < 6) return;
-      const id = cell(tr.cells[2]); const a = tr.cells[5].querySelector('a[href]'); if (!a || !ROW_ID.test(id) || seen[id]) return;
-      let u; try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { return; }
-      if (u.origin !== location.origin || !/\/downloadfile\/downloadfile\.aspx$/i.test(u.pathname)) return;
-      seen[id] = 1; out.push({ row: id, subject: cell(tr.cells[3]), category: cell(tr.cells[4]), url: u.href, link: cell(a) });
+      const id = cell(tr.cells[2]); if (!ROW_ID.test(id)) return;
+      const links = Array.from(tr.cells[5].querySelectorAll('a[href]')).map(a => {
+        let u; try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { return null; }
+        return u.origin === location.origin && /\/downloadfile\/downloadfile\.aspx$/i.test(u.pathname) ? { a, u } : null;
+      }).filter(Boolean);
+      links.forEach(({ a, u }, n) => {
+        const media = (u.searchParams.get('strRefID') || '').trim(); const file = links.length === 1 ? id : media; if (!ROW_ID.test(file) || seen[file]) return;
+        seen[file] = 1; out.push({ row: id, file, media: ROW_ID.test(media) ? media : '', n, subject: cell(tr.cells[3]), category: cell(tr.cells[4]), url: u.href, link: cell(a) });
+      });
     });
     return out;
   }
@@ -2379,7 +2387,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     let timer = 0;
     for (const r of rows) {
       clearTimeout(timer);
-      const d = { row: r.row, subject: r.subject, category: r.category, name: r.link, type: '', size: 0, state: 'unreadable' }; docs.push(d);
+      const d = { row: r.row, file: r.file, media: r.media, n: r.n, subject: r.subject, category: r.category, name: r.link, type: '', size: 0, state: 'unreadable' }; docs.push(d);
       let res; const stop = new AbortController(); timer = setTimeout(() => stop.abort(), FETCH_WAIT_MS); // a stalled download is listed, not waited on for ever
       try { res = await fetch(r.url, { credentials: 'same-origin', signal: stop.signal }); } catch (e) { clearTimeout(timer); continue; }
       const ct = res.headers.get('content-type') || '', cd = res.headers.get('content-disposition') || '';
@@ -2516,7 +2524,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     // D109 R2a: on a site that files, the family's uploads not yet filed go with Generate, so the notes have documents to read.
     // Live fix 9 Dec 2026 (APP100035): Google won't show a page carrying many MB, so the uploads stay here; the Google tab's
     // Generate press asks for them ("iris-drive-docs-ask") and this tab answers once they are read.
-    const known = FILING ? knownRows(f.appId) : []; const rows = FILING ? folderRows().filter(r => known.indexOf(r.row) < 0) : [];
+    const known = FILING ? knownRows(f.appId) : []; const rows = FILING ? folderRows().filter(r => known.indexOf(r.file) < 0) : [];
     if (rows.length) {
       f.docsAsk = '1'; f.uploads = String(rows.length);
       Object.keys(genDocs).forEach(k => { if (Date.now() - genDocs[k].t > 15 * 60000) delete genDocs[k]; });
