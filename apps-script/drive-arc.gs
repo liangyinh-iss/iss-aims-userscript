@@ -46,7 +46,7 @@ var TEMPLATE_6_12 = '1DJEf0yyM8xC8bSKWfs_7Zmfl4P-5nGYznXFvhYSJktM'; // ARC templ
 var EXEC_URL = ''; // leave empty unless the page's buttons post to a /dev address: then paste the deployment's /exec address here
 var LOCK_WAIT_MS = 8000;
 var TOKEN_DAYS = 2; // a button's code works on the day its page was shown and the next
-var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1, file: 1, bgon: 1, bgoff: 1 };
+var STEPS = { preview: 1, make: 1, rename: 1, move: 1, selftest: 1, file: 1, bgon: 1, bgoff: 1, notes: 1 }; // notes: D114 rewrite from AIMS
 var GRADES = ['K1', 'K2', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 var MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -79,9 +79,11 @@ function doPost(e) {
     if (p.step === 'bgon' || p.step === 'bgoff') { if (tokenOk_(p.token, 'background') && isOwner_()) setBackground_(p.step === 'bgon'); return accessCheck_(); }
     if (!p.site) { log_(p, 'unknown-site'); return page_('Nothing made', '', [para_('This AIMS site is not set up for Google Drive, so nothing was made. Ask Claude to add it.')], []); }
     if (p.step === 'file') return file_(p);
+    if (p.step === 'notes') return rewrite_(p); // D114: Rewrite admissions notes, from the link beside AIMS's ARC field
     return run_(p);
   } catch (err) {
     log_(p, 'unexpected', err);
+    if (p.step === 'notes') return page_('Couldn’t finish', factsOf_(p), [para_('Something went wrong on Google’s side, so the notes may not have been rewritten. Press Rewrite admissions notes in AIMS again. If the notes box already says Iris is writing them, Iris finishes them on its own.')], [closeRewrite_]); // D114 review S1
     return page_('Couldn’t finish', factsOf_(p), [para_('Something went wrong on Google’s side. Nothing more was changed. Try again; it makes only what is missing.')],
       [tryAgain_(p, true)]);
   }
@@ -101,6 +103,7 @@ function readParams_(e) {
   return { step: STEPS.hasOwnProperty(step) ? step : '', rawStep: step, appId: s('appId').trim().toUpperCase(), applicantId: s('applicantId').trim(),
     fullName: s('fullName').replace(/^\s+|\s+$/g, ''), dob: s('dob').trim(), intake: s('intake').trim(), token: s('token').trim(), seen: s('seen').trim(),
     ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref').trim()) ? s('ref').trim() : '', // the AIMS tab's one-time code for the links it gets back (D103)
+    arcId: /^[A-Za-z0-9_-]{20,100}$/.test(s('arcId').trim()) ? s('arcId').trim() : '', // D114: the ARC id from AIMS's Other 2 link
     docs: p_docs_(q), docsRaw: p_docs_(q) ? String(q.docs) : '', pick: s('pick') === '1', folder: s('folder') === '1', arc: s('arc') === '1',
     aims: siteOf_(s('aims').trim()) ? s('aims').trim() : '', site: siteOf_(s('aims').trim()), // D104: the AIMS site, only if listed
     // D109: AIMS's own display texts, read at the click; '' when AIMS has none (agent '' = Direct)
@@ -751,14 +754,7 @@ function madePage_(ctx, s, folder, arc, done) {
     (fd.filed.length ? filedNames_(fd.filed) + '. ' : '') + (fd.error ? 'Google stopped part-way. Press Open in AIMS; it files only the rest.' : fd.not.length ? plural_(fd.not.length, 'upload') + ' not filed: press Open in AIMS to try again.' : '')));
   else if (ctx.notesState || (p.step === 'make' && p.docsAsk && p.docsRaw === '')) list.push(item_('Documents', p.docsAsk && p.docsRaw === '' ? 'Not brought from AIMS. Press Open in AIMS to file them.' : 'None in AIMS yet'));
   if (ctx.notesState === 'nodocs') list.push(item_('Admissions notes', 'Waiting for documents', 'Written when you press Open in AIMS after the family uploads documents.'));
-  if (ctx.notesState === 'writing') {
-    var outs = ctx.notesPlan.skip.map(function (x) { return x.file.getName(); }), why = ctx.notesPlan.skip.some(function (x) { return x.why === 'medical'; }) ? 'parents’ and medical documents stay out' : 'parents’ documents stay out';
-    list.push('<div><small>Admissions notes</small>' + stepList_([
-      step_('done', 'Read ' + plural_(ctx.notesPlan.send.length, 'document'), outs.length ? 'Not sent to Claude: ' + outs.join(', ') + ' (' + why + ').' : ''),
-      '<li class="now" id="nwrite"><span class="ic" aria-hidden="true"></span><span>Write the notes with Claude<span class="sub" id="nnote">Usually 1 to 2 minutes.</span>' + BAR_HTML_ + '</span></li>',
-      '<li id="nadd"><span class="ic" aria-hidden="true"></span><span>Add them to the ARC</span></li>'], ' id="nsteps"') + '</div>');
-    script = '(' + notesClient_.toString() + ')(' + JSON.stringify(notesJob_(ctx.notesArc)).replace(/</g, '\\u003c') + ');';
-  }
+  if (ctx.notesState === 'writing') { list.push(notesBlock_(ctx.notesPlan)); script = notesScript_(ctx.notesArc); }
   log_(p, 'ok:' + s.state + (ctx.notesState ? ':notes-' + ctx.notesState : ''));
   return page_(title, factsOf_(p), [items_(list), s.state === 'confirm' || !done.length ? '' : steps_(done, [])],
     arc ? [openLink_(arc.getUrl(), 'Open ARC', true), openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : [openLink_(FOLDER_URL + folder.getId(), 'Open folder', true), copyLink_(FOLDER_URL + folder.getId())],
@@ -779,6 +775,18 @@ function fileOnGenerate_(ctx, folder) {
 }
 // The result page starts the notes job at once and learns the outcome; after 90 s it says whether the tab may close (D109 R3).
 // D110 R6: the three steps change only on what the server says; the Write bar fills towards about 90% over 2 minutes and shows 100% only when done.
+// The notes progress block of the Generate result page, also shown after a rewrite (D114)
+function notesSkipNote_(plan) {
+  var outs = plan.skip.map(function (x) { return x.file.getName(); }), why = plan.skip.some(function (x) { return x.why === 'medical'; }) ? 'parents’ and medical documents stay out' : 'parents’ documents stay out';
+  return outs.length ? 'Not sent to Claude: ' + outs.join(', ') + ' (' + why + ').' : '';
+}
+function notesBlock_(plan) {
+  return '<div><small>Admissions notes</small>' + stepList_([
+    step_('done', 'Read ' + plural_(plan.send.length, 'document'), notesSkipNote_(plan)),
+    '<li class="now" id="nwrite"><span class="ic" aria-hidden="true"></span><span>Write the notes with Claude<span class="sub" id="nnote">Usually 1 to 2 minutes.</span>' + BAR_HTML_ + '</span></li>',
+    '<li id="nadd"><span class="ic" aria-hidden="true"></span><span>Add them to the ARC</span></li>'], ' id="nsteps"') + '</div>';
+}
+function notesScript_(arcId) { return '(' + notesClient_.toString() + ')(' + JSON.stringify(notesJob_(arcId)).replace(/</g, '\\u003c') + ');'; }
 function notesJob_(arcId) { return { arc: arcId, token: tokenFor_('notes|' + arcId, 0), bg: backgroundState_().on, check: execUrl_() }; }
 function notesClient_(J) {
   var $ = function (id) { return document.getElementById(id); };
@@ -1072,10 +1080,15 @@ function cellOf_(ss, at) {
 }
 // the one cell in the ARC whose whole text is `text` (or matches re), or null
 function irisCell_(ss, probe, test) {
+  var named = namedCell_(ss, NOTES_RANGE_); // D114: an ARC with the named range uses only that cell, so a stray copy of the text elsewhere is never taken
+  if (named) return !named.getFormula() && test(String(named.getValue())) ? named : null;
   var hits = ss.createTextFinder(probe).findAll();
   for (var i = 0; i < hits.length; i++) { var v = String(hits[i].getValue()); if (!hits[i].getFormula() && test(v)) return hits[i]; }
   return null;
 }
+// D114: the notes and current-grade cells by the named ranges both templates carry (they move with inserted rows); null when absent
+var NOTES_RANGE_ = 'admissions_notes', GRADE_RANGE_ = 'current_grade';
+function namedCell_(ss, name) { try { var r = ss.getRangeByName(name); return r ? r.getCell(1, 1) : null; } catch (e) { return null; } }
 var isWriting_ = function (v) { return v === W_WRITING_; };
 var isNoDocs_ = function (v) { return v === W_NODOCS_; };
 var isFail_ = function (v) { return W_FAIL_RE_.test(v); };
@@ -1086,14 +1099,17 @@ function startNotes_(ctx, folder, arc) {
   if (!ctx.notes) return;
   try {
     var arcId = arc.getId();
-    props_().setProperty('arc:' + arcId, JSON.stringify({ app: p.appId, folder: folder.getId(), host: p.aims, agent: p.agent, res: p.residentStatus,
-      start: p.startDate, grade: ctx.it.label, cg: ctx.gradeCell || null }));
-    var plan = notesPlan_(folder), cell = cellOf_(SpreadsheetApp.openById(arcId), ctx.filledCell);
+    saveArcInfo_(arcId, p, folder, ctx.it.label, ctx.gradeCell || null);
+    var ss = SpreadsheetApp.openById(arcId), plan = notesPlan_(folder), cell = namedCell_(ss, NOTES_RANGE_) || cellOf_(ss, ctx.filledCell);
     if (!cell) return;
     ctx.notesPlan = plan; ctx.notesArc = arcId;
     if (!plan.send.length) { cell.setValue(W_NODOCS_); ctx.notesState = 'nodocs'; return; } // E221: Open queues it later (R7)
     cell.setValue(W_WRITING_); queueJob_(arcId); ctx.notesState = 'writing';
   } catch (err) { log_(p, 'notes:start-failed', err); ctx.notesState = null; }
+}
+// what the notes job knows about an ARC: the application, its case folder, and AIMS's facts at the last Generate or rewrite
+function saveArcInfo_(arcId, p, folder, grade, cg) {
+  props_().setProperty('arc:' + arcId, JSON.stringify({ app: p.appId, folder: folder.getId(), host: p.aims, agent: p.agent, res: p.residentStatus, start: p.startDate, grade: grade, cg: cg }));
 }
 function queueJob_(arcId) { props_().setProperty('job:' + arcId, JSON.stringify({ tries: 0, lease: 0, at: Date.now() })); }
 
@@ -1328,8 +1344,11 @@ function jobTargets_(arcId, info) {
   var arc, folder; try { arc = DriveApp.getFileById(arcId); folder = DriveApp.getFolderById(info.folder); } catch (e) { return null; }
   if (arc.isTrashed() || folder.isTrashed()) return null;
   if (!live_(arc.getParents()).some(function (x) { return x.getId() === info.folder; })) return null; // moved to "Old" or elsewhere
-  var up = live_(folder.getParents()), ok = up.some(function (x) { return x.getId() === site.root || live_(x.getParents()).some(function (y) { return y.getId() === site.root; }); });
-  return ok ? { arc: arc, folder: folder } : null;
+  return underRoot_(folder, site.root) ? { arc: arc, folder: folder } : null;
+}
+// the case folder sits in the site's root or in a year folder in it
+function underRoot_(folder, root) {
+  return live_(folder.getParents()).some(function (x) { return x.getId() === root || live_(x.getParents()).some(function (y) { return y.getId() === root; }); });
 }
 function runJob_(arcId) {
   var info = readJson_('arc:' + arcId);
@@ -1378,8 +1397,9 @@ function finishJob_(arcId, job, res) {
     if (res.nodocs) { cell.setValue(W_NODOCS_); return { state: 'nodocs' }; }
     if (!res.done) { var why = res.why + (res.retry ? ' after ' + NOTES_TRIES + ' tries' : ''); cell.setValue(wFail_(why)); return { state: 'failed', reason: why }; }
     cell.setValue(res.note);
-    if (res.grade && info && info.cg) { // R5: only into a blank current-grade cell
-      var g = cellOf_(ss, info.cg); if (g && String(g.getValue()).trim() === '' && !g.getFormula()) g.setValue(/^\d{1,2}$/.test(res.grade) ? 'Grade ' + Number(res.grade) : res.grade);
+    var g = res.grade ? namedCell_(ss, GRADE_RANGE_) || (info && info.cg ? cellOf_(ss, info.cg) : null) : null; // D114: named range, then the recorded place
+    if (g) { // R5: only into a blank current-grade cell
+      if (String(g.getValue()).trim() === '' && !g.getFormula()) g.setValue(/^\d{1,2}$/.test(res.grade) ? 'Grade ' + Number(res.grade) : res.grade);
     }
     SpreadsheetApp.flush();
     return { state: 'done' };
@@ -1552,4 +1572,85 @@ function sha256_(text) {
     for (j = 0; j < 8; j++) H[j] = (H[j] + a[j]) | 0;
   }
   return H.map(function (x) { return ('00000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
+}
+
+
+// ============================== D114: Rewrite admissions notes from AIMS ==============================
+// The link beside AIMS's ARC field (Other 2) posts step=notes. The first answer is one confirm page and writes nothing. Its press keeps
+// the cell's text as a cell note, puts Iris's waiting text in, and queues the same notes job Generate queues (runJob_ -> writeNotes_ ->
+// finishJob_), so the documents are read again and nothing here calls Claude. Brief proposals/aims-rewrite-notes.md.
+var REWRITE_FIELDS_ = ['appId', 'fullName', 'intake', 'aims', 'arcId', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate'];
+function seenOf_(text) { return sha256_(String(text)).slice(0, 16); } // the notes the confirm page saw
+function rewriteCode_(p) { return 'rewrite|' + p.appId + '|' + p.arcId + '|' + p.aims; }
+var closeRewrite_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close without rewriting</button>';
+function rewrite_(p) {
+  var facts = factsOf_(p);
+  var no = function (why, text) { log_(p, 'rewrite:no:' + why); return page_('Notes not rewritten', facts, [para_(text)], [closeRewrite_]); };
+  if (!/^APP\d+$/.test(p.appId)) return no('app', 'AIMS didn’t send an App ID, so nothing was changed.');
+  if (!p.site.notes) return no('off', 'Admissions notes are off for this AIMS site, so nothing was changed.');
+  if (!props_().getProperty('ANTHROPIC_API_KEY')) return no('key', 'The Claude API key isn’t set up, so nothing was changed. In the Apps Script editor: Project Settings › Script properties › ANTHROPIC_API_KEY.');
+  var t = rewriteTarget_(p); if (t.why) return no(t.kind, t.why);
+  var plan = notesPlan_(t.folder);
+  if (!plan.send.length) return no('nodocs', 'No documents in the Drive folder yet. Press Open in AIMS to file them first.');
+  if (!tokenOk_(p.token, rewriteCode_(p))) return rewriteConfirm_(p, t, plan);
+  var lock = lockOr_(10000); if (!lock) return no('busy', 'Iris is busy with another job. Nothing was changed. Wait a few seconds, then press Rewrite admissions notes in AIMS again.');
+  var kept = false, already = false;
+  try {
+    t = rewriteTarget_(p); if (t.why) return no(t.kind, t.why); // checked again under the lock: the ARC may have changed since the confirm
+    var arcId = t.arc.getId(), old = String(t.cell.getValue()), hasJob = !!props_().getProperty('job:' + arcId), writing = isWriting_(old);
+    if (hasJob && writing) already = true; // R8: a job is queued or running and will write once, into the waiting text
+    else if (p.seen !== seenOf_(old) && !writing) return no('changed', 'The notes in the ARC changed after this page was shown, so nothing was changed. Press Rewrite admissions notes in AIMS again.'); // a stale or reloaded page never rewrites twice
+    else {
+      if (old.trim() && !writing && !isNoDocs_(old) && !isFail_(old)) { t.cell.setNote('Notes before the rewrite on ' + longDate_(todayIso_()) + ':\n' + old); kept = true; } // R5
+      if (t.how !== 'named') t.ss.setNamedRange(NOTES_RANGE_, t.cell.isPartOfMerge() ? t.cell.getMergedRanges()[0] : t.cell); // R6: found once, named for next time
+      var prev = readJson_('arc:' + arcId) || {}, it = parseIntake_(p.intake), inName = gradeInName_(t.folder.getName());
+      saveArcInfo_(arcId, p, t.folder, it ? it.label : prev.grade || (inName ? inName.label : ''), prev.cg || null); // R4: AIMS's facts now
+      if (!writing) t.cell.setValue(W_WRITING_);
+      if (!hasJob) queueJob_(arcId); // a queued or running job (Liang typed over its waiting text) writes into the waiting text again
+      SpreadsheetApp.flush();
+    }
+  } finally { lock.releaseLock(); }
+  log_(p, 'rewrite:' + (already ? 'already' : 'queued') + (kept ? ':kept' : ''));
+  var list = [item_('ARC', t.arc.getName(), already ? 'Iris was already writing these notes, so nothing more was changed.' : kept ? 'Your earlier text is kept as a note on the notes cell.' : ''), notesBlock_(plan)];
+  return page_(already ? 'Already writing the admissions notes' : 'Rewriting the admissions notes', facts, [items_(list)], [openLink_(t.arc.getUrl(), 'Open ARC', true)], notesScript_(t.arc.getId()));
+}
+// The ARC named in AIMS, inside this application's case folder under the site's root, and its notes cell (E262, E265)
+function rewriteTarget_(p) {
+  var bad = function (kind, why) { return { kind: kind, why: why }; };
+  if (!p.arcId) return bad('nolink', 'AIMS’s ARC field doesn’t hold a Google Sheets link, so nothing was changed.');
+  var arc; try { arc = DriveApp.getFileById(p.arcId); } catch (e) { return bad('noarc', 'Iris can’t open the ARC in AIMS’s ARC field. It may have been deleted. Nothing was changed.'); }
+  if (arc.isTrashed()) return bad('trashed', 'The ARC in AIMS’s ARC field is in the bin. Nothing was changed.');
+  if (arc.getMimeType() !== MimeType.GOOGLE_SHEETS) return bad('notsheet', 'AIMS’s ARC field doesn’t point to a Google Sheet. Nothing was changed.');
+  var folder = live_(arc.getParents()).filter(function (f) { return f.getName().indexOf('[' + p.appId + ']') === 0 && underRoot_(f, p.site.root); })[0];
+  if (!folder) return bad('elsewhere', 'The ARC in AIMS’s ARC field isn’t in ' + p.appId + '’s folder in ' + p.site.label + ', so Iris left it. Check the link in AIMS.');
+  var ss = SpreadsheetApp.openById(p.arcId), f = notesCellFor_(ss);
+  if (!f) return bad('nocell', 'Iris can’t find the notes box in this ARC (Comments by admissions staff, Other). Nothing was changed.');
+  return { arc: arc, folder: folder, ss: ss, cell: f.cell, how: f.how };
+}
+// R6: the named range; else Iris's own text; else the cell right of "Other" under "COMMENTS BY ADMISSIONS STAFF" (ARCs made before 9 Dec 2026)
+function notesCellFor_(ss) {
+  var c = namedCell_(ss, NOTES_RANGE_); if (c) return { cell: c, how: 'named' };
+  c = irisCell_(ss, 'Iris is writing these notes', isWriting_) || irisCell_(ss, 'write these notes', isFail_) || irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_);
+  if (c) return { cell: c, how: 'text' };
+  var sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i++) {
+    var sh = sheets[i], head = sh.createTextFinder('COMMENTS BY ADMISSIONS STAFF').findAll()[0]; if (!head) continue;
+    var labels = sh.createTextFinder('Other').findAll().filter(function (r) { return r.getRow() > head.getRow() && /^other:?$/i.test(String(r.getValue()).trim()); })
+      .sort(function (a, b) { return a.getRow() - b.getRow(); });
+    if (!labels.length) continue;
+    var lab = labels[0], span = lab.isPartOfMerge() ? lab.getMergedRanges()[0] : lab;
+    return { cell: sh.getRange(lab.getRow(), span.getLastColumn() + 1), how: 'label' };
+  }
+  return null;
+}
+function rewriteConfirm_(p, t, plan) {
+  var skip = notesSkipNote_(plan);
+  var f = '<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Starting…" data-steps="' + esc_(JSON.stringify([{ t: 'Check the ARC and the documents' }, { t: 'Start writing the notes' }])) + '">';
+  REWRITE_FIELDS_.forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  f += '<input type="hidden" name="seen" value="' + esc_(seenOf_(String(t.cell.getValue()))) + '">';
+  f += '<input type="hidden" name="step" value="notes"><input type="hidden" name="token" value="' + esc_(tokenFor_(rewriteCode_(p), 0)) + '"><button type="submit" class="btn">Rewrite notes</button></form>';
+  return page_('Rewrite the admissions notes?', factsOf_(p), [items_([
+    item_('Documents Iris reads again', plural_(plan.send.length, 'document') + ' in ' + t.folder.getName(), (skip ? skip + ' ' : '') + 'If a new upload in AIMS is missing, press Open in AIMS first to file it.'),
+    item_('ARC', t.arc.getName(), 'The notes under Comments by admissions staff, Other, are replaced, including any edits made there. The current text is kept as a note on that cell. Current grade is filled only if it is blank.')])],
+    [f, closeRewrite_]);
 }

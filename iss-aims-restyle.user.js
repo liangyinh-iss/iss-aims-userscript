@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.19.2
+// @version      1.20.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1522,6 +1522,7 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-pf-ns{color:var(--iss-orange-text);font-style:italic;font-weight:600}
 .iris-pf-none{color:var(--text-muted);font-weight:500}
 .iris-pf-folder.iris-link{padding:0;font-size:13px;color:var(--iss-navy)}
+.iris-apprec td button.iris-arcnotes.iris-link,button.iris-arcnotes.iris-link{padding:0;margin:0 0 0 12px;border:0;border-radius:0;background:none;box-shadow:none;height:auto;min-height:0;min-width:0;width:auto;color:var(--iss-maroon);text-decoration:underline;font:600 13px/20px var(--iss-font);vertical-align:middle;white-space:nowrap}
 .iris-pf-h3{margin:16px 0 6px;font:700 12px/16px var(--iss-font);letter-spacing:.04em;color:var(--iss-navy)}
 .iris-toc{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .iris-toc-i{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:34px;box-sizing:border-box;padding:4px 10px;border:0;border-radius:8px;background:transparent;font:600 13px var(--iss-font);color:var(--iss-navy);cursor:pointer;text-align:left}
@@ -2552,6 +2553,29 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       try { src.postMessage({ type: 'iris-drive-docs', ref: ref, docs: docs }, org); } catch (x) { /* the Google tab has gone */ }
     });
   }
+  // ---- D114: "Rewrite admissions notes" beside Other 2 (the ARC link). The web app shows one confirm, then queues the same notes job
+  // Generate queues, so the Drive documents are read again. The ARC id is read from Other 2 at the click; nothing in AIMS changes.
+  function arcIdOf(t) {
+    const s = String(t == null ? '' : t).trim(); if (!s || /\s/.test(s)) return ''; let u; try { u = new URL(s); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' || u.hostname !== 'docs.google.com' || u.username || u.password || u.port) return '';
+    const m = /^\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,100})(?:\/|$)/.exec(u.pathname); return m ? m[1] : '';
+  }
+  function arcNotesLink(m) {
+    const f = oth2(); const show = !!(f && !m.isNew && SITE.generate && arcIdOf(val(f)));
+    const mine = show && f.nextElementSibling && f.nextElementSibling.classList.contains('iris-arcnotes') ? f.nextElementSibling : null;
+    $$('.iris-arcnotes').forEach(e => { if (e !== mine) e.remove(); });
+    if (!show || mine) return;
+    f.after(h('button', { type: 'button', class: 'iris-link iris-arcnotes', onclick: rewriteNotes }, 'Rewrite admissions notes', h('span', { class: 'iris-vh' }, ' (opens in a new tab)')));
+  }
+  function rewriteNotes() {
+    const arcId = arcIdOf(val(oth2())); const appId = val(A('txtAppID')()); if (!arcId || !appId || !SITE.generate) { forceRender(); return; }
+    const nameEl = A('txtFullname')();
+    const f = Object.assign({ step: 'notes', appId: appId, fullName: nameEl ? String(nameEl.value || '').trim() : '', intake: txt(T('lblIntakeID')()), aims: location.hostname, arcId: arcId }, arcFacts());
+    const name = 'iris-notes-' + newRef();
+    openIrisTab(name, 'Opening the notes rewrite…', tabFacts(f.fullName, appId), ['Read the application in AIMS', 'Check the ARC and the documents in Google Drive'], ['done', 'now'], 'Usually a few seconds. Keep this tab open.');
+    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+  }
   // Q2 (Liang, 8 Dec 2026): Iris pastes, Liang saves. Fills Other 1 from the clipboard only when it holds one drive.google.com address.
   function pasteLink() {
     const fail = (kind) => { driveUi.note = kind; forceRender(); };
@@ -2904,6 +2928,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const shown = (e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
   function decorateApp(m) {
     document.body.classList.add('iris-apprec');
+    arcNotesLink(m); // D114
     const host = $('td.legacy-grid-mobile-host'); const up = UP(); if (up) up.classList.add('iris-ar-up');
     HIDE_IDS.forEach(s => $$('[id$="_CtrlAppACA1_' + s + '"]').forEach(b => b.classList.add('iris-c-hide')));
     $$('[id$="_CtrlAppACA1_BnAppProg"],[id$="_CtrlAppACA1_PnAppProg"]').forEach(b => b.classList.toggle('iris-c-hide', !!m.hasProg));
@@ -3130,7 +3155,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   let timer = null;
   const form = document.forms[0] || document.body;
   new MutationObserver((muts) => {
-    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg'))) return;
+    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-arcnotes,.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg'))) return;
     clearTimeout(timer); timer = setTimeout(safeRender, 120);
   }).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   // Rebuilds follow AIMS's own updates (postbacks, a control switched on), not typing: the path shows what AIMS shows.
