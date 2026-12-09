@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.20.1
+// @version      1.20.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2092,7 +2092,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       contracts: ctr, docs: docs.length, prog: (() => { const e = T('lblProg')() || T('lblProgID')(); return e ? txt(e) : ''; })(),
       off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join(''),
       hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note, driveStat: driveUi.stat && driveUi.stat.app === val(need['App ID']) ? driveUi.stat.kind : '',
-      fileNote: driveUi.fileNote && driveUi.fileNote.app === val(need['App ID']) ? driveUi.fileNote.text : '' };
+      fileNote: driveUi.fileNote && driveUi.fileNote.app === val(need['App ID']) ? driveUi.fileNote.text : '',
+      aimsMsg: (() => { const e = A('lblMsg')(); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; })() }; // AIMS's red message line sits in its action table, which is hidden
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
@@ -2119,7 +2120,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const step = currentByApproval(a, c, m);
     return stop ? { id: step.id, bad: true, badLabel: stop } : step;
   }
+  const sentButPending = (m) => { if (m.isNew) return false; const s = A('BnSubmitApproval')(), ap = A('BnApproveApp')(); return !!s && isOff(s) && !!ap && !isOff(ap); };
   function currentByApproval(a, c, m) {
+    // live 9 Dec 2026 (APP100006): AIMS can take the Submit for Approval press yet keep "Pending Submission"; it then switches its
+    // own Submit off and Approve/Reject on. That application waits for a decision, so it is shown at Decide, with the reason.
+    if (a === 'pending submission' && sentButPending(m)) return { id: 'decide', unsent: true };
     if (a === 'pending submission' || (a === '' && c === '')) return { id: 'received' };
     if (a.includes('reject')) return { id: 'decide', bad: true };
     if (a === 'pending approval') return { id: 'decide' };
@@ -2686,6 +2691,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (step === 'contract') top.append(h('p', { class: 'iris-muted' }, m.contracts.length ? m.contracts.map(k => (k.no || 'Contract') + ' ' + (k.appr || '') + (k.void ? ' (void)' : '')).join(' · ') : 'No contract yet.'));
     if (step === 'fees') top.append(h('p', { class: 'iris-muted' }, 'Payables and payment records are raised and paid in finance.'), m.tabs.Payables !== undefined ? link('Open Payables tab', () => jumpToTab('Payables')) : null, m.tabs['Payment Records'] !== undefined ? link('Open Payment Records tab', () => jumpToTab('Payment Records')) : null);
     if (step === 'enrol') top.append(h('p', { class: 'iris-muted' }, cur.allDone ? 'This application is enrolled.' : 'Convert the accepted application to an enrolment.'));
+    if (step === 'decide' && cur.unsent) top.append(h('p', {}, 'Submitted, but AIMS still shows Pending Submission, so the Applications list keeps it under To submit, not To decide. AIMS lets you approve or reject it here.'));
+    if (showAimsMsg(m)) top.append(aimsMsgEl(m));
     if (step === 'decide' && !cur.bad && m.cond) top.append(h('p', { class: 'iris-muted' }, 'Conditional offer: ' + (m.condText || 'yes')));
     const kids = [top];
     if (list.length) {
@@ -2869,13 +2876,20 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   }
   const recCardEl = () => h('section', { class: 'iris-gen iris-rcard', 'aria-label': 'Records' }, h('h3', {}, 'Records'), h('p', {}, 'Folder, Payables, Contracts and the other Records open after you save this application.'));
 
+  // AIMS's own red message line after a press (e.g. "Missing Intake"); Dismiss hides that text until AIMS says something else
+  let aimsMsgGone = '';
+  const showAimsMsg = (m) => !!m.aimsMsg && m.aimsMsg !== aimsMsgGone && !/^record saved!?$/i.test(m.aimsMsg);
+  // each AIMS round trip may say the same thing again (a second refused press), so a dismissed message comes back after it
+  try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(() => { if (aimsMsgGone) { aimsMsgGone = ''; setTimeout(forceRender, 0); } }); } catch (e) { /* no async postbacks */ }
+  const aimsMsgEl = (m) => h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, 'AIMS says: ' + m.aimsMsg),
+    h('button', { type: 'button', class: 'iris-link', onclick: () => { aimsMsgGone = m.aimsMsg; forceRender(); } }, 'Dismiss'));
   // ---- the right panel of the Received step: "Submit for approval" ----
   function submitEl(m) {
     const list = todo(m); const CAP = 6; const n = list.length; const off = offWhy(A('BnSubmitApproval')());
     const top = h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, 'Submit for approval'));
     if (m.isNew) top.append(h('p', { class: 'iris-muted' }, 'Not saved yet. Save is at the bottom of the left panel.'));
     top.append(h('p', { class: 'iris-rp-count' + (n ? ' iris-ar-has' : '') }, n ? plur(n, 'item') + ' before you can submit' : 'Nothing is missing. This application is ready to submit.'));
-    const kids = [top]; const nb = noticeEl(m); if (nb) kids.push(nb);
+    const kids = [top]; const nb = noticeEl(m); if (nb) kids.push(nb); if (showAimsMsg(m)) kids.push(aimsMsgEl(m));
     if (n) {
       const ul = h('ul', { class: 'iris-rp-list' }, list.slice(0, CAP).map(x => h('li', {}, h('button', { type: 'button', class: 'iris-ef', onclick: () => goTo(x) }, h('span', { class: 'iris-ef-n' }, x.label), h('span', { class: 'iris-ef-s' }, x.section)), x.note ? h('span', { class: 'iris-ef-note' }, x.note) : null)));
       if (n > CAP) ul.append(h('li', {}, h('button', { type: 'button', class: 'iris-ef iris-ef-more', onclick: () => goTo(list[CAP]) }, 'and ' + (n - CAP) + ' more')));
