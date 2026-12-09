@@ -135,9 +135,11 @@ function p_docs_(q) {
   return out;
 }
 
-// Intake ID such as AY26-27-G3 or AY27-28-K2 -> { ay: 'AY 2026-2027', start: 2026, label: 'Grade 3' | 'K2', grade: 3 | null }
+// Intake ID {AY}-{programme id}-{grade}, programme id optional: AY26-27-G3, AY26-27-IBMYP-G10, AY26-27-HSD-G11, AY27-28-K2
+// -> { ay: 'AY 2026-2027', start: 2026, label: 'Grade 3' | 'K2', grade: 3 | null }. The year is the AY part and the grade is the final
+// G or K part; whatever sits between (the programme id) is ignored. Live intake IDs can't be renamed (read 9 Dec 2026).
 function parseIntake_(intake) {
-  var m = /^AY(\d{2})-(\d{2})-(?:G(\d{1,2})|(K[12]))$/i.exec(intake);
+  var m = /^AY(\d{2})-(\d{2})(?:-[A-Z][A-Z0-9]*)*-(?:G(\d{1,2})|(K[12]))$/i.exec(intake);
   if (!m) return null;
   var y1 = 2000 + Number(m[1]), y2 = 2000 + Number(m[2]);
   if (y2 !== y1 + 1) return null;

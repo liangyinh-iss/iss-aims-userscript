@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.19.0
+// @version      1.19.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -1073,11 +1073,13 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const re = ageIntakeRe(); if (re) { m.places.forEach(p => { p.age = re.test(p.id); }); m.places = [...m.places.filter(p => p.age), ...m.places.filter(p => !p.age)]; }
     return m;
   }
+  // Live intake IDs are {AY}-{programme id}-{grade}, programme id optional: AY26-27-G3, AY26-27-IBMYP-G10, AY26-27-HSD-G11; K1 and K2 end in K1 and K2 (n is -1 or 0)
+  const ageIntakeAlt = (y, n) => 'AY' + String(y).slice(2) + '-' + String(y + 1).slice(2) + '-(?:[A-Z][A-Z0-9]*-)*' + (n <= 0 ? 'K' + (n + 2) : 'G' + n);
   function ageIntakeRe() {
     let d = null; try { const o = window.opener && window.opener.document; const e = o && o.querySelector('[id$="_CtrlAppACA1_ASPxDateEdDOB_I"]'); d = e ? real(e.value) : null; } catch (err) { d = null; }
     if (!d) return null;
     const now = new Date(); const ay = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1; const alts = [];
-    [ay, ay + 1].forEach(y => { const n = gradeIn(d, y); if (n !== null && n >= 1) alts.push('AY' + String(y).slice(2) + '-' + String(y + 1).slice(2) + '-G' + n + '(?:-.+)?'); });
+    [ay, ay + 1].forEach(y => { const n = gradeIn(d, y); if (n !== null) alts.push(ageIntakeAlt(y, n)); });
     return alts.length ? new RegExp('^(?:' + alts.join('|') + ')$') : null;
   }
   function placeCard(p, gid) {
