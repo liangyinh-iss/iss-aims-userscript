@@ -320,46 +320,53 @@ function run_(p) {
 }
 
 // Makes, moves and renames what the survey says, then the ARC. Each finished step is listed if a later one fails.
+// D110: ctx.plan is the list the press page showed; ctx.prog marks the steps finished and ctx.cur the one under way, so a "Couldn't
+// finish" page can repeat that list as it really ended. The subfolders now come before the ARC (as listed); a subfolder failure still
+// never costs the ARC: it is held until the ARC is made, then reported.
 function apply_(ctx, s) {
-  var p = ctx.p, it = ctx.it, done = [], folder = s.folder, tpl = null, arc = null;
-  var stage = 'template';
+  var p = ctx.p, it = ctx.it, done = ctx.done = [], folder = s.folder, tpl = null, arc = null, prog = ctx.prog = {}, subErr = null;
+  ctx.plan = plan_(ctx, s);
+  var stage = 'template', at = function (k) { ctx.cur = k; };
+  var subs = function () { stage = 'subfolders'; at('subs'); try { addSubs_(folder, s, p.appId, done); prog.subs = true; } catch (err) { subErr = err; prog.subs = 'bad'; } };
+  var filing = function () { at('file'); fileOnGenerate_(ctx, folder); prog.file = true; at(''); };
   try {
     if (s.state === 'subMissing') { // D106: only the subfolders; the ARC is left exactly as it is
-      stage = 'subfolders'; addSubs_(folder, s, p.appId, done);
-      fileOnGenerate_(ctx, folder);
+      subs(); if (subErr) throw subErr;
+      filing();
       return madePage_(ctx, s, folder, s.arc, done);
     }
     if (ctx.wantArc && (s.state === 'confirm' || !s.arc || s.arcBand !== s.band)) {
-      try { tpl = DriveApp.getFileById(templateOf_(s.band)); } catch (err) { return failed_(ctx, s, done, folder, 'template', err); }
+      at('copy'); try { tpl = DriveApp.getFileById(templateOf_(s.band)); } catch (err) { return failed_(ctx, s, done, folder, 'template', err); }
     }
     stage = 'folder';
     if (!folder) {
-      folder = s.ayFolder.createFolder(folderNameFor_(p, it));
+      at('folder'); folder = s.ayFolder.createFolder(folderNameFor_(p, it));
       remember_('folder:' + p.appId, folder.getId());
-      done.push('Folder made');
+      done.push('Folder made'); prog.folder = true;
     } else {
-      if (s.state === 'move') { folder.moveTo(s.ayFolder); done.push('Folder moved to ' + it.ay); }
-      if (folder.getName() !== s.newFolderName && (s.gradeChanged || s.state === 'move')) { folder.setName(s.newFolderName); done.push('Folder renamed'); }
+      if (s.state === 'move') { at('move'); folder.moveTo(s.ayFolder); done.push('Folder moved to ' + it.ay); prog.move = true; }
+      if (folder.getName() !== s.newFolderName && (s.gradeChanged || s.state === 'move')) { at('rename'); folder.setName(s.newFolderName); done.push('Folder renamed'); prog.rename = true; }
     }
     ensureDescription_(folder, p);
-    if (!ctx.wantArc) { stage = 'subfolders'; addSubs_(folder, s, p.appId, done); fileOnGenerate_(ctx, folder); return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done); }
+    subs();
+    if (!ctx.wantArc) { if (subErr) throw subErr; filing(); return madePage_(ctx, s, folder, s.state === 'confirm' || s.state === 'arcMissing' ? null : s.arc, done); }
 
     stage = 'arc';
     if (s.arc && s.arcBand !== s.band) {
-      var old = firstLive_(folder.getFoldersByName('Old')) || folder.createFolder('Old');
-      s.arc.moveTo(old); done.push('Old ARC moved to "Old"');
+      at('old'); var old = firstLive_(folder.getFoldersByName('Old')) || folder.createFolder('Old');
+      s.arc.moveTo(old); done.push('Old ARC moved to "Old"'); prog.old = true;
       s.arc = null;
     }
     if (!s.arc) {
-      arc = tpl.makeCopy(arcNameFor_(p, it), folder); remember_('arc:' + p.appId, arc.getId()); done.push('ARC copied');
-      stage = 'fill'; fillArc_(arc, ctx); done.push('ARC filled');
+      at('copy'); arc = tpl.makeCopy(arcNameFor_(p, it), folder); remember_('arc:' + p.appId, arc.getId()); done.push('ARC copied'); prog.copy = true;
+      stage = 'fill'; at('fill'); fillArc_(arc, ctx); done.push('ARC filled'); prog.fill = true;
     } else {
       arc = s.arc;
-      if (s.state === 'arcMissing') { stage = 'fill'; fillArc_(arc, ctx); done.push('ARC filled'); }
-      if (arc.getName() !== s.newArcName && (s.gradeChanged || s.state === 'move')) { arc.setName(s.newArcName); done.push('ARC renamed'); }
+      if (s.state === 'arcMissing') { stage = 'fill'; at('fill'); fillArc_(arc, ctx); done.push('ARC filled'); prog.fill = true; }
+      if (arc.getName() !== s.newArcName && (s.gradeChanged || s.state === 'move')) { at('arcrename'); arc.setName(s.newArcName); done.push('ARC renamed'); prog.arcrename = true; }
     }
-    stage = 'subfolders'; addSubs_(folder, s, p.appId, done); // D106: after the ARC, so a subfolder failure never costs the ARC
-    fileOnGenerate_(ctx, folder); // D109 R2a: the AIMS uploads this press carried, into the subfolders (never stops Generate)
+    if (subErr) { stage = 'subfolders'; at('subs'); throw subErr; } // the ARC is made; now the subfolder failure is reported
+    filing(); // D109 R2a: the AIMS uploads this press carried, into the subfolders (never stops Generate)
     if (ctx.filledCell) startNotes_(ctx, folder, arc); // D109 R2: waiting text and a queued job; Claude is never called here
     return madePage_(ctx, s, folder, arc, done);
   } catch (err) {
@@ -439,21 +446,26 @@ function uploadsNote_(p) { var n = p.docs ? p.docs.filter(function (d) { return 
 function codeFor_(p) { return p.appId + '|' + p.intake + '|' + p.aims; }
 var DOCS_ECHO_MAX_ = 1000000;
 var FIELDS_ = ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate', 'docsAsk', 'uploads'];
-function postForm_(p, step, label, primary, busy, seen, extra, id) {
+function getLabel_(p) { return p.uploads > 0 ? 'Get the ' + plural_(p.uploads, 'upload') + ' from AIMS' : 'Get the uploads from AIMS'; }
+var GENERIC_STEPS_ = ['Check what is already in Google Drive', 'Make what is missing'];
+function postForm_(p, step, label, primary, busy, seen, extra, id, steps) {
   var url = execUrl_();
-  var f = '<form method="post" action="' + esc_(url) + '" target="_top"' + (id ? ' id="' + esc_(id) + '"' : '') + (busy ? ' data-busy="' + esc_(busy) + '"' : '') + '>';
+  var ask = !(p.docsRaw && step !== 'file' && p.docsRaw.length <= DOCS_ECHO_MAX_) && p.docsAsk && (step === 'make' || step === 'preview') && p.ref; // the press asks the AIMS tab for the uploads
+  var labels = (steps && steps.length ? steps : GENERIC_STEPS_).map(function (x) { return typeof x === 'string' ? { t: x } : { t: x.t, g: x.g || undefined }; });
+  if (ask) labels.unshift({ t: getLabel_(p) }); // the first step is the real one: the uploads from the AIMS tab
+  var f = '<form method="post" action="' + esc_(url) + '" target="_top"' + (id ? ' id="' + esc_(id) + '"' : '') + (busy ? ' data-busy="' + esc_(busy) + '" data-steps="' + esc_(JSON.stringify(labels)) + '"' + (ask ? ' data-real="1"' : '') : '') + '>';
   if (p.ref) f += '<input type="hidden" name="ref" value="' + esc_(p.ref) + '">';
   if (extra) f += extra;
-  FIELDS_.forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  FIELDS_.forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(k === 'docsAsk' ? (p[k] ? '1' : '') : p[k]) + '">'; }); // docsAsk is read back as "1" (D110 found it echoed as "true", so a press page never knew uploads had been asked)
   if (p.docsRaw && step !== 'file' && p.docsRaw.length <= DOCS_ECHO_MAX_) f += '<input type="hidden" name="docs" value="' + esc_(p.docsRaw) + '">'; // D109 R2a: small sets only
-  else if (p.docsAsk && (step === 'make' || step === 'preview') && p.ref) f += '<input type="hidden" name="docs" value="" data-ask="' + esc_('https://' + p.aims) + '">'; // filled from the AIMS tab at the press
+  else if (ask) f += '<input type="hidden" name="docs" value="" data-ask="' + esc_('https://' + p.aims) + '">'; // filled from the AIMS tab at the press
   f += '<input type="hidden" name="step" value="' + esc_(step) + '"><input type="hidden" name="token" value="' + esc_(tokenFor_(codeFor_(p), 0)) + '">';
   if (seen) f += '<input type="hidden" name="seen" value="' + esc_(seen) + '">';
   return f + '<button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
 }
-function tryAgain_(p, primary) { // keeps the choice that was pressed (D103)
+function tryAgain_(p, primary, steps) { // keeps the choice that was pressed (D103)
   var keep = p.pick ? '<input type="hidden" name="pick" value="1">' + (p.folder ? '<input type="hidden" name="folder" value="1">' : '') + (p.arc ? '<input type="hidden" name="arc" value="1">' : '') : '';
-  return postForm_(p, p.step || 'preview', 'Try again', primary, 'Trying again…', p.seen, keep);
+  return postForm_(p, p.step || 'preview', 'Try again', primary, 'Trying again…', p.seen, keep, '', steps);
 }
 // D103: a card the press can leave out. The tick box belongs to the Generate form (form="gen") although the card sits above it.
 function pickItem_(name, label, value, note, extra) {
@@ -470,8 +482,8 @@ function sendLinks_(p, folder, arc, then) {
     // "saving" first (AIMS is saving), then true or false once AIMS has read the fields back
     'var heard=false,left=false,leave=function(){if(!left){left=true;' + (then ? 'setTimeout(go,150);' : '') + '}};' +
     'window.addEventListener("message",function(e){var d=e.data;if(done||e.origin!==O||!d||d.type!=="iris-drive-ack"||d.ref!==M.ref)return;heard=true;' +
-    'if(d.saved==="saving"){say("Saving in AIMS…");leave();return;}done=true;if(d.saved==="kept"){say("AIMS already holds links for this application, so nothing was changed there.");leave();return;}' +
-    'say(d.saved===true?"Saved in AIMS":"Filled in AIMS. Press Save there.");leave();});' +
+    'if(d.saved==="saving"){say("Saving links in AIMS…");leave();return;}done=true;if(d.saved==="kept"){say("AIMS already holds links for this application, so nothing was changed there.");leave();return;}' +
+    'say(d.saved===true?"Links saved in AIMS":"Links filled in AIMS. Press Save there.");leave();});' +
     'try{var w=window.top.opener;if(w)w.postMessage(M,O);}catch(x){}' +
     (then ? 'setTimeout(leave,1500);' : '') +
     'setTimeout(function(){if(!heard)say("Couldn’t reach the AIMS tab. Copy the folder link and paste it in AIMS.");},3000);})();';
@@ -487,45 +499,163 @@ var PICK_JS_ = '(function(){var f=document.getElementById("gen");if(!f)return;va
   'f.addEventListener("submit",function(e){if(fo&&!fo.checked){e.preventDefault();e.stopImmediatePropagation();if(msg)msg.hidden=false;}},true);paint();})();';
 var closeLink_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close without generating</button>';
 
+// ============================== D110: the Iris look ==============================
+// Every page is the Iris shell: lockup, indigo, Geist, slate neutrals (tokens from the Iris Design System; brief proposals/generate-screens-iris.md)
+var ICON_URL_ = 'https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/ab4592c815dfd66e3b97bce4b4c227e4f6ddd295/iris-icon/iris-app-icon.png';
+var FONT_URL_ = 'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap';
+var LOCKUP_ = '<svg class="lockup" viewBox="0 0 262 100" role="img" aria-label="Iris"><g transform="translate(50,50) scale(0.92) translate(-50,-50)"><g transform="translate(50,50) scale(0.86) translate(-50,-50)"><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#5B5BD6" transform="rotate(0,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#4747C2" transform="rotate(60,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#5B5BD6" transform="rotate(120,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#4747C2" transform="rotate(180,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#5B5BD6" transform="rotate(240,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#4747C2" transform="rotate(300,50,50) translate(0,-8)"/></g></g><path transform="translate(128,28) scale(0.62)" d="M18.94 0 L20.57 0 L21.88 1.31 L21.71 53.06 L22.2 61.71 L22.86 64.33 L24.16 66.29 L25.96 67.1 L30.04 67.1 L30.69 67.43 L30.86 68.57 L25.63 69.88 L9.8 71.51 L4.41 71.67 L3.1 70.69 L3.92 69.55 L8.16 68.24 L9.47 66.78 L9.8 65.63 L9.8 18.94 L9.14 12.24 L8 8.82 L5.88 6.69 L0.49 5.06 L0 3.43 L1.96 2.45 L10.61 1.63 L18.78 0.16 ZM169.63 22.2 L177.31 22.69 L182.86 24.49 L184.65 25.96 L184.65 31.84 L183.18 33.96 L181.88 34.45 L178.94 34.12 L178.12 33.31 L177.63 31.35 L176 28.41 L174.2 26.78 L171.43 25.8 L167.35 25.96 L164.73 27.27 L162.45 30.2 L162.12 33.14 L163.1 35.43 L164.9 37.22 L182.2 46.04 L185.47 48.49 L187.43 50.78 L189.06 54.69 L189.22 59.43 L188.57 62.04 L186.29 65.8 L184.33 67.76 L181.22 69.71 L175.67 71.51 L171.92 72 L165.71 72 L158.53 70.69 L155.76 69.22 L153.31 66.12 L152.65 63.67 L153.31 60.9 L154.61 59.43 L157.39 58.12 L159.67 58.12 L160.82 58.78 L162.94 65.31 L164.57 66.94 L167.35 68.24 L172.08 68.57 L174.2 68.08 L176 67.1 L178.29 64.16 L178.78 60.73 L178.29 58.61 L177.14 56.65 L173.71 53.88 L163.27 48.33 L158.69 45.39 L155.27 41.96 L153.47 38.04 L153.14 34.78 L153.96 31.02 L155.1 28.9 L157.39 26.45 L161.63 24 L165.39 22.86 L169.47 22.37 ZM84.08 21.88 L89.96 22.04 L94.37 23.67 L96.16 25.47 L96.82 26.78 L97.14 30.86 L96.33 32.65 L94.86 34.12 L91.76 35.92 L87.35 37.06 L81.63 36.9 L81.14 36.57 L81.31 35.76 L83.59 35.43 L86.04 33.8 L87.02 32.16 L87.35 30.04 L86.69 27.92 L85.06 26.12 L83.1 25.31 L80.82 25.14 L78.37 25.8 L75.92 27.27 L73.8 29.22 L71.18 32.98 L68.57 39.51 L67.59 44.41 L67.59 59.59 L68.08 63.35 L69.06 65.8 L70.69 67.1 L74.29 67.76 L74.78 68.9 L72.98 69.71 L55.35 71.51 L51.27 71.67 L50.29 71.02 L50.78 69.71 L54.2 68.57 L55.67 66.45 L55.67 40.98 L55.18 35.59 L54.2 32.16 L52.24 30.37 L48.98 30.37 L48.16 30.04 L47.84 29.22 L49.47 27.92 L56.65 25.14 L64.33 22.53 L65.8 22.53 L67.27 24 L67.43 33.8 L70.04 29.22 L73.8 25.47 L78.2 23.18 L83.92 22.04 ZM124.24 23.51 L126.04 23.51 L127.35 24.98 L127.35 60.41 L128 64 L129.8 66.78 L131.27 67.43 L136.16 67.1 L136.82 68.41 L134.04 69.88 L128.49 71.51 L122.12 72 L119.02 70.86 L117.71 69.55 L116.57 66.94 L115.92 61.39 L115.92 41.31 L115.1 33.8 L113.63 31.02 L111.84 30.2 L108.9 30.2 L108.41 29.06 L109.22 28.24 L124.08 23.67 ZM120.49 3.59 L124.73 4.41 L128.16 7.18 L129.14 9.47 L129.31 12.24 L128.82 14.04 L127.51 16 L123.92 18.29 L120.49 18.78 L116.24 17.63 L113.31 14.86 L112.33 11.59 L113.31 7.67 L116.08 4.9 L118.37 3.92 L120.33 3.76 Z" fill="#1B1B4B"/></svg>';
 function page_(title, facts, body, actions, script) {
-  var html = '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + CSS_ + '</style></head><body><main class="page">' +
-    '<div class="brand">ISS Admissions · Drive folder and ARC</div><h1 id="h">' + esc_(title) + '</h1>' + (facts ? '<p class="facts">' + esc_(facts) + '</p>' : '') +
-    body.join('') + (actions.length ? '<div class="acts">' + actions.join('') + '</div>' : '') + '<p class="busy" id="busy" hidden></p></main>' +
+  var html = '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="' + FONT_URL_ + '">' +
+    '<style>' + CSS_ + '</style></head><body><main class="page">' +
+    '<div class="brand">' + LOCKUP_ + '<span>Drive folder and ARC</span></div><h1 id="h">' + esc_(title) + '</h1>' + (facts ? '<p class="facts">' + esc_(facts) + '</p>' : '') +
+    '<div id="pg">' + body.join('') + (actions.length ? '<div class="acts">' + actions.join('') + '</div>' : '') + '</div><div id="work" hidden></div></main>' +
     '<script>' + PAGE_JS_ + (script || '') + '</script></body></html>';
-  return HtmlService.createHtmlOutput(html).setTitle(title + ' · Drive folder and ARC');
+  return HtmlService.createHtmlOutput(html).setTitle(title + ' · Iris').setFaviconUrl(ICON_URL_);
 }
-// while a button's request is on its way: say what is happening and take the buttons away, so nothing is pressed twice
-var PAGE_JS_ = 'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-copy]");if(!b)return;var t=b.getAttribute("data-copy"),m=b.nextElementSibling;' +
-  'var ok=function(){if(m)m.textContent="Copied";};var old=function(){try{var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();var r=document.execCommand("copy");document.body.removeChild(a);if(r)ok();else if(m)m.textContent="Could not copy. Copy the address from Drive instead.";}catch(x){if(m)m.textContent="Could not copy. Copy the address from Drive instead.";}};' +
-  'if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(ok,old);}else old();});' +
-  'document.addEventListener("submit",function(e){var f=e.target,d=f.querySelector("input[name=docs][data-ask]");if(e.defaultPrevented||!d||f.getAttribute("data-asked"))return;' +
-  'e.preventDefault();e.stopImmediatePropagation();f.setAttribute("data-asked","1");var O=d.getAttribute("data-ask"),r=f.querySelector("input[name=ref]"),ref=r?r.value:"",gone=false;' +
-  'var a=document.querySelector(".acts");if(a)a.style.display="none";var s=document.getElementById("busy");s.textContent="Getting the family’s documents from AIMS… Keep the AIMS tab open.";s.hidden=false;' +
-  'var go=function(v){if(gone)return;gone=true;window.removeEventListener("message",on);d.value=v||"";var b=f.getAttribute("data-busy");if(b){document.getElementById("h").textContent=b;s.textContent="This takes a few seconds. Keep this tab open.";}f.submit();};' +
-  'var on=function(m){var x=m.data;if(m.origin!==O||!x||x.type!=="iris-drive-docs"||x.ref!==ref)return;go(typeof x.docs==="string"?x.docs:"");};' +
-  'window.addEventListener("message",on);try{var w=window.top.opener;if(w)w.postMessage({type:"iris-drive-docs-ask",ref:ref},O);else go("");}catch(x){go("");}' +
-  'setTimeout(function(){go("");},120000);});' +
-  'document.addEventListener("submit",function(e){var f=e.target,b=f.getAttribute("data-busy");if(!b)return;' +
-  'document.getElementById("h").textContent=b;var a=document.querySelector(".acts");if(a)a.style.display="none";' +
-  'var s=document.getElementById("busy");s.textContent="This takes a few seconds. Keep this tab open.";s.hidden=false;});';
-var CSS_ = ':root{--maroon:#8B1B3F;--navy:#233746;--charcoal:#262626;--muted:#6b6b6b;--line:#e9e2e5;--tint:#fef0e5;--ortext:#A85602;--ok:#1d6b3a;--bad:#a4262c}' +
-  '*{box-sizing:border-box}body{margin:0;font:15px/1.45 Montserrat,"Segoe UI",system-ui,sans-serif;color:var(--charcoal);background:#f3f1f0;padding:32px 16px}' +
-  '.page{max-width:600px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:28px 32px}' +
-  '.brand{font-size:12px;color:var(--muted);margin-bottom:14px}h1{font-size:20px;margin:0 0 6px;color:var(--navy)}p{margin:6px 0 14px}' +
-  '.facts{font-size:13px;color:var(--muted);margin:-2px 0 12px}.items{border:1px solid var(--line);border-radius:8px;margin:14px 0}' +
-  '.items>div{padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px}.items>div:last-child{border:0}' +
-  '.items small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}.items .v{display:block;overflow-wrap:anywhere}.items .note{display:block;color:var(--muted);font-size:13px}' +
+
+// The Steps component (R2): one row per step. cls: '' waiting, now, done, 'done est' (staged: a timer tick, not confirmed), bad, nd (not done)
+function step_(cls, label, sub, extra) {
+  return '<li' + (cls ? ' class="' + cls + '"' : '') + '><span class="ic" aria-hidden="true"></span><span>' + esc_(label) + (sub ? '<span class="sub">' + esc_(sub) + '</span>' : '') + (extra || '') + '</span></li>';
+}
+function stepList_(rows, attrs) { return '<ul class="steps" role="list" aria-live="polite"' + (attrs || '') + '>' + rows.join('') + '</ul>'; }
+function steps_(done, bad) { // a plain list of what was done (and what stopped), all confirmed
+  return stepList_(done.map(function (t) { return step_('done', t); }).concat(bad.map(function (t) { return step_('bad', t); })));
+}
+var BAR_HTML_ = '<span class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span>';
+
+// Client script, one function so it can be read and tested; it is sent as text. The copy link, and the press's working view (R3 to R5):
+// a bar and the steps the page offered (data-steps). With uploads asked from AIMS the first step is real and ticks when AIMS answers
+// (or after 2 minutes); every later step ticks on a timer as staged (grey), and the last step never ticks: Google's answer replaces the page.
+function pageClient_() {
+  var $ = function (id) { return document.getElementById(id); };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-copy]'); if (!b) return;
+    var t = b.getAttribute('data-copy'), m = b.nextElementSibling;
+    var ok = function () { if (m) m.textContent = 'Copied'; };
+    var old = function () { try { var a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); var r = document.execCommand('copy'); document.body.removeChild(a); if (r) ok(); else if (m) m.textContent = 'Could not copy. Copy the address from Drive instead.'; } catch (x) { if (m) m.textContent = 'Could not copy. Copy the address from Drive instead.'; } };
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(ok, old); } else old();
+  });
+  var W = null;
+  function view(f) {
+    var labels = []; try { labels = JSON.parse(f.getAttribute('data-steps') || '[]'); } catch (x) { labels = []; }
+    labels = labels.filter(function (x) { if (!x.g) return true; var cb = document.querySelector('input[name=' + x.g + '][form=gen]'); return !cb || cb.checked; }).map(function (x) { return x.t; }); // a step tied to an unticked box is not listed
+    if (!labels.length) labels = ['Work in Google Drive'];
+    var b = f.getAttribute('data-busy'); if (b) $('h').textContent = b;
+    $('pg').hidden = true;
+    var w = $('work'); w.hidden = false; while (w.firstChild) w.removeChild(w.firstChild);
+    var bar = document.createElement('span'); bar.className = 'bar'; bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Progress'); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
+    var fill = document.createElement('i'); bar.appendChild(fill);
+    var ul = document.createElement('ul'); ul.className = 'steps'; ul.setAttribute('role', 'list'); ul.setAttribute('aria-live', 'polite');
+    var lis = labels.map(function (t) { var li = document.createElement('li'), ic = document.createElement('span'), tx = document.createElement('span'); ic.className = 'ic'; ic.setAttribute('aria-hidden', 'true'); tx.textContent = t; li.appendChild(ic); li.appendChild(tx); ul.appendChild(li); return li; });
+    var slow = document.createElement('p'); slow.className = 'slow';
+    w.appendChild(bar); w.appendChild(ul); w.appendChild(slow);
+    var n = labels.length, st = labels.map(function () { return ''; }), k = 0, real = f.getAttribute('data-real') === '1', timer = 0;
+    var paint = function () {
+      var ticked = 0;
+      for (var i = 0; i < n; i++) { if (st[i] === 'done' || st[i] === 'done est') ticked++; lis[i].className = st[i]; }
+      var pct = Math.min(99, Math.round(1000 * (ticked + 0.5) / n) / 10); bar.setAttribute('aria-valuenow', String(pct)); fill.style.width = pct + '%';
+    };
+    var tick = function () { if (k >= n - 1) return; st[k] = 'done est'; k++; st[k] = 'now'; paint(); timer = setTimeout(tick, 1200); };
+    st[0] = 'now'; k = 0; paint();
+    slow.textContent = real ? 'Getting the family’s uploads from the AIMS tab. Keep both tabs open.' : 'Usually under a minute. Keep this tab open.';
+    var sent = function () { // the press goes to Google now
+      slow.textContent = 'Usually under a minute. Keep this tab open.';
+      if (real) { st[0] = 'done'; if (n > 1) { k = 1; st[1] = 'now'; } } paint();
+      if (n > (real ? 2 : 1)) timer = setTimeout(tick, 1200);
+      setTimeout(function () { slow.textContent = 'Taking longer than usual: Google is still working on these steps. Keep this tab open; it finishes on its own.'; }, 30000);
+    };
+    if (!real) sent();
+    return { sent: sent };
+  }
+  document.addEventListener('submit', function (e) {
+    var f = e.target; if (!f || f.nodeName !== 'FORM' || e.defaultPrevented || f.getAttribute('data-started')) return;
+    var d = f.querySelector('input[name=docs][data-ask]');
+    if (f.getAttribute('data-busy') == null && !d) return;
+    f.setAttribute('data-started', '1');
+    if (!d) { view(f); return; } // the form goes on by itself
+    e.preventDefault(); e.stopImmediatePropagation();
+    var O = d.getAttribute('data-ask'), r = f.querySelector('input[name=ref]'), ref = r ? r.value : '', gone = false;
+    var v = view(f);
+    var go = function (docs) { if (gone) return; gone = true; window.removeEventListener('message', on); d.value = docs || ''; v.sent(); f.submit(); };
+    var on = function (m) { var x = m.data; if (m.origin !== O || !x || x.type !== 'iris-drive-docs' || x.ref !== ref) return; go(typeof x.docs === 'string' ? x.docs : ''); };
+    window.addEventListener('message', on);
+    try { var w = window.top.opener; if (w) w.postMessage({ type: 'iris-drive-docs-ask', ref: ref }, O); else go(''); } catch (x) { go(''); }
+    setTimeout(function () { go(''); }, 120000);
+  });
+}
+var PAGE_JS_ = '(' + pageClient_.toString() + ')();';
+
+var CSS_ = ':root{--bg-app:#F9F9FB;--bg-surface:#FFFFFF;--bg-inset:#F0F0F3;--border-hairline:#E8E8EC;--border-default:#D9D9DE;--text-primary:#1C2024;--text-secondary:#60646C;--text-disabled:#8B8D98;' +
+  '--accent-solid:#5B5BD6;--accent-solid-hover:#5151CD;--accent-text:#4747C2;--success-text:#2A7E3B;--danger-solid:#E5484D;--danger-text:#CE2C31;--warning-subtle-bg:#FFF7C2;--warning-border:#F3D673;' +
+  '--font-sans:"Geist","Geist Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}' +
+  '*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font:14px/1.5 var(--font-sans);color:var(--text-primary);background:var(--bg-app);padding:32px 16px}' +
+  '.page{max-width:600px;margin:0 auto;background:var(--bg-surface);border:1px solid var(--border-default);border-radius:8px;padding:24px 28px}' +
+  '.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border-hairline)}.lockup{width:64px;height:auto;display:block}' +
+  '.brand span{font-size:13px;color:var(--text-secondary);padding-left:10px;border-left:1px solid var(--border-default);line-height:18px}' +
+  'h1{font-size:18px;line-height:26px;font-weight:600;margin:0 0 4px;color:var(--text-primary)}p{margin:6px 0 14px}' +
+  '.facts{font-size:13px;color:var(--text-secondary);margin:0 0 14px;font-variant-numeric:tabular-nums}.items{border:1px solid var(--border-default);border-radius:8px;margin:14px 0}' +
+  '.items>div{padding:10px 14px;border-bottom:1px solid var(--border-hairline);font-size:14px}.items>:last-child{border-bottom:0}' +
+  '.items small{display:block;color:var(--text-secondary);font-size:12px;margin-bottom:2px}.items .v{display:block;overflow-wrap:anywhere}.items .note{display:block;color:var(--text-secondary);font-size:13px}' +
   '.acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-top:18px}.acts form{margin:0}' +
-  '.btn{display:inline-block;background:var(--maroon);color:#fff;border:0;border-radius:6px;padding:10px 18px;font:600 14px inherit;font-family:inherit;text-decoration:none;cursor:pointer}' +
-  '.link{background:none;border:0;padding:4px 0;color:var(--maroon);font:600 14px inherit;font-family:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}' +
-  '.btn:focus-visible,.link:focus-visible{outline:2px solid var(--maroon);outline-offset:2px}' +
-  '.steps{list-style:none;padding:0;margin:10px 0}.steps li{padding:3px 0;font-size:14px}.steps .d{color:var(--ok)}.steps .x{color:var(--bad)}' +
-  '.pick{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}.items>.pick:last-child{border:0}' +
-  '.pick input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--maroon);cursor:pointer}.pick-b{min-width:0}.pick small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}' +
-  '.pick .v{display:block;overflow-wrap:anywhere}.pick .note,.pick .needs{display:block;color:var(--muted);font-size:13px}.pick .needs[hidden]{display:none}.pick.off .v{color:var(--muted)}' +
-  '.pickmsg{color:var(--bad);font-size:14px;margin:-4px 0 10px}.lstat{font-size:13px;color:var(--charcoal);margin:8px 0 0}.lstat:empty{display:none}' +
-  '.copied{margin-left:8px;color:var(--ok);font-size:13px}.warn{background:var(--tint);color:var(--ortext);padding:10px 14px;border-radius:8px;font-size:14px}.busy{color:var(--muted)}' +
-  'h2{font-size:15px;margin:18px 0 4px;color:var(--navy)}details.items summary{padding:10px 14px;cursor:pointer;color:var(--maroon);font-weight:600;font-size:14px}details.items>div{padding:8px 14px;border-top:1px solid var(--line);font-size:14px}';
+  '.btn{display:inline-flex;align-items:center;height:36px;background:var(--accent-solid);color:#fff;border:0;border-radius:6px;padding:0 16px;font:500 14px var(--font-sans);text-decoration:none;cursor:pointer}.btn:hover{background:var(--accent-solid-hover)}' +
+  '.link{background:none;border:0;padding:4px 0;color:var(--accent-text);font:500 14px var(--font-sans);text-decoration:underline;text-underline-offset:2px;cursor:pointer}' +
+  '.btn:focus-visible,.link:focus-visible{outline:2px solid var(--accent-solid);outline-offset:2px}' +
+  '.pick{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid var(--border-hairline);font-size:14px;cursor:pointer}.items>.pick:last-child{border:0}' +
+  '.pick input{width:16px;height:16px;margin:3px 0 0;flex:none;accent-color:var(--accent-solid);cursor:pointer}.pick-b{min-width:0}.pick small{display:block;color:var(--text-secondary);font-size:12px;margin-bottom:2px}' +
+  '.pick .v{display:block;overflow-wrap:anywhere}.pick .note,.pick .needs{display:block;color:var(--text-secondary);font-size:13px}.pick .needs[hidden]{display:none}.pick.off .v{color:var(--text-secondary)}' +
+  '.pickmsg{color:var(--danger-text);font-size:14px;margin:-4px 0 10px}.lstat{font-size:13px;color:var(--text-primary);margin:8px 0 0}.lstat:empty{display:none}' +
+  '.copied{margin-left:8px;color:var(--success-text);font-size:13px}.warn{background:var(--warning-subtle-bg);color:var(--text-primary);border:1px solid var(--warning-border);padding:10px 14px;border-radius:8px;font-size:13px}' +
+  'h2{font-size:15px;margin:18px 0 4px;color:var(--text-primary)}details.items summary{padding:10px 14px;cursor:pointer;color:var(--accent-text);font-weight:500;font-size:14px}details.items>div{padding:8px 14px;border-top:1px solid var(--border-hairline);font-size:14px}' +
+  // the Steps component (R2) and the moving bar (R2b)
+  '.steps{list-style:none;margin:16px 0 6px;padding:0}.steps li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:14px;color:var(--text-secondary)}' +
+  '.steps li .ic{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1.5px solid var(--text-disabled);display:grid;place-items:center;font-size:11px;line-height:1;color:#fff}' +
+  '.steps li.now{color:var(--text-primary);font-weight:500}.steps li.done{color:var(--text-primary)}' +
+  '.steps li.done .ic{background:var(--success-text);border-color:var(--success-text)}.steps li.done.est .ic{background:var(--text-disabled);border-color:var(--text-disabled)}.steps li.done .ic::after{content:"✓"}' +
+  '.steps li.bad{color:var(--danger-text)}.steps li.bad .ic{background:var(--danger-solid);border-color:var(--danger-solid)}.steps li.bad .ic::after{content:"✕"}.steps li.nd .ic{border-style:dashed}' +
+  '.steps li .sub{display:block;font-weight:400;font-size:13px;color:var(--text-secondary)}.slow{font-size:13px;color:var(--text-secondary);margin:4px 0 0}' +
+  '@keyframes spin{to{transform:rotate(360deg)}}' +
+  '.steps li.now .ic{border-width:2.5px;border-color:var(--accent-solid);border-right-color:transparent;animation:spin .8s linear infinite}' +
+  '.steps li.still .ic{animation:none;border-width:1.5px;border-color:var(--accent-solid);background:radial-gradient(var(--accent-solid) 35%,transparent 40%)}' +
+  '.items .steps{margin:4px 0 0}.items .steps li{padding:3px 0;font-size:13px}.items .steps li .ic{width:16px;height:16px;font-size:10px}' +
+  '.bar{display:block;position:relative;height:6px;border-radius:3px;background:var(--bg-inset);overflow:hidden;margin:14px 0 4px}' +
+  '.bar>i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--accent-solid);transition:width .6s ease;overflow:hidden}' +
+  '.bar>i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:sweep 1.4s ease-in-out infinite}' +
+  '@keyframes sweep{to{transform:translateX(100%)}}@keyframes barout{to{opacity:0;visibility:hidden;height:0;margin:0}}' +
+  '.bar.fin{animation:barout .1s .45s forwards}.bar.fin>i::after{animation:none}.steps li .bar{margin:8px 0 2px}' +
+  '@media (prefers-reduced-motion:reduce){.bar>i{transition:none}.bar>i::after{animation:none}.bar.fin{animation:none;display:none}' +
+  '.steps li.now .ic{animation:none;border-width:1.5px;border-color:var(--accent-solid);background:radial-gradient(var(--accent-solid) 35%,transparent 40%)}}';
+
+// D110 R4: the steps a press will do, in the order the page lists them (the same words on the press page and on a "Couldn't finish" page).
+// The first step (the uploads from the AIMS tab) is added by postForm_; g marks the steps that go with the ARC box on the confirm page.
+function uploadCount_(p, step) { return p.docsAsk && p.uploads > 0 && (step || p.step) !== 'rename' && (step || p.step) !== 'move' ? p.uploads : (p.docs ? p.docs.filter(function (d) { return d.state === 'file'; }).length : 0); }
+function plan_(ctx, s, step) {
+  var p = ctx.p, it = ctx.it, st = s.state, out = [], tpl = s.band === '1-5' ? 'PYP' : 'MYP and DP', fresh = !s.folder;
+  var add = function (k, t, g) { out.push({ k: k, t: t, g: g && st === 'confirm' ? g : undefined }); };
+  var subsT = function () { var n = fresh ? SUBFOLDERS.length : s.subMissing.length; return n === SUBFOLDERS.length ? 'Add the four subfolders' : n === 1 ? 'Add the missing subfolder' : 'Add the ' + n + ' missing subfolders'; };
+  var needSubs = fresh || (s.subMissing && s.subMissing.length > 0);
+  if (st === 'subMissing') add('subs', subsT());
+  else {
+    if (fresh) add('folder', 'Make the folder in ' + it.ay);
+    else {
+      if (st === 'move') add('move', 'Move the folder to ' + it.ay);
+      if ((s.gradeChanged || st === 'move') && s.folder.getName() !== s.newFolderName) add('rename', 'Rename the folder');
+    }
+    if (needSubs) add('subs', subsT());
+    if (ctx.wantArc) {
+      var newArc = !s.arc || s.arcBand !== s.band;
+      if (s.arc && s.arcBand !== s.band) add('old', 'Move the old ARC to "Old"');
+      if (newArc) { add('copy', 'Copy the ARC from the ' + tpl + ' template', 'arc'); add('fill', 'Fill the ARC', 'arc'); }
+      else {
+        if (st === 'arcMissing') add('fill', 'Fill the ARC');
+        if (s.arc.getName() !== s.newArcName && (s.gradeChanged || st === 'move')) add('arcrename', 'Rename the ARC');
+      }
+    }
+  }
+  var nFile = uploadCount_(p, step);
+  if (nFile) add('file', 'File the ' + plural_(nFile, 'document') + ' into their subfolders');
+  return out;
+}
 
 function previewPage_(ctx, s) {
   var p = ctx.p, it = ctx.it, band = s.band, folderUrl = s.folder ? FOLDER_URL + s.folder.getId() : '';
@@ -538,7 +668,7 @@ function previewPage_(ctx, s) {
         pickItem_('folder', 'Folder, in ' + p.site.label + ' › ' + it.ay, folderNameFor_(p, it), (p.applicantId ? 'Description: Applicant ' + p.applicantId + '. ' : '') + subsNote_ + ' ' + uploadsNote_(p)),
         pickItem_('arc', 'ARC, from the ' + templateCard_(band), arcNameFor_(p, it), fills_(ctx),
           '<span class="needs" hidden>Needs the folder: the ARC is saved inside it.</span>')]), '<p class="pickmsg" id="pickmsg" role="alert" hidden>Tick the folder to generate.</p>'],
-        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '<input type="hidden" name="pick" value="1">', 'gen'), closeLink_], PICK_JS_);
+        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '<input type="hidden" name="pick" value="1">', 'gen', plan_(ctx, s, 'make')), closeLink_], PICK_JS_);
     case 'ready':
       var arcUrl = s.arc ? s.arc.getUrl() : '';
       return page_('Opening the folder…', s.folder.getName() + ' · ' + s.oldAy, [linkStatus_(p)],
@@ -550,19 +680,19 @@ function previewPage_(ctx, s) {
       list.push(s.arc ? item_('Fill the ARC already there', s.arc.getName(), fills_(ctx)) : arcItem());
       list = list.concat(subsItem());
       return page_(s.arc ? 'The folder is here, but its ARC isn’t filled' : 'The folder is here, but the ARC is missing', s.folder.getName() + ' · ' + s.oldAy, [items_(list)],
-        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
+        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '', '', plan_(ctx, s, 'make')), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
     case 'subMissing':
       return page_(s.subMissing.length === SUBFOLDERS.length ? 'The folder is here, but its subfolders are missing' : s.subMissing.length === 1 ? 'The folder is here, but a subfolder is missing' : 'The folder is here, but some subfolders are missing', s.folder.getName() + ' · ' + s.oldAy, [items_(subsItem())],
-        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
+        [postForm_(p, 'make', 'Generate', true, 'Generating…', s.state, '', '', plan_(ctx, s, 'make')), openLink_(folderUrl, 'Open folder'), copyLink_(folderUrl)]);
     case 'rename':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder and ARC are named ' + s.oldLabel + '. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName), item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.')].concat(subsItem()))],
-        [postForm_(p, 'rename', 'Rename folder and ARC', true, 'Renaming…', s.state), asIs]);
+        [postForm_(p, 'rename', 'Rename folder and ARC', true, 'Renaming…', s.state, '', '', plan_(ctx, s, 'rename')), asIs]);
     case 'renameNewArc':
       return page_('AIMS now says ' + it.label, factsOf_(p), [para_('The folder is named ' + s.oldLabel + ' and its ARC uses the ' + templateName_(s.arcBand) + ' template. Rename below, or open the folder as it is.'), items_([
         item_('Rename folder to', s.newFolderName),
         item_('ARC', arcNameFor_(p, it), 'A new ARC from the ' + templateName_(band) + ' template. The old ARC moves to a subfolder "Old", so the folder holds one ARC. ' + fills_(ctx))].concat(subsItem()))],
-        [postForm_(p, 'rename', 'Rename and make new ARC', true, 'Renaming and making the new ARC…', s.state), asIs]);
+        [postForm_(p, 'rename', 'Rename and make new ARC', true, 'Renaming and making the new ARC…', s.state, '', '', plan_(ctx, s, 'rename')), asIs]);
     case 'move':
       var mv = [item_('Move to ' + p.site.label + ' › ' + it.ay + ' and rename', s.newFolderName)];
       if (!s.arc) mv.push(arcItem());
@@ -570,27 +700,50 @@ function previewPage_(ctx, s) {
       else mv.push(item_('Rename ARC to', s.newArcName, 'Same template; the ARC’s contents are not changed.'));
       mv = mv.concat(subsItem());
       return page_('AIMS now says ' + it.ay, factsOf_(p), [para_('The folder is in ' + s.oldAy + '. Move it below, or open it as it is.'), items_(mv)],
-        [postForm_(p, 'move', 'Move and rename', true, 'Moving and renaming…', s.state), asIs]);
+        [postForm_(p, 'move', 'Move and rename', true, 'Moving and renaming…', s.state, '', '', plan_(ctx, s, 'move')), asIs]);
   }
   throw new Error('unknown state ' + s.state);
 }
 
+// R8: "Parents' passport", not "Passport": what was filed, named by AIMS category and counted
+function docKind_(category) {
+  var c = String(category || '').replace(/[‘’ʼ`]/g, "'").trim(), m = /^(father|mother)'s (passport|photograph|nric.*)$/i.exec(c);
+  if (m) return 'Parents’ ' + (/^nric/i.test(m[2]) ? 'ID card' : m[2].toLowerCase());
+  if (/^parent letter of consent$/i.test(c)) return 'Parent letter of consent';
+  if (/^parents'/i.test(c)) return 'Parents’ marriage, divorce or custody papers';
+  if (/^academic progress report$/i.test(c)) return 'academic report';
+  if (/^relevant medical/i.test(c)) return 'medical report';
+  if (/^nric/i.test(c)) return 'ID card';
+  return c ? c.charAt(0).toLowerCase() + c.slice(1) : 'document';
+}
+function filedNames_(filed) {
+  var counts = {}, order = [];
+  filed.forEach(function (x) { var k = docKind_(x.d.category); if (!counts[k]) { counts[k] = 0; order.push(k); } counts[k]++; });
+  return order.map(function (k, i) {
+    var t = counts[k] > 1 ? counts[k] + ' ' + k.charAt(0).toLowerCase() + k.slice(1) + (/s$/.test(k) ? '' : 's') : k;
+    return i === 0 ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  }).join(', ');
+}
 function madePage_(ctx, s, folder, arc, done) {
   var p = ctx.p, title = s.state === 'confirm' ? (arc ? 'Folder and ARC made' : 'Folder made') : s.state === 'arcMissing' ? (!arc ? 'Folder made' : s.arc ? 'ARC filled' : 'ARC made') : s.state === 'subMissing' ? 'Subfolders added' : 'Done';
-  var list = [item_('Folder', folder.getName()), item_('Subfolders', SUBFOLDERS.join(', '))], script = '', fd = ctx.filing;
+  // R8: the links-to-AIMS status is the Folder row's own note, and it is true only once AIMS answers
+  var folderRow = '<div><small>Folder</small><span class="v">' + esc_(folder.getName()) + '</span>' + (p.ref ? '<span class="note" id="lstat" role="status" aria-live="polite">Links saved in AIMS: waiting for AIMS…</span>' : '') + '</div>';
+  var list = [folderRow, item_('Subfolders', SUBFOLDERS.join(', '))], script = '', fd = ctx.filing;
   if (arc) list.push(item_('ARC', arc.getName(), ctx.filled ? arcFilledNote_(ctx) : ''));
   if (fd) list.push(item_('Documents', fd.error ? 'Not all filed' : fd.filed.length ? fd.filed.length + ' filed from AIMS' : fd.already.length ? 'Already in Drive' : 'None filed',
-    fd.error ? 'Google stopped part-way. Press Open in AIMS; it files only the rest.' : fd.not.length ? plural_(fd.not.length, 'upload') + ' not filed: press Open in AIMS to try again.' : ''));
-  else if (ctx.notesState) list.push(item_('Documents', p.docsAsk ? 'Not brought from AIMS. Press Open in AIMS to file them.' : 'None in AIMS yet'));
+    (fd.filed.length ? filedNames_(fd.filed) + '. ' : '') + (fd.error ? 'Google stopped part-way. Press Open in AIMS; it files only the rest.' : fd.not.length ? plural_(fd.not.length, 'upload') + ' not filed: press Open in AIMS to try again.' : '')));
+  else if (ctx.notesState || (p.docsAsk && p.docsRaw === '')) list.push(item_('Documents', p.docsAsk && p.docsRaw === '' ? 'Not brought from AIMS. Press Open in AIMS to file them.' : 'None in AIMS yet'));
   if (ctx.notesState === 'nodocs') list.push(item_('Admissions notes', 'Waiting for documents', 'Written when you press Open in AIMS after the family uploads documents.'));
   if (ctx.notesState === 'writing') {
     var outs = ctx.notesPlan.skip.map(function (x) { return x.file.getName(); }), why = ctx.notesPlan.skip.some(function (x) { return x.why === 'medical'; }) ? 'parents’ and medical documents stay out' : 'parents’ documents stay out';
-    list.push('<div><small>Admissions notes</small><span class="v" id="nst" role="status" aria-live="polite">Writing from ' + esc_(plural_(ctx.notesPlan.send.length, 'document')) + '…</span>' +
-      '<span class="note" id="nnote">Usually 1 to 2 minutes.' + (outs.length ? ' Not sent to Claude: ' + esc_(outs.join(', ')) + ' (' + why + ').' : '') + '</span></div>');
-    script = notesJs_(ctx.notesArc);
+    list.push('<div><small>Admissions notes</small>' + stepList_([
+      step_('done', 'Read ' + plural_(ctx.notesPlan.send.length, 'document'), outs.length ? 'Not sent to Claude: ' + outs.join(', ') + ' (' + why + ').' : ''),
+      '<li class="now" id="nwrite"><span class="ic" aria-hidden="true"></span><span>Write the notes with Claude<span class="sub" id="nnote">Usually 1 to 2 minutes.</span>' + BAR_HTML_ + '</span></li>',
+      '<li id="nadd"><span class="ic" aria-hidden="true"></span><span>Add them to the ARC</span></li>'], ' id="nsteps"') + '</div>');
+    script = '(' + notesClient_.toString() + ')(' + JSON.stringify(notesJob_(ctx.notesArc)).replace(/</g, '\\u003c') + ');';
   }
   log_(p, 'ok:' + s.state + (ctx.notesState ? ':notes-' + ctx.notesState : ''));
-  return page_(title, factsOf_(p, []), [items_(list), s.state === 'confirm' || !done.length ? '' : steps_(done, []), linkStatus_(p)],
+  return page_(title, factsOf_(p), [items_(list), s.state === 'confirm' || !done.length ? '' : steps_(done, [])],
     arc ? [openLink_(arc.getUrl(), 'Open ARC', true), openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : [openLink_(FOLDER_URL + folder.getId(), 'Open folder', true), copyLink_(FOLDER_URL + folder.getId())],
     sendLinks_(p, folder, arc, '') + (fd && (fd.filed.length || fd.already.length) ? sendFiled_(p, fd.filed, fd.already, null) : '') + script);
 }
@@ -608,26 +761,39 @@ function fileOnGenerate_(ctx, folder) {
   fd.not = p.docs.filter(function (d) { return d.state !== 'file'; });
 }
 // The result page starts the notes job at once and learns the outcome; after 90 s it says whether the tab may close (D109 R3).
-function notesJs_(arcId) {
-  var J = { arc: arcId, token: tokenFor_('notes|' + arcId, 0), bg: backgroundState_().on, check: execUrl_() };
-  return '(function(){var J=' + JSON.stringify(J).replace(/</g, '\\u003c') + ',st=document.getElementById("nst"),nn=document.getElementById("nnote"),done=false,polls=0;' +
-    'var link=function(t,href){var a=document.createElement("a");a.className="link";a.href=href;a.target="_blank";a.rel="noopener";a.textContent=t;return a;};' +
-    'var poll=function(){if(done||polls++>80)return;google.script.run.withSuccessHandler(got).withFailureHandler(function(){setTimeout(poll,30000);}).notesStatus(J.arc,J.token);};' +
-    'var retry=function(){done=false;st.textContent="Writing…";nn.textContent="Usually 1 to 2 minutes.";google.script.run.withSuccessHandler(got).withFailureHandler(function(){setTimeout(poll,15000);}).notesRetry(J.arc,J.token);};' +
-    'var got=function(r){if(done)return;var s=r&&r.state;' +
-    'if(s==="done"){done=true;st.textContent="✓ Added to the ARC";nn.textContent="Review them in the ARC under Comments by admissions staff, Other.";return;}' +
-    'if(s==="failed"){done=true;st.textContent="✕ Couldn’t write them: "+r.reason+".";nn.textContent="The ARC says so in the notes box. ";var b=document.createElement("button");b.type="button";b.className="link";b.textContent="Try again";b.onclick=retry;nn.appendChild(b);nn.appendChild(document.createTextNode(" or write them yourself."));return;}' +
-    'if(s==="gone"){done=true;st.textContent="Not written";nn.textContent="The ARC was moved, binned or changed before the notes were ready, so Iris left it.";return;}' +
-    'if(s==="nodocs"){done=true;st.textContent="Waiting for documents";nn.textContent="Written when you press Open in AIMS after the family uploads documents.";return;}' +
-    'setTimeout(poll,15000);};' +
-    'setTimeout(function(){if(done)return;st.textContent="Still writing.";if(J.bg){nn.textContent="You can close this tab: Google adds them to the ARC within about 10 minutes.";}' +
-    'else{nn.textContent="Keep this tab open until they’re added. Background notes are off. ";nn.appendChild(link("Turn on background notes",J.check));}},90000);' +
-    'google.script.run.withSuccessHandler(got).withFailureHandler(function(){setTimeout(poll,15000);}).notesNow(J.arc,J.token);})();';
-}
-
-function steps_(done, bad) {
-  return '<ul class="steps">' + done.map(function (t) { return '<li class="d">✓ ' + esc_(t) + '</li>'; }).join('') +
-    bad.map(function (t) { return '<li class="x">✕ ' + esc_(t) + '</li>'; }).join('') + '</ul>';
+// D110 R6: the three steps change only on what the server says; the Write bar fills towards about 90% over 2 minutes and shows 100% only when done.
+function notesJob_(arcId) { return { arc: arcId, token: tokenFor_('notes|' + arcId, 0), bg: backgroundState_().on, check: execUrl_() }; }
+function notesClient_(J) {
+  var $ = function (id) { return document.getElementById(id); };
+  var li = $('nwrite'), sub = $('nnote'), add = $('nadd'), steps = $('nsteps'), bar = li.querySelector('.bar'), fill = bar.firstElementChild;
+  var done = false, polls = 0, t0 = Date.now(), still = false, clock = 0;
+  var setBar = function (pct) { pct = Math.round(pct * 10) / 10; bar.setAttribute('aria-valuenow', String(pct)); fill.style.width = pct + '%'; };
+  var grow = function () { if (done) return; var t = Math.min(120, (Date.now() - t0) / 1000), r = 1 - t / 120; setBar(90 * (1 - r * r)); };
+  setBar(0); clock = setInterval(grow, 1000);
+  var stop = function (fin) { done = true; clearInterval(clock); if (fin) { setBar(100); bar.classList.add('fin'); } else bar.hidden = true; };
+  var link = function (t, href) { var a = document.createElement('a'); a.className = 'link'; a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t; return a; };
+  var poll = function () { if (done || polls++ > 80) return; google.script.run.withSuccessHandler(got).withFailureHandler(function () { setTimeout(poll, 30000); }).notesStatus(J.arc, J.token); };
+  var retry = function () {
+    done = false; still = false; t0 = Date.now(); li.className = 'now'; sub.textContent = 'Usually 1 to 2 minutes.'; add.className = ''; bar.hidden = false; bar.className = 'bar'; setBar(0); clock = setInterval(grow, 1000);
+    google.script.run.withSuccessHandler(got).withFailureHandler(function () { setTimeout(poll, 15000); }).notesRetry(J.arc, J.token);
+  };
+  var got = function (r) {
+    if (done) return; var s = r && r.state;
+    if (s === 'done') { stop(true); li.className = 'done'; sub.textContent = ''; add.className = 'done'; add.lastChild.appendChild(Object.assign(document.createElement('span'), { className: 'sub', textContent: 'Review them in the ARC under Comments by admissions staff, Other.' })); return; }
+    if (s === 'failed') {
+      stop(false); li.className = 'bad'; sub.textContent = 'Couldn’t write them: ' + r.reason + '. The ARC says so in the notes box. ';
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = 'Try again'; b.onclick = retry; sub.appendChild(b); sub.appendChild(document.createTextNode(' or write them yourself.')); return;
+    }
+    if (s === 'gone') { stop(false); li.className = 'bad'; sub.textContent = 'Not written: the ARC was moved, binned or changed before the notes were ready, so Iris left it.'; add.className = 'nd'; add.lastChild.appendChild(Object.assign(document.createElement('span'), { className: 'sub', textContent: 'Not done' })); return; }
+    if (s === 'nodocs') { stop(false); steps.outerHTML = '<span class="v">Waiting for documents</span><span class="note">Written when you press Open in AIMS after the family uploads documents.</span>'; return; }
+    setTimeout(poll, 15000);
+  };
+  setTimeout(function () {
+    if (done) return; sub.textContent = 'Still writing. ';
+    if (J.bg) { sub.textContent += 'You can close this tab: Google adds them to the ARC within about 10 minutes.'; li.className = 'now still'; }
+    else { sub.textContent += 'Keep this tab open until they’re added. Background notes are off. '; sub.appendChild(link('Turn on background notes', J.check)); }
+  }, 90000);
+  google.script.run.withSuccessHandler(got).withFailureHandler(function () { setTimeout(poll, 15000); }).notesNow(J.arc, J.token);
 }
 
 function kindOf_(err) {
@@ -637,26 +803,49 @@ function kindOf_(err) {
   return 'passing';
 }
 
+// D110 R7: the list the press showed, now confirmed: done (green), the step that stopped (red, with why), the rest not done.
+function pressRows_(ctx, s, failKey, why) {
+  var p = ctx.p, prog = ctx.prog || {}, plan = ctx.plan || plan_(ctx, s, p.step), rows = [], pending = [];
+  var keys = plan.map(function (x) { return x.k; });
+  if (keys.indexOf(failKey) < 0) { var first = plan.filter(function (x) { return prog[x.k] !== true; })[0]; failKey = first ? first.k : ''; }
+  if (p.docsAsk && p.ref && p.step === 'make') rows.push(step_(p.docsRaw !== '' ? 'done' : 'nd', getLabel_(p), p.docsRaw !== '' ? '' : 'Not done'));
+  plan.forEach(function (x) {
+    if (prog[x.k] === true) { rows.push(step_('done', x.t)); return; }
+    pending.push(x.t);
+    if (x.k === failKey) rows.push(step_('bad', x.t, (x.k === 'subs' ? madeSubs_(ctx) : '') + why));
+    else if (prog[x.k] === 'bad') rows.push(step_('bad', x.t, madeSubs_(ctx) + 'Google couldn’t make all of them. Try again; it makes only what is missing.'));
+    else rows.push(step_('nd', x.t, 'Not done'));
+  });
+  return { list: stepList_(rows), pending: pending };
+}
+function madeSubs_(ctx) { // D106: a failure part-way still names the subfolders that were made
+  var m = (ctx.done || []).filter(function (t) { return /^Subfolders (made|added): /.test(t); })[0];
+  return m ? m + '. ' : '';
+}
+function failPage_(ctx, s, title, failKey, why, extra, actions, primaryTry) {
+  var p = ctx.p, r = pressRows_(ctx, s, failKey, why);
+  return page_(title, factsOf_(p), [r.list].concat(extra || []), actions(r.pending));
+}
 function failed_(ctx, s, done, folder, stage, err) {
-  var p = ctx.p, kind = kindOf_(err);
+  var p = ctx.p, kind = kindOf_(err), key = ctx.cur || '';
   log_(p, 'failed:' + stage + ':' + kind, err);
+  var fl = folder ? FOLDER_URL + folder.getId() : '';
   if (kind === 'denied' && (stage === 'folder' || stage === 'arc' || stage === 'fill' || stage === 'subfolders')) {
     var what = s.folder ? 'change folders' : 'add folders';
-    return page_(done.length ? 'Couldn’t finish' : 'Nothing made', factsOf_(p), [done.length ? steps_(done, []) : '', para_('Your account can’t ' + what + ' in ' + p.site.label + '. Ask the drive’s manager.')],
-      folder ? [openLink_(FOLDER_URL + folder.getId(), 'Open folder'), copyLink_(FOLDER_URL + folder.getId())] : []);
+    return failPage_(ctx, s, done.length ? 'Couldn’t finish' : 'Nothing made', key, 'Your account can’t ' + what + ' in ' + p.site.label + '. Ask the drive’s manager.', [],
+      function () { return folder ? [openLink_(fl, 'Open folder', true), copyLink_(fl)] : []; });
   }
   if (stage === 'template') {
     var tid = templateOf_(s.band);
-    return page_('Couldn’t finish', factsOf_(p, []), [steps_(done, ['ARC not copied: your account can’t open the ' + templateName_(s.band) + ' template. Ask its owner to share it with you.']),
-      para_(folder ? 'Nothing else was changed.' : 'Nothing was made. Once the template is shared with you, try again.')],
-      [openLink_('https://docs.google.com/spreadsheets/d/' + tid + '/edit', 'Open the template', true), tryAgain_(p, false), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '', folder ? copyLink_(FOLDER_URL + folder.getId()) : '']);
+    return failPage_(ctx, s, 'Couldn’t finish', 'copy', 'Your account can’t open the ' + templateName_(s.band) + ' template. Ask its owner to share it with you.',
+      [para_(folder ? 'Nothing else was changed.' : 'Nothing was made. Once the template is shared with you, try again.')],
+      function (pending) { return [folder ? openLink_(fl, 'Open folder', true) : openLink_('https://docs.google.com/spreadsheets/d/' + tid + '/edit', 'Open the template', true),
+        folder ? openLink_('https://docs.google.com/spreadsheets/d/' + tid + '/edit', 'Open the template') : '', tryAgain_(p, false, pending), folder ? copyLink_(fl) : '']; });
   }
   var why = kind === 'notfound' ? 'Google couldn’t find a file it had just made, or your account lost access to it. Try again; it makes only what is missing.'
     : 'Google didn’t answer in time. Try again; it makes only what is missing.';
-  var bad = stage === 'folder' ? (s.folder ? 'Folder not moved or renamed: ' : 'Folder not made: ') + why
-    : stage === 'fill' ? 'ARC not filled: ' + why : stage === 'subfolders' ? 'Subfolders not all made: ' + why : 'ARC not copied: ' + why;
-  return page_('Couldn’t finish', factsOf_(p, []), [steps_(done, [bad])],
-    [tryAgain_(p, true), folder ? openLink_(FOLDER_URL + folder.getId(), 'Open folder') : '', folder ? copyLink_(FOLDER_URL + folder.getId()) : '']);
+  return failPage_(ctx, s, 'Couldn’t finish', key, why, [],
+    function (pending) { return [tryAgain_(p, true, pending), folder ? openLink_(fl, 'Open folder') : '', folder ? copyLink_(fl) : '']; });
 }
 
 function nothingMade_(p, sentence, withFolderLink) {
@@ -677,8 +866,8 @@ function wrongAccount_() {
   try { email = Session.getActiveUser().getEmail(); } catch (e) { email = ''; }
   var back = 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(execUrl_());
   return page_('Wrong Google account', '', [para_(email ? 'Signed in as ' + email : 'Google didn’t say which account is signed in.'),
-    para_('This page only works with your ISS account, and that account needs edit access to the Admissions shared drive.')],
-    [openLink_(back, 'Switch to your ISS account', true)]);
+    para_('Iris works only with your ISS Google account, and that account needs edit access to the Admissions shared drive. Switch to it, then press Generate again in AIMS.')],
+    [openLink_(back, 'Switch account', true)]);
 }
 
 // ============================== D107/D108: file the AIMS Folder documents ==============================
@@ -1242,7 +1431,7 @@ function accessCheck_() {
   var acts = [];
   if (ok) {
     body.push(para_('The write test makes a folder "[TEST] Iris write test" in the newest year folder of ' + SITES['isstest.aimsapp.com'].label + ', copies and fills the Grades 1 to 5 template with an invented child, reads it back, then moves both to the bin.'));
-    acts.push('<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Running the write test…"><input type="hidden" name="step" value="selftest"><input type="hidden" name="token" value="' + esc_(tokenFor_('selftest', 0)) + '"><button class="btn" type="submit">Run the write test</button></form>');
+    acts.push('<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Running the write test…" data-steps="' + esc_(JSON.stringify([{ t: 'Make a test folder and copy the template into it' }, { t: 'Fill it with an invented child and read it back' }, { t: 'Move the test files to the bin' }])) + '"><input type="hidden" name="step" value="selftest"><input type="hidden" name="token" value="' + esc_(tokenFor_('selftest', 0)) + '"><button class="btn" type="submit">Run the write test</button></form>');
   }
   acts.push(nr.action); // D109: after the write test, so its form stays the first on the page
   return page_(!nr.key ? 'Access check: Iris AIMS needs one more step' : ok ? 'Access check: OK' : 'Access check: something is missing', '', body, acts);
