@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.20.0
+// @version      1.20.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -337,7 +337,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const APP_FORM = PAGE === 'app' && !!document.querySelector('[id$="_CtrlAppACA1_txtAppID"]');
   const APP_REC = PAGE === 'app' && !!(STRID || APP_FORM);
   const pathOf = (href) => { try { return new URL(href, location.href).pathname.toLowerCase(); } catch (e) { return ''; } };
-  const notOurs = (el) => !el.closest('.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg');
+  const notOurs = (el) => !el.closest('.iris-arcnotes,.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg');
   const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
 
   // ---------- side menu (B1 to B9) ----------
@@ -1522,7 +1522,7 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-pf-ns{color:var(--iss-orange-text);font-style:italic;font-weight:600}
 .iris-pf-none{color:var(--text-muted);font-weight:500}
 .iris-pf-folder.iris-link{padding:0;font-size:13px;color:var(--iss-navy)}
-.iris-apprec td button.iris-arcnotes.iris-link,button.iris-arcnotes.iris-link{padding:0;margin:0 0 0 12px;border:0;border-radius:0;background:none;box-shadow:none;height:auto;min-height:0;min-width:0;width:auto;color:var(--iss-maroon);text-decoration:underline;font:600 13px/20px var(--iss-font);vertical-align:middle;white-space:nowrap}
+.iris-apprec td button.iris-arcnotes.iris-link,button.iris-arcnotes.iris-link{padding:0;margin:0 0 0 12px;border:0;border-radius:0;background:none;box-shadow:none;display:inline-flex;align-items:center;height:40px;min-height:0;min-width:0;width:auto;color:var(--iss-maroon);text-decoration:underline;font:600 13px/20px var(--iss-font);vertical-align:top;white-space:nowrap}
 .iris-pf-h3{margin:16px 0 6px;font:700 12px/16px var(--iss-font);letter-spacing:.04em;color:var(--iss-navy)}
 .iris-toc{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .iris-toc-i{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:34px;box-sizing:border-box;padding:4px 10px;border:0;border-radius:8px;background:transparent;font:600 13px var(--iss-font);color:var(--iss-navy);cursor:pointer;text-align:left}
