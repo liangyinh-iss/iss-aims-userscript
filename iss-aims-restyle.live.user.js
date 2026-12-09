@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.15.0
+// @version      1.19.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -22,6 +22,9 @@
      Exception 3 (D103, Liang 8 Dec 2026): when the web app page that a Generate click opened sends back the folder and ARC links
      (checked: origin, one-time ref, App ID, link shapes), the script fills empty Other 1 and Other 2 and, only if the application
      had no other unsaved changes, presses AIMS's own Save; it then reads both fields back.
+     Exception 4 (D108, Liang 8 Dec 2026): on a host with file on, "Open" with new Folder-grid uploads reads each new row's
+     Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
+     the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -32,7 +35,12 @@
   // D104: one body for the beta (test site) and live installs; each AIMS host it may run on, and whether Generate (a Drive write) is on there.
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true }, 'iss.aimsapp.com': { site: 'live', generate: true } };
+  // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true } }; // D111: filing on live, Liang 9 Dec 2026
+  // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
+  // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
+  const FILE_POST_LIMIT = 20971520;
+  const FILE_POST_MAX_FILES = 40;
   const SITE = Object.prototype.hasOwnProperty.call(HOSTS, location.hostname) ? HOSTS[location.hostname] : null;
   if (!SITE || !/^\/aimsweb\//i.test(location.pathname)) return;
   const root = document.documentElement;
@@ -2080,7 +2088,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       dob: byLabel(/^Date of Birth$/i), nat: byLabel(/^Nationality$/i), res: byLabel(/^Resident Status$/i),
       contracts: ctr, docs: docs.length, prog: (() => { const e = T('lblProg')() || T('lblProgID')(); return e ? txt(e) : ''; })(),
       off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join(''),
-      hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note, driveStat: driveUi.stat && driveUi.stat.app === val(need['App ID']) ? driveUi.stat.kind : '' };
+      hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note, driveStat: driveUi.stat && driveUi.stat.app === val(need['App ID']) ? driveUi.stat.kind : '',
+      fileNote: driveUi.fileNote && driveUi.fileNote.app === val(need['App ID']) ? driveUi.fileNote.text : '' };
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
@@ -2299,7 +2308,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     let kids = []; let note = null;
     if (m.o1) driveUi.note = null;
     const st = m.driveStat;
-    if (st) note = h('p', { class: 'iris-pf-dnote', role: 'status' }, st === 'saved' ? 'Links saved' : st === 'saving' ? 'Saving the links…' : st === 'filled' ? 'Links filled. Press Save to keep them with your other changes.' : st === 'kept' ? 'Other 1 and Other 2 already hold something, so Iris left them.' : 'Links not saved. Press Save.');
+    if (m.fileNote) note = h('p', { class: 'iris-pf-dnote', role: 'status' }, m.fileNote);
+    else if (st) note = h('p', { class: 'iris-pf-dnote', role: 'status' }, st === 'saved' ? 'Links saved' : st === 'saving' ? 'Saving the links…' : st === 'filled' ? 'Links filled. Press Save to keep them with your other changes.' : st === 'kept' ? 'Other 1 and Other 2 already hold something, so Iris left them.' : 'Links not saved. Press Save.');
     if (m.o1) kids = [h('button', { type: 'button', class: 'iris-link iris-pf-folder', title: m.o1, onclick: openOther1 }, 'Open ', h('span', { 'aria-hidden': 'true' }, '↗'), h('span', { class: 'iris-vh' }, ' (opens in a new tab)'))];
     else if (!SITE.generate) kids = [none('Generate is off on this site')]; // D104: live AIMS until AG Poly confirms the fields
     else if (m.isNew) kids = [none('After the first save')];
@@ -2314,21 +2324,223 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     }
     return [h('dt', {}, 'Google Drive'), h('dd', { class: 'iris-pf-drive' + (note ? ' iris-pf-has-note' : '') + (kids.length > 1 ? ' iris-pf-has-paste' : '') }, driveLogo(), ...kids, note)];
   }
-  function openOther1() { const t = val(oth1()); if (!t) { forceRender(); return; } window.open(driveAddress(t), '_blank', 'noopener'); } // the field's value now, never the one drawn earlier
+  // the field's value now, never the one drawn earlier. D108: with new uploads in the Folder grid, Open files them first (fileDocs).
+  function openOther1() {
+    const t = val(oth1()); if (!t) { forceRender(); return; }
+    if (fileUi.busy) return; // still reading the last Open's documents
+    const app = val(A('txtAppID')()); driveUi.fileNote = null;
+    const fresh = app && FILING ? folderRows().filter(r => knownRows(app).indexOf(r.row) < 0) : [];
+    if (!fresh.length) { window.open(driveAddress(t), '_blank', 'noopener'); forceRender(); return; }
+    fileDocs(app, t, fresh);
+  }
+  // ---- D108: Open files new AIMS Folder uploads into the case folder's subfolders (web app step=file), then opens the folder ----
+  // The row IDs the web app reported filed or already there are kept per App ID in this site's localStorage (ids only, never names
+  // or file data), so the next Open sends only new rows. Other computer or cleared storage: the web app's row-ID check files nothing twice.
+  const FILING = !!(SITE.generate && SITE.file !== false);
+  const ROW_ID = /^GIDA[0-9A-Za-z]+$/;
+  const fileUi = { busy: false, refs: {} };
+  const FETCH_WAIT_MS = 60000; // per download
+  const memKey = (app) => 'iris-filed:' + app;
+  function knownRows(app) {
+    try { const v = JSON.parse(localStorage.getItem(memKey(app)) || '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string' && ROW_ID.test(x)) : []; } catch (e) { return []; }
+  }
+  function addKnown(app, ids) {
+    const all = knownRows(app); ids.forEach(x => { if (typeof x === 'string' && ROW_ID.test(x) && all.indexOf(x) < 0) all.push(x); });
+    try { localStorage.setItem(memKey(app), JSON.stringify(all)); } catch (e) { /* the next Open re-sends; the web app files nothing twice */ }
+  }
+  // the application's Folder grid (in the page at load, no tab click needed): rows with a Download link, in grid order, each once
+  function folderRows() {
+    const t = $('[id$="_CtrlAppFolderList1_GVResultAppFolder_DXMainTable"]'); if (!t) return [];
+    const cell = (c) => (c ? c.textContent || '' : '').replace(/\s+/g, ' ').trim(); const seen = {}; const out = [];
+    t.querySelectorAll('tr.dxgvDataRow').forEach(tr => {
+      if (tr.closest('table') !== t || tr.cells.length < 6) return;
+      const id = cell(tr.cells[2]); const a = tr.cells[5].querySelector('a[href]'); if (!a || !ROW_ID.test(id) || seen[id]) return;
+      let u; try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { return; }
+      if (u.origin !== location.origin || !/\/downloadfile\/downloadfile\.aspx$/i.test(u.pathname)) return;
+      seen[id] = 1; out.push({ row: id, subject: cell(tr.cells[3]), category: cell(tr.cells[4]), url: u.href, link: cell(a) });
+    });
+    return out;
+  }
+  // AIMS sends "attachment; filename=<name>" unquoted (spaces kept); header bytes arrive as Latin-1, so UTF-8 names are decoded back
+  function dispName(cd) {
+    let m = /filename\*\s*=\s*[^']*'[^']*'([^;]+)/i.exec(cd || ''); if (m) try { return decodeURIComponent(m[1].trim()); } catch (e) { /* plain name below */ }
+    m = /(?:^|;)\s*filename\s*=\s*(.*)$/i.exec(cd || ''); if (!m) return '';
+    let n = m[1].trim(); if (/^".*"$/.test(n)) n = n.slice(1, -1);
+    if (/[\u0080-ÿ]/.test(n) && !/[^\u0000-ÿ]/.test(n)) try { n = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(n, c => c.charCodeAt(0))); } catch (e) { /* not UTF-8: keep it */ }
+    return n;
+  }
+  const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const drop = (res) => { try { if (res.body) res.body.cancel(); } catch (e) { /* ok */ } };
+  // Reads each new row's download (same-origin, AIMS's own session). One sign-in page means AIMS signed out: nothing is posted.
+  async function readRows(rows) {
+    const docs = []; let total = 0, packed = 0, full = false;
+    let timer = 0;
+    for (const r of rows) {
+      clearTimeout(timer);
+      const d = { row: r.row, subject: r.subject, category: r.category, name: r.link, type: '', size: 0, state: 'unreadable' }; docs.push(d);
+      let res; const stop = new AbortController(); timer = setTimeout(() => stop.abort(), FETCH_WAIT_MS); // a stalled download is listed, not waited on for ever
+      try { res = await fetch(r.url, { credentials: 'same-origin', signal: stop.signal }); } catch (e) { clearTimeout(timer); continue; }
+      const ct = res.headers.get('content-type') || '', cd = res.headers.get('content-disposition') || '';
+      if (res.redirected && /login/i.test(res.url)) { drop(res); return { signedOut: true }; }
+      if (res.status !== 200) { drop(res); continue; }
+      if (!/attachment|filename/i.test(cd) && /html/i.test(ct)) {
+        let html = ''; try { html = await res.text(); } catch (e) { continue; }
+        if (/<input[^>]*type\s*=\s*["']?password/i.test(html)) return { signedOut: true };
+        d.state = 'nofile'; d.type = ct; continue;
+      }
+      d.name = dispName(cd) || r.link; d.type = ct;
+      const len = Number(res.headers.get('content-length'));
+      const decide = (n) => n > FILE_POST_LIMIT ? 'toolarge' : (full || total + n > FILE_POST_LIMIT || packed >= FILE_POST_MAX_FILES) ? 'left' : 'file';
+      if (len > 0 && decide(len) !== 'file') { d.size = len; d.state = decide(len); if (d.state === 'left') full = true; drop(res); continue; }
+      let buf; try { buf = await res.arrayBuffer(); } catch (e) { continue; }
+      d.size = buf.byteLength; d.state = decide(buf.byteLength);
+      if (d.state === 'left') { full = true; continue; } if (d.state !== 'file') continue;
+      d.data = b64(buf); total += buf.byteLength; packed++;
+    }
+    clearTimeout(timer); return { docs };
+  }
+  // D110 R3: the tab a click opens already shows an Iris page with steps, so it is never blank while AIMS reads or Google answers. The
+  // look is the web app's (apps-script/drive-arc.gs, CSS_): Iris lockup, indigo, Geist, a bar and a step list. Ticks here are real.
+  const TAB_LOCKUP = '<svg class="lockup" viewBox="0 0 262 100" role="img" aria-label="Iris"><g transform="translate(50,50) scale(0.92) translate(-50,-50)"><g transform="translate(50,50) scale(0.86) translate(-50,-50)"><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#5B5BD6" transform="rotate(0,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#4747C2" transform="rotate(60,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#5B5BD6" transform="rotate(120,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#4747C2" transform="rotate(180,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#5B5BD6" transform="rotate(240,50,50) translate(0,-8)"/><path d="M50,49 C36,34 44,10 61,5 C55,20 57,37 50,49 Z" fill="#4747C2" transform="rotate(300,50,50) translate(0,-8)"/></g></g><path transform="translate(128,28) scale(0.62)" d="M18.94 0 L20.57 0 L21.88 1.31 L21.71 53.06 L22.2 61.71 L22.86 64.33 L24.16 66.29 L25.96 67.1 L30.04 67.1 L30.69 67.43 L30.86 68.57 L25.63 69.88 L9.8 71.51 L4.41 71.67 L3.1 70.69 L3.92 69.55 L8.16 68.24 L9.47 66.78 L9.8 65.63 L9.8 18.94 L9.14 12.24 L8 8.82 L5.88 6.69 L0.49 5.06 L0 3.43 L1.96 2.45 L10.61 1.63 L18.78 0.16 ZM169.63 22.2 L177.31 22.69 L182.86 24.49 L184.65 25.96 L184.65 31.84 L183.18 33.96 L181.88 34.45 L178.94 34.12 L178.12 33.31 L177.63 31.35 L176 28.41 L174.2 26.78 L171.43 25.8 L167.35 25.96 L164.73 27.27 L162.45 30.2 L162.12 33.14 L163.1 35.43 L164.9 37.22 L182.2 46.04 L185.47 48.49 L187.43 50.78 L189.06 54.69 L189.22 59.43 L188.57 62.04 L186.29 65.8 L184.33 67.76 L181.22 69.71 L175.67 71.51 L171.92 72 L165.71 72 L158.53 70.69 L155.76 69.22 L153.31 66.12 L152.65 63.67 L153.31 60.9 L154.61 59.43 L157.39 58.12 L159.67 58.12 L160.82 58.78 L162.94 65.31 L164.57 66.94 L167.35 68.24 L172.08 68.57 L174.2 68.08 L176 67.1 L178.29 64.16 L178.78 60.73 L178.29 58.61 L177.14 56.65 L173.71 53.88 L163.27 48.33 L158.69 45.39 L155.27 41.96 L153.47 38.04 L153.14 34.78 L153.96 31.02 L155.1 28.9 L157.39 26.45 L161.63 24 L165.39 22.86 L169.47 22.37 ZM84.08 21.88 L89.96 22.04 L94.37 23.67 L96.16 25.47 L96.82 26.78 L97.14 30.86 L96.33 32.65 L94.86 34.12 L91.76 35.92 L87.35 37.06 L81.63 36.9 L81.14 36.57 L81.31 35.76 L83.59 35.43 L86.04 33.8 L87.02 32.16 L87.35 30.04 L86.69 27.92 L85.06 26.12 L83.1 25.31 L80.82 25.14 L78.37 25.8 L75.92 27.27 L73.8 29.22 L71.18 32.98 L68.57 39.51 L67.59 44.41 L67.59 59.59 L68.08 63.35 L69.06 65.8 L70.69 67.1 L74.29 67.76 L74.78 68.9 L72.98 69.71 L55.35 71.51 L51.27 71.67 L50.29 71.02 L50.78 69.71 L54.2 68.57 L55.67 66.45 L55.67 40.98 L55.18 35.59 L54.2 32.16 L52.24 30.37 L48.98 30.37 L48.16 30.04 L47.84 29.22 L49.47 27.92 L56.65 25.14 L64.33 22.53 L65.8 22.53 L67.27 24 L67.43 33.8 L70.04 29.22 L73.8 25.47 L78.2 23.18 L83.92 22.04 ZM124.24 23.51 L126.04 23.51 L127.35 24.98 L127.35 60.41 L128 64 L129.8 66.78 L131.27 67.43 L136.16 67.1 L136.82 68.41 L134.04 69.88 L128.49 71.51 L122.12 72 L119.02 70.86 L117.71 69.55 L116.57 66.94 L115.92 61.39 L115.92 41.31 L115.1 33.8 L113.63 31.02 L111.84 30.2 L108.9 30.2 L108.41 29.06 L109.22 28.24 L124.08 23.67 ZM120.49 3.59 L124.73 4.41 L128.16 7.18 L129.14 9.47 L129.31 12.24 L128.82 14.04 L127.51 16 L123.92 18.29 L120.49 18.78 L116.24 17.63 L113.31 14.86 L112.33 11.59 L113.31 7.67 L116.08 4.9 L118.37 3.92 L120.33 3.76 Z" fill="#1B1B4B"/></svg>';
+  const TAB_CSS = ':root{--bg-inset:#F0F0F3;--border-hairline:#E8E8EC;--border-default:#D9D9DE;--text-primary:#1C2024;--text-secondary:#60646C;--text-disabled:#8B8D98;--accent-solid:#5B5BD6;--success-text:#2A7E3B;' +
+    '--font-sans:"Geist","Geist Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;font:14px/1.5 var(--font-sans);color:var(--text-primary);background:#F9F9FB;padding:32px 16px}' +
+    '.page{max-width:600px;margin:0 auto;background:#fff;border:1px solid var(--border-default);border-radius:8px;padding:24px 28px}' +
+    '.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border-hairline)}.lockup{width:64px;height:auto;display:block}' +
+    '.brand span{font-size:13px;color:var(--text-secondary);padding-left:10px;border-left:1px solid var(--border-default);line-height:18px}' +
+    'h1{font-size:18px;line-height:26px;font-weight:600;margin:0 0 4px}.facts{font-size:13px;color:var(--text-secondary);margin:6px 0 14px;font-variant-numeric:tabular-nums}.slow{font-size:13px;color:var(--text-secondary);margin:4px 0 0}' +
+    '.steps{list-style:none;margin:16px 0 6px;padding:0}.steps li{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:14px;color:var(--text-secondary)}' +
+    '.steps li .ic{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1.5px solid var(--text-disabled);display:grid;place-items:center;font-size:11px;line-height:1;color:#fff}' +
+    '.steps li.now{color:var(--text-primary);font-weight:500}.steps li.done{color:var(--text-primary)}.steps li.done .ic{background:var(--success-text);border-color:var(--success-text)}.steps li.done .ic::after{content:"✓"}' +
+    '@keyframes spin{to{transform:rotate(360deg)}}.steps li.now .ic{border-width:2.5px;border-color:var(--accent-solid);border-right-color:transparent;animation:spin .8s linear infinite}' +
+    '.bar{display:block;position:relative;height:6px;border-radius:3px;background:var(--bg-inset);overflow:hidden;margin:14px 0 4px}' +
+    '.bar>i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--accent-solid);transition:width .6s ease;overflow:hidden}' +
+    '.bar>i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:sweep 1.4s ease-in-out infinite}@keyframes sweep{to{transform:translateX(100%)}}' +
+    '@media (prefers-reduced-motion:reduce){.bar>i{transition:none}.bar>i::after{animation:none}.steps li.now .ic{animation:none;border-width:1.5px;border-color:var(--accent-solid);background:radial-gradient(var(--accent-solid) 35%,transparent 40%)}}';
+  const tabEsc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const tabFill = (states) => Math.min(99, Math.round(1000 * (states.filter(x => x === 'done').length + 0.5) / states.length) / 10);
+  function tabHtml(title, facts, labels, states, slow) {
+    return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + tabEsc(title) + ' · Iris</title>' +
+      '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">' +
+      '<style>' + TAB_CSS + '</style></head><body><main class="page"><div class="brand">' + TAB_LOCKUP + '<span>Drive folder and ARC</span></div><h1>' + tabEsc(title) + '</h1><p class="facts">' + tabEsc(facts) + '</p>' +
+      '<span class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + tabFill(states) + '"><i style="width:' + tabFill(states) + '%"></i></span>' +
+      '<ul class="steps" role="list" aria-live="polite">' + labels.map((t, i) => '<li' + (states[i] ? ' class="' + states[i] + '"' : '') + '><span class="ic" aria-hidden="true"></span><span>' + tabEsc(t) + '</span></li>').join('') + '</ul>' +
+      '<p class="slow">' + tabEsc(slow) + '</p></main></body></html>';
+  }
+  // opened here, in the click, so Chrome's pop-up blocker allows it; null when blocked
+  function openIrisTab(name, title, facts, labels, states, slow) {
+    const tab = window.open('', name); if (!tab) return null;
+    try { tab.document.open(); tab.document.write(tabHtml(title, facts, labels, states, slow)); tab.document.close(); } catch (e) { /* a tab of that name from before: the post still goes to it */ }
+    return tab;
+  }
+  function paintIrisTab(tab, states) { // the tab is ours until the post navigates it; a closed or replaced tab just throws
+    try { const d = tab.document; const lis = d.querySelectorAll('.steps li'); states.forEach((st, i) => { if (lis[i]) lis[i].className = st; });
+      const bar = d.querySelector('.bar'), pct = tabFill(states); if (bar) { bar.setAttribute('aria-valuenow', String(pct)); bar.firstElementChild.style.width = pct + '%'; } } catch (e) { /* gone */ }
+  }
+  const tabFacts = (name, app) => [name, app, txt(T('lblIntakeID')())].filter(Boolean).join(' · ');
+  function fileDocs(app, link, rows) {
+    const ref = newRef(); const name = 'iris-file-' + app + '-' + ref.slice(0, 8);
+    // opened here, in the click, so Chrome's pop-up blocker allows it; the form posts into it once the files are read
+    const nameEl0 = A('txtFullname')(); const nm0 = nameEl0 ? String(nameEl0.value || '').trim() : '';
+    const nRows = rows.length, labels = ['Read ' + nRows + ' new document' + (nRows === 1 ? '' : 's') + ' in AIMS', 'File them into the case folder’s subfolders', 'Open the folder'];
+    const tab = openIrisTab(name, 'Filing new documents…', tabFacts(nm0, app), labels, ['now', '', ''], 'Usually a few seconds; large scans take up to a minute. Keep this tab open.');
+    if (!tab) { driveUi.fileNote = { app: app, text: 'Chrome blocked the new tab. Allow pop-ups for AIMS, then press Open again.' }; forceRender(); return; }
+    const nameEl = A('txtFullname')(); const fullName = nameEl ? String(nameEl.value || '').trim() : '';
+    fileUi.busy = true; driveUi.fileNote = { app: app, text: 'Reading new documents from AIMS…' }; forceRender();
+    const toFolder = () => { try { tab.location.href = driveAddress(link); } catch (e) { /* the tab was closed */ } };
+    readRows(rows).then(res => {
+      fileUi.busy = false; driveUi.fileNote = null;
+      if (res.signedOut) { driveUi.fileNote = { app: app, text: 'AIMS signed you out. Sign in and press Open again.' }; toFolder(); forceRender(); return; }
+      if (res.docs.every(d => d.state === 'nofile')) { driveUi.fileNote = { app: app, text: 'AIMS has no file behind these ' + res.docs.length + (res.docs.length === 1 ? ' row.' : ' rows.') }; toFolder(); forceRender(); return; }
+      if (tab.closed) { driveUi.fileNote = { app: app, text: 'The Google tab was closed, so nothing was filed. Press Open again.' }; forceRender(); return; }
+      Object.keys(fileUi.refs).forEach(k => { if (Date.now() - fileUi.refs[k].t > 15 * 60000) delete fileUi.refs[k]; });
+      fileUi.refs[ref] = { app: app, t: Date.now(), tab: tab };
+      paintIrisTab(tab, ['done', 'now', '']); // the reading has really ended
+      const f = { step: 'file', aims: location.hostname, appId: app, fullName: fullName, ref: ref, link: driveAddress(link), docs: JSON.stringify(res.docs) }; // D111: link = Other 1, used only when Iris made no folder
+      const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+      document.body.append(form); form.submit(); form.remove(); // the data stays in no element of the page
+      forceRender();
+    }, () => { fileUi.busy = false; driveUi.fileNote = { app: app, text: 'Couldn’t read the documents from AIMS. Press Open again.' }; toFolder(); forceRender(); });
+  }
+  // The web app's answer: the row IDs it filed or found already there. Accepted only from Apps Script's frame, with a ref this tab
+  // posted in the last 15 minutes (used once), for the application on the page now. Only GIDA row-ID strings are kept.
+  // "iris-drive-go" then asks this tab to move the web app tab to the case folder (Google's frame can't leave by itself without a click).
+  function onFiled(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    if (d.type !== 'iris-drive-filed' && d.type !== 'iris-drive-go') return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref || !Object.prototype.hasOwnProperty.call(fileUi.refs, ref)) return;
+    const sent = fileUi.refs[ref]; if (Date.now() - sent.t > 15 * 60000) { delete fileUi.refs[ref]; return; }
+    if (d.type === 'iris-drive-go') {
+      if (sent.went || typeof d.folder !== 'string' || !FOLDER_LINK.test(d.folder)) return;
+      sent.went = true; try { sent.tab.location.href = d.folder; } catch (x) { /* the tab was closed */ } return;
+    }
+    if (sent.heard || d.appId !== sent.app || d.appId !== val(A('txtAppID')())) return;
+    sent.heard = true;
+    const ids = [].concat(Array.isArray(d.filed) ? d.filed : [], Array.isArray(d.already) ? d.already : []).filter(x => typeof x === 'string' && ROW_ID.test(x));
+    addKnown(sent.app, ids);
+  }
   // Read the application fresh at click time (AIMS's partial updates replace its elements), then post it in a new tab.
+  // D109 R1: the facts the ARC shows, read from AIMS at the click (AIMS's partial updates replace its elements). What AIMS shows,
+  // never its placeholder: "-- Select --", no radio checked or an empty date is ''. agent '' means Direct.
+  const isoDate = (d) => d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '';
+  const picked = (sel) => {
+    if (!sel || sel.selectedIndex < 0) return ''; const o = sel.options[sel.selectedIndex]; const t = o ? String(o.text || '').replace(/\s+/g, ' ').trim() : '';
+    return !o || o.value === '' || /^-*\s*select\b/i.test(t) ? '' : t;
+  };
+  function arcFacts() {
+    // Live AIMS ids are RBNGender_0..2 (Male, Female, NA); match any case.
+    const r = $$('input[type=radio][id*="CtrlAppACA1_" i]').find(x => x.checked && /_rbn?gender_\d+$/i.test(x.id));
+    let gender = ''; if (r) { const l = r.id ? $('label[for="' + r.id + '"]') : null; gender = (l ? txt(l) : '') || String(r.value || '').trim(); }
+    const nm = A('lblAffiliate')() || A('lblAffName')(); const box = A('txtAffURID')(); // live AIMS: lblAffiliate
+    return { gender: gender, nationality: picked(A('cboNation')()), residentStatus: picked(A('cboResidentStatus')()),
+      agent: (nm ? txt(nm) : '') || (val(box) ? 'an agent (name not shown in AIMS)' : ''), startDate: isoDate(real(val(T('ASPxDateEdSDate_I')()))) };
+  }
   function generateDrive() {
     if (val(oth1())) { forceRender(); return; } // a link arrived since the row was drawn: show Open instead of making anything
     const d = real(val(A('ASPxDateEdDOB_I')())); const nameEl = A('txtFullname')();
     const f = { step: 'preview', appId: val(A('txtAppID')()), applicantId: val(A('txtURID')()), fullName: nameEl ? String(nameEl.value || '').trim() : '',
-      dob: d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : '', intake: txt(T('lblIntakeID')()) };
+      dob: isoDate(d), intake: txt(T('lblIntakeID')()) };
     if (!f.appId || !SITE.generate) return;
+    Object.assign(f, arcFacts());
     f.aims = location.hostname; // D104: the web app picks this site's Drive root and sends the links back only to this site
     // D103: a one-time ref, and a named new tab (not noopener) so the web app page can send the links back to this tab
     f.ref = newRef(); driveUi.refs[f.ref] = { app: f.appId, t: Date.now() };
-    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: 'iris-drive-' + newRef(), hidden: true, class: 'iris-drive-post' },
-      Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
-    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
-    driveUi.genApp = f.appId; driveUi.note = null; forceRender();
+    const name = 'iris-drive-' + newRef();
+    const post = () => {
+      const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' },
+        Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+      document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+    };
+    driveUi.genApp = f.appId; driveUi.note = null;
+    // D109 R2a: on a site that files, the family's uploads not yet filed go with Generate, so the notes have documents to read.
+    // Live fix 9 Dec 2026 (APP100035): Google won't show a page carrying many MB, so the uploads stay here; the Google tab's
+    // Generate press asks for them ("iris-drive-docs-ask") and this tab answers once they are read.
+    const known = FILING ? knownRows(f.appId) : []; const rows = FILING ? folderRows().filter(r => known.indexOf(r.row) < 0) : [];
+    if (rows.length) {
+      f.docsAsk = '1'; f.uploads = String(rows.length);
+      Object.keys(genDocs).forEach(k => { if (Date.now() - genDocs[k].t > 15 * 60000) delete genDocs[k]; });
+      genDocs[f.ref] = { app: f.appId, t: Date.now(), read: readRows(rows).then(res => res, () => null) };
+      Object.keys(fileUi.refs).forEach(k => { if (Date.now() - fileUi.refs[k].t > 15 * 60000) delete fileUi.refs[k]; });
+      fileUi.refs[f.ref] = { app: f.appId, t: Date.now(), tab: null }; // the web app's "iris-drive-filed" answer comes with the Generate ref
+    }
+    // D110 R3: the tab opens here, in the click, already showing the Iris page; the post then loads in it (a blocked pop-up falls back to the post opening it)
+    openIrisTab(name, 'Opening Generate…', tabFacts(f.fullName, f.appId), ['Read the application in AIMS', 'Look for the family’s folder in Google Drive', 'Show what Generate will make'], ['done', 'now', ''], 'Usually a few seconds. Keep this tab open.');
+    post(); forceRender();
+  }
+  // The Google tab asks for the uploads when Generate is pressed there: only Apps Script's frame, only a ref this tab sent in the
+  // last 15 minutes. The answer goes back to that frame alone.
+  const genDocs = {};
+  function onDocsAsk(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iris-drive-docs-ask' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref) return;
+    const src = e.source, org = e.origin; const none = () => { try { src.postMessage({ type: 'iris-drive-docs', ref: ref, docs: '' }, org); } catch (x) { /* gone */ } };
+    // a ref this tab doesn't hold (AIMS was reloaded, or over 15 minutes): answer at once with nothing, so the Google tab doesn't wait
+    if (!Object.prototype.hasOwnProperty.call(genDocs, ref)) { none(); return; }
+    const g = genDocs[ref]; if (Date.now() - g.t > 15 * 60000) { delete genDocs[ref]; none(); return; }
+    g.read.then(res => {
+      if (res && res.signedOut) { driveUi.fileNote = { app: g.app, text: 'AIMS signed you out, so the documents weren’t sent. Sign in, then press Open to file them.' }; forceRender(); }
+      const docs = res && !res.signedOut && res.docs && res.docs.length ? JSON.stringify(res.docs) : '';
+      try { src.postMessage({ type: 'iris-drive-docs', ref: ref, docs: docs }, org); } catch (x) { /* the Google tab has gone */ }
+    });
   }
   // Q2 (Liang, 8 Dec 2026): Iris pastes, Liang saves. Fills Other 1 from the clipboard only when it holds one drive.google.com address.
   function pasteLink() {
@@ -2390,6 +2602,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   }
   if (APP_REC && SITE.generate) { // D104: with Generate off nothing listens for links, so nothing is filled or saved
     window.addEventListener('message', onDriveLinks);
+    if (FILING) window.addEventListener('message', onFiled); // D108
+    if (FILING) window.addEventListener('message', onDocsAsk); // D109 live fix: the Google tab asks for the uploads
     try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest((sender, args) => { if (driveUi.saving) { const failed = !!(args && args.get_error && args.get_error()); setTimeout(() => driveCheck(failed), 0); } }); } catch (x) { /* no async postbacks */ }
     // a full postback reloads the page: read the fields back once here
     try { const r = JSON.parse(sessionStorage.getItem(SAVE_KEY) || 'null'); sessionStorage.removeItem(SAVE_KEY);
