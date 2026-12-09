@@ -5,3 +5,4 @@ One line per promotion to live AIMS (tools/promote.js, D104). Roll back: `node t
   - Web app at this release: version 5 (deployed 8 Dec 2026, 15:43 SGT; Liang, Manage deployments). Not used by live while Generate is off.
 - live-v1.15.0, 2026-12-08: checked on test 2026-12-08, web app version 6, beta 1.15.0 at 1dd4903.
 - live-v1.19.0, 2026-12-09: checked on test 2026-12-09, web app version 13, beta 1.19.0 at 2d38d75.
+- live-v1.20.0, 2026-12-09: checked on test 2026-12-09, web app version 15, beta 1.20.0 at c467605.
