@@ -1315,7 +1315,7 @@ function writeNotes_(arcId, info) {
   return { done: true, note: renderNote_(ans, info, expected, docs.notSent, medical), grade: String(ans.current_grade || '').trim() };
 }
 function finishJob_(arcId, job, res) {
-  var lock = lockOr_(60000); // review S8: filing 20 MB can hold the lock; a paid answer is worth waiting for if (!lock) return { state: 'waiting' };
+  var lock = lockOr_(60000); if (!lock) return { state: 'waiting' }; // review S8: filing 20 MB can hold the lock; a paid answer is worth waiting for
   try {
     var key = 'job:' + arcId, info = readJson_('arc:' + arcId);
     if (res.end) { props_().deleteProperty(key); return { state: 'gone' }; }
