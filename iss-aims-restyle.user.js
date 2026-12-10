@@ -2240,7 +2240,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (intake.leaving) return; // AIMS's Close has already asked for the refresh
     wrapRefresh(); if (typeof window.fnReloadIntakeID !== 'function') { setIntake(null); return; } // AIMS gives no refresh here: as AIMS is today
     setIntake('reloading');
-    // a Save pressed in the window just before its x may still be landing in AIMS (E282): refresh a moment later
+    // a Save pressed in the window just before its x may still be landing in AIMS (E285): refresh a moment later
     intake.closeT = setTimeout(() => { intake.closeT = null; if (!intake.leaving && !intake.win) refreshRecord(); }, 1500);
   }
   const refreshRecord = () => { wrapRefresh(); try { window.fnReloadIntakeID(); } catch (e) { setIntake('failed'); } };
