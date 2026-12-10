@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.23.0
+// @version      1.24.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -3321,6 +3321,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     { key: 'eal', label: 'EAL Programme (additional fees apply)', line: 'Enrolment in the English as an Additional Language (EAL) Programme. Additional fees apply. Please refer to the attached Fee Structure for details.' },
     { key: 'cr', label: 'Credit Recovery Agreement', line: 'Acceptance of the Credit Recovery Agreement' }];
   const LOO_FEES = 'Payment of all applicable fees.';
+  const looKey = (x) => x.toLowerCase().replace(/[.\s]+$/, ''); // a line AIMS or Liang wrote with another full stop or case is still that line
   const looLines = (v) => String(v || '').split(/\r\n|\n|\r/).map(x => x.trim()).filter(Boolean);
   const looBox = () => T('txtOfferCond')();
   if (PAGE === 'app' && SITE.loo === true) {
@@ -3330,48 +3331,54 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
       + '#iris-loo-note p{flex:1;min-width:0;margin:0;font:600 13px/20px var(--iss-font,"Montserrat",sans-serif)}#iris-loo-note .iris-btn{flex:none}'
       + '#iris-loo-note .iris-loo-x{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#5b5258;font:400 20px/28px system-ui,sans-serif;cursor:pointer}#iris-loo-note .iris-loo-x:hover{background:var(--tint-navy,#eef1f2)}@media print{#iris-loo-note{display:none!important}}';
     (document.head || document.documentElement).append(h('style', { id: 'iris-loo-css' }, LOO_CSS));
+    const looLater = () => { clearTimeout(looLater.t); looLater.t = setTimeout(looSync, 100); };
     const looSaved = () => { const id = A('txtAppID')(); return !!(id && String(id.value || '').trim()); };
     const setCondText = (lines) => {
-      const ta = looBox(); if (!ta) return; ta.value = lines.join('\n');
-      ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true }));
+      const ta = looBox(); if (!ta || ta.disabled || ta.readOnly) return; ta.value = lines.join('\n');
+      ta.dispatchEvent(new Event('input', { bubbles: true })); // input only: a change event could run AIMS's own onchange handler (a postback)
     };
     const looToggle = (key, on) => {
-      const ta = looBox(); if (!ta) return;
-      const known = new Set(LOO_REQ.map(r => r.line).concat([LOO_FEES]));
-      const cur = looLines(ta.value); const hand = cur.filter(x => !known.has(x));
-      const has = new Set(cur); if (on) has.add(LOO_REQ.find(r => r.key === key).line); else has.delete(LOO_REQ.find(r => r.key === key).line);
-      const reqs = LOO_REQ.filter(r => has.has(r.line)).map(r => r.line);
+      const ta = looBox(); if (!ta || ta.disabled || ta.readOnly) return;
+      const known = new Set(LOO_REQ.map(r => looKey(r.line)).concat([looKey(LOO_FEES)]));
+      const cur = looLines(ta.value); const hand = cur.filter(x => !known.has(looKey(x)));
+      const has = new Set(cur.map(looKey)); const me = looKey(LOO_REQ.find(r => r.key === key).line); if (on) has.add(me); else has.delete(me);
+      const reqs = LOO_REQ.filter(r => has.has(looKey(r.line))).map(r => r.line);
       setCondText(hand.concat(reqs, [LOO_FEES]));
-      if (reqs.length) { const co = T('chkIsCondOffer')(); if (co && !co.checked) { co.checked = true; co.dispatchEvent(new Event('change', { bubbles: true })); } }
+      if (reqs.length) { const co = T('chkIsCondOffer')(); if (co && !co.checked && !co.disabled) co.checked = true; } // no event: AIMS has no handler on it, and a change event could start a postback
     };
     const looSync = () => {
       const ta = looBox(); const existing = $$('.iris-loo');
       if (!ta || !looSaved()) { existing.forEach(e => e.remove()); return; }
-      const have = new Set(looLines(ta.value));
-      if (existing.length === 1 && existing[0].nextElementSibling === ta) { $$('input', existing[0]).forEach(c => { const r = LOO_REQ.find(q => q.key === c.dataset.key); if (r && c.checked !== have.has(r.line)) c.checked = have.has(r.line); }); return; }
+      const have = new Set(looLines(ta.value).map(looKey)); const locked = !!(ta.disabled || ta.readOnly);
+      if (existing.length === 1 && existing[0].nextElementSibling === ta) { $$('input', existing[0]).forEach(c => { const r = LOO_REQ.find(q => q.key === c.dataset.key); if (r && c.checked !== have.has(looKey(r.line))) c.checked = have.has(looKey(r.line)); c.disabled = locked; }); return; }
       existing.forEach(e => e.remove());
       const fs = h('fieldset', { class: 'iris-loo' }, h('legend', {}, 'Conditions to include'),
-        ...LOO_REQ.map(r => { const c = h('input', { type: 'checkbox', 'data-key': r.key, id: 'iris-loo-' + r.key }); c.checked = have.has(r.line); c.addEventListener('change', () => looToggle(r.key, c.checked)); return h('label', { for: c.id }, c, r.label); }));
-      ta.before(fs);
+        ...LOO_REQ.map(r => { const c = h('input', { type: 'checkbox', 'data-key': r.key, id: 'iris-loo-' + r.key }); c.checked = have.has(looKey(r.line)); c.disabled = locked; c.addEventListener('change', () => looToggle(r.key, c.checked)); return h('label', { for: c.id }, c, r.label); }));
+      ta.before(fs); ta.addEventListener('input', looLater); // hand edits move the tick boxes too
     };
+    // what AIMS holds for Conditions: Print only prints this, not what is typed (checked on test 10 Dec 2026: an unsaved line did not print)
+    let looSavedText = looBox() ? looBox().value : '', looPend = null;
+    document.addEventListener('click', (e) => { const t = e.target; if (t && t.id && /_(BnSaveT|BnSavePrintConfLetter)$/.test(t.id) && looBox()) looPend = looBox().value; }); // bubble phase: a press the guard stopped never gets here
+    try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest((s2, a) => { if (looPend !== null && !(a && a.get_error && a.get_error())) looSavedText = looPend; looPend = null; }); } catch (e) { /* no async postbacks */ }
     const closeNote = () => { const n = document.getElementById('iris-loo-note'); if (n) n.remove(); };
-    const showNote = () => {
+    const showNote = (unsaved) => {
       closeNote();
-      const noExtra = h('button', { type: 'button', class: 'iris-btn iris-sm iris-sec', onclick: () => { setCondText([LOO_FEES]); closeNote(); } }, 'No extra conditions');
+      const noExtra = unsaved ? null : h('button', { type: 'button', class: 'iris-btn iris-sm iris-sec', onclick: () => { setCondText([LOO_FEES]); closeNote(); } }, 'No extra conditions');
       document.body.append(h('div', { id: 'iris-loo-note', role: 'status' },
-        h('p', {}, 'Conditions is empty, so the letter would print an empty line.'), noExtra,
+        h('p', {}, unsaved ? 'The conditions are not saved yet. Press Save, then print.' : 'Conditions is empty, so the letter would print an empty line.'), noExtra,
         h('button', { type: 'button', class: 'iris-loo-x', 'aria-label': 'Close', title: 'Close', onclick: closeNote }, '×')));
     };
     // the guard: any click on AIMS's Save and Print or print image (Liang's, a script's, the step card's) stops while Conditions is empty
     document.addEventListener('click', (e) => {
       const t = e.target; if (!t || !t.id || !/_(BnSavePrintConfLetter|ImgBnPrtConfLetter)$/.test(t.id)) return;
       const ta = looBox(); if (!ta || !looSaved()) return;
-      if (looLines(ta.value).length) return;
-      e.preventDefault(); e.stopImmediatePropagation(); showNote();
+      const printOnly = /_ImgBnPrtConfLetter$/.test(t.id); // Print only does not save: it prints what AIMS holds
+      const unsaved = printOnly && ta.value !== looSavedText && looLines(ta.value).join('\n') !== looLines(looSavedText).join('\n');
+      if (!unsaved && looLines(printOnly ? looSavedText : ta.value).length) return;
+      e.preventDefault(); e.stopImmediatePropagation(); showNote(unsaved);
     }, true);
-    const looLater = () => setTimeout(looSync, 0);
     looSync();
-    new MutationObserver(() => { clearTimeout(looLater.t); looLater.t = setTimeout(looSync, 100); }).observe(document.forms[0] || document.body, { childList: true, subtree: true });
+    new MutationObserver(looLater).observe(document.forms[0] || document.body, { childList: true, subtree: true });
     try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(looLater); } catch (e) { /* no async postbacks */ }
   }
 
