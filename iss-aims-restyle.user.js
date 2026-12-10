@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.21.0
+// @version      1.22.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -25,6 +25,9 @@
      Exception 4 (D108, Liang 8 Dec 2026): on a host with file on, "Open" with new Folder-grid uploads reads each new row's
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
+   - D119: while AIMS's intake window (frmAppProgExt.aspx) is open, the record's Save, Submit, Approve, Reject and Apply for Programme
+     wait; when it closes the script calls AIMS's own record refresh (fnReloadIntakeID, what the window's Close calls), so a stale
+     Approval Status is never posted back (D118). AIMS's refresh is never stopped by the "Leave site?" question.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
@@ -54,6 +57,13 @@
 
   const IS_POPUP = (!!window.opener || /\/frm\w*search\w*\.aspx$/i.test(location.pathname)) && !document.querySelector('.main-header,#ctl00_divV4,.desktop-menu-panel,#adminMobileMenuPanel');
   if (IS_POPUP) document.body.classList.add('iris-popup');
+  // D119: AIMS's intake window tells the application record it is open (every 0.5 s), so the record holds its Save until it closes,
+  // even after the record has reloaded and lost the window it opened
+  if (IS_POPUP && window.opener && /\/frmAppProgExt\.aspx$/i.test(location.pathname)) {
+    const beatApp = new URLSearchParams(location.search).get('strAppID') || '';
+    const beat = () => { try { window.opener.postMessage({ type: 'iris-intake-open', app: beatApp }, location.origin); } catch (e) { /* opener gone or elsewhere */ } };
+    beat(); setInterval(beat, 500);
+  }
 
   // ---------- helpers ----------
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -2197,12 +2207,93 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // live 8 Dec 2026: AIMS's answer to a Save changes its own fields (txtChangedDate, hidden state), so a save that worked takes the values it returns as the saved ones
   const endReq = (sender, args) => { if (prevBase === null) return; if (args && args.get_error && args.get_error()) { baseSnap = prevBase; if (args.set_errorHandled) args.set_errorHandled(false); } else baseSnap = snap(); prevBase = null; setTimeout(forceRender, 0); };
   try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(endReq); } catch (e) { /* no async postbacks */ }
-  function snap() {
-    const up = UP(); if (!up) return '';
-    return $$('input,select,textarea', up).filter(isCtl).map(e => (e.id || e.name || '?') + '=' + (e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 1 : 0) : e.value)).join('\n');
+  function snapPairs() {
+    const up = UP(); if (!up) return [];
+    return $$('input,select,textarea', up).filter(isCtl).map(e => [e.id || e.name || '?', String(e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? 1 : 0) : e.value)]);
   }
+  const snapOf = (pairs) => pairs.map(p => p[0] + '=' + p[1]).join('\n');
+  function snap() { return snapOf(snapPairs()); }
   function isDirty() { if (baseSnap === null) return false; return snap() !== baseSnap; }
   const SAVE_ID = /_(BnSaveT|BnSaveCont2?)$/;
+
+  // ---- D119: AIMS's intake window (frmAppProgExt.aspx) ----
+  // Its first intake Save sets Pending Approval in AIMS, but this page keeps the status it was loaded with, and every record Save, Submit,
+  // Approve or Reject posts that status back (D118). So while the window is open the record's writes wait; when it closes, AIMS's own
+  // refresh (fnReloadIntakeID, what its Close button calls) reloads the page first. Nothing is written by the script.
+  const INTAKE_PAGE = /frmAppProgExt\.aspx/i;
+  const WRITE_ID = /_(BnSaveT|bnSave|BnSaveCont\d*|BnSubmitApproval|BnApproveApp|BnRejectApp|BnAppProg)$/; // BnAppProg saves the record before opening the window
+  const KEPT_KEY = 'iris-intake-unsaved'; // ids and saved values of fields edited before the refresh (AIMS posts the typed values back)
+  const intake = { win: null, state: null, poll: null, leaving: false, closeT: null, failT: null };
+  const myApp = () => { const e = A('txtAppID')(); return e ? val(e) : ''; };
+  const sameApp = (a) => { const me = myApp(); return !a || !me || a === me; };
+  const guardWhy = () => intake.state === 'open' ? 'Intake window open' : intake.state === 'reloading' ? 'Reloading from AIMS\u2026' : intake.state === 'failed' ? 'Reload from AIMS before you save' : null;
+  function setIntake(st) { if (intake.state === st) return; intake.state = st; forceRender(); }
+  const isClosed = (w) => { try { return !w || w.closed; } catch (e) { return true; } };
+  function watchIntake(w) {
+    if (isClosed(w) || intake.leaving) return; wrapRefresh();
+    intake.win = w; clearTimeout(intake.closeT); intake.closeT = null; setIntake('open');
+    if (!intake.poll) intake.poll = setInterval(checkIntake, 400);
+  }
+  function checkIntake() {
+    if (!isClosed(intake.win)) return;
+    clearInterval(intake.poll); intake.poll = null; intake.win = null;
+    if (intake.leaving) return; // AIMS's Close has already asked for the refresh
+    wrapRefresh(); if (typeof window.fnReloadIntakeID !== 'function') { setIntake(null); return; } // AIMS gives no refresh here: as AIMS is today
+    setIntake('reloading');
+    // a Save pressed in the window just before its x may still be landing in AIMS (E282): refresh a moment later
+    intake.closeT = setTimeout(() => { intake.closeT = null; if (!intake.leaving && !intake.win) refreshRecord(); }, 1500);
+  }
+  const refreshRecord = () => { wrapRefresh(); try { window.fnReloadIntakeID(); } catch (e) { setIntake('failed'); } };
+  const focusIntake = () => { try { if (intake.win) intake.win.focus(); } catch (e) { /* gone */ } };
+  function keepUnsaved() {
+    try {
+      if (!isDirty()) { sessionStorage.removeItem(KEPT_KEY); return; }
+      const pairs = snapPairs(); const was = baseValues(pairs);
+      const fields = {}; pairs.forEach(([k, v]) => { if (Object.prototype.hasOwnProperty.call(was, k) && was[k] !== v) fields[k] = was[k]; });
+      sessionStorage.setItem(KEPT_KEY, JSON.stringify({ app: myApp(), t: Date.now(), fields: fields }));
+    } catch (e) { /* the edits stay in their fields; only the unsaved mark is lost */ }
+  }
+  // the saved value of each control in the baseline text (controls in the same order; a value may hold line breaks, e.g. a textarea)
+  function baseValues(pairs) {
+    const out = {}; const b = baseSnap || ''; const at = [];
+    let pos = 0; for (let i = 0; i < pairs.length; i++) { const k = pairs[i][0]; const j = i === 0 ? (b.startsWith(k + '=') ? 0 : -1) : b.indexOf('\n' + k + '=', pos);
+      if (j < 0) return {}; at.push([k, j + (i === 0 ? 0 : 1)]); pos = j + 1; }
+    at.forEach(([k, j], i) => { const end = i + 1 < at.length ? at[i + 1][1] - 1 : b.length; out[k] = b.slice(j + k.length + 1, end); });
+    return out;
+  }
+  // the baseline after AIMS's refresh: edited fields keep their earlier saved values, so the edits still show as unsaved (AC5)
+  function baseWithKept() {
+    let k = null; try { k = JSON.parse(sessionStorage.getItem(KEPT_KEY) || 'null'); sessionStorage.removeItem(KEPT_KEY); } catch (e) { k = null; }
+    const pairs = snapPairs();
+    if (!k || !k.fields || k.app !== myApp() || Date.now() - k.t > 60000) return snapOf(pairs);
+    return snapOf(pairs.map(([n, v]) => [n, Object.prototype.hasOwnProperty.call(k.fields, n) ? k.fields[n] : v]));
+  }
+  function wrapRefresh() {
+    const f = window.fnReloadIntakeID; if (typeof f !== 'function' || f.irisWrapped) return; // wrapped again if AIMS defines it anew
+    const w = function () {
+      intake.leaving = true; keepUnsaved(); clearTimeout(intake.closeT); intake.closeT = null; setIntake('reloading');
+      clearTimeout(intake.failT);
+      intake.failT = setTimeout(() => { // still here: AIMS did not reload the page
+        intake.leaving = false; // the kept edits stay (60 s, this App ID): a page that is only slow still shows them as unsaved
+        if (!isClosed(intake.win)) setIntake('open'); else setIntake('failed');
+      }, 10000);
+      return f.apply(this, arguments);
+    };
+    w.irisWrapped = true; window.fnReloadIntakeID = w;
+  }
+  function guardEl() {
+    const st = intake.state; if (!st) return null;
+    if (st === 'open') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'The intake window is still open. Close it (its Close button or the window\u2019s \u00d7) and Iris reloads this application from AIMS before you save, so the new Approval Status is kept.'),
+      h('button', { type: 'button', class: 'iris-link', onclick: focusIntake }, 'Go to intake window'));
+    if (st === 'reloading') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'Reloading from AIMS\u2026'));
+    return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'AIMS did not reload this application. Reload it before you save.'),
+      h('button', { type: 'button', class: 'iris-link', onclick: refreshRecord }, 'Reload now'));
+  }
+  // the narrow bar has no right panel, so its line carries the notice's action too
+  const guardAct = () => intake.state === 'open' ? h('button', { type: 'button', class: 'iris-link', onclick: focusIntake }, 'Go to intake window')
+    : intake.state === 'failed' ? h('button', { type: 'button', class: 'iris-link', onclick: refreshRecord }, 'Reload now') : null;
+  const guardLine = (cls) => !guardWhy() ? null : cls === 'bar' ? h('span', { class: 'iris-unsaved iris-guard-line', role: 'status' }, guardWhy(), ' ', guardAct())
+    : h('p', { class: 'iris-pf-un iris-guard-line', role: 'status' }, guardWhy());
 
   // ---- jumping ----
   // what is frozen at the top: the stage track on wide windows, the overview band on narrow ones
@@ -2311,10 +2402,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const REJECTS = /^(Reject Application|Student Reject Offer)$/;
   // a stage button: maroon fill for the move forward, maroon outline for the move that stops it (D96: maroon means decide), neutral for the rest
   function actBtn(x, m, full) {
-    const blocked = x.why || (m.dirty && /^(Approve|Reject) Application$/.test(x.label) ? 'Save your changes first' : null);
+    const blocked = x.why || (/^((Approve|Reject) Application|Submit for Approval)$/.test(x.label) && guardWhy()) || (m.dirty && /^(Approve|Reject) Application$/.test(x.label) ? 'Save your changes first' : null);
     return h('button', { type: 'button', class: 'iris-btn ' + (x.primary ? 'iris-pri' : (REJECTS.test(x.label) ? 'iris-sec' : 'iris-neu')) + (full ? ' iris-ar-full' : ''), disabled: blocked ? true : null, title: blocked, onclick: x.run }, x.label);
   }
-  function saveBtn(m) { const why = offWhy(A('BnSaveT')());
+  function saveBtn(m) { const why = guardWhy() || offWhy(A('BnSaveT')());
     return h('button', { type: 'button', class: 'iris-btn ' + (m.dirty ? 'iris-navy' : 'iris-neu'), disabled: why ? true : null, title: why, onclick: () => doSave(false) }, m.dirty ? 'Save changes' : 'Save'); }
   // Clear form always asks first, with or without unsaved edits
   function clearForm() {
@@ -2668,7 +2759,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const want = { app: appNow, folder: put.indexOf(f1) >= 0 ? folder : '', arc: put.indexOf(f2) >= 0 ? arc : '' };
     driveUi.note = null;
     if (!put.length) { driveUi.stat = { app: appNow, kind: 'kept' }; ack('kept'); forceRender(); return; } // both fields already hold something: left alone
-    if (wasDirty) { driveUi.stat = { app: appNow, kind: 'filled' }; ack(false); forceRender(); return; }
+    if (wasDirty || guardWhy()) { driveUi.stat = { app: appNow, kind: 'filled' }; ack(false); forceRender(); return; } // D119: no automatic save over a stale page
     driveUi.stat = { app: appNow, kind: 'saving' }; driveUi.saving = { want: want, ack: ack };
     try { sessionStorage.setItem(SAVE_KEY, JSON.stringify({ want: want, t: Date.now() })); } catch (x) { /* only the in-page check then */ }
     ack('saving');
@@ -2836,6 +2927,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // Save (footer, bar, dialog) and "Save and choose programme": a new form is checked first, so AIMS is not clicked while fields are missing
   const canNotice = (m) => { const c = currentStep(m); return c.id === 'received' && !c.bad; }; // only the Received panel and bar can show a notice; elsewhere AIMS's own alert is left alone
   function doSave(viaProgramme) {
+    if (guardWhy()) { forceRender(); return; } // D119: the intake window is open or the page is being reloaded from AIMS
     const m = readApp(); if (m.missing) return;
     if (!canNotice(m)) { clickArmed(A('BnSaveT')); forceRender(); return; }
     if (m.isNew && m._gapList.length) { showMarks = true; setNotice({ kind: 'gaps' }); jumpToCtl(m._gapList[0].ctl); return; }
@@ -2844,8 +2936,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (lines && lines.length) { pendingSave = null; showMarks = false; setNotice({ kind: 'aims', lines: aimsLines(lines) }); return; }
     showMarks = false; notice = null; forceRender();
   }
-  function chooseProgramme() { const m = readApp(); if (m.missing) return; if (m.isNew) { doSave(true); return; } if (!canNotice(m)) { clickAims(A('BnAppProg')); return; } const lines = runAims(A('BnAppProg'), false); if (lines && lines.length) setNotice({ kind: 'aims', head: 'AIMS did not open the intake list:', lines: aimsLines(lines) }); }
+  function chooseProgramme() { if (intake.state === 'open') { focusIntake(); return; } if (guardWhy()) { forceRender(); return; } // D119: AIMS saves the record before it opens the window
+    const m = readApp(); if (m.missing) return; if (m.isNew) { doSave(true); return; } if (!canNotice(m)) { clickAims(A('BnAppProg')); return; } const lines = runAims(A('BnAppProg'), false); if (lines && lines.length) setNotice({ kind: 'aims', head: 'AIMS did not open the intake list:', lines: aimsLines(lines) }); }
   function submitClick() {
+    if (guardWhy()) { forceRender(); return; }
     const m = readApp(); if (m.missing) return;
     if (m.isNew) { setNotice({ kind: 'unsaved' }); return; }
     if (m.dirty) { setNotice({ kind: 'dirty' }); return; }
@@ -2910,9 +3004,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('button', { type: 'button', class: 'iris-back', disabled: backWhy ? true : null, title: backWhy, onclick: guardedDiscard(A('BnBackT'), 'Back') }, BACK_LABEL), acts);
   }
   function footEl(m) {
-    const why = offWhy(A('BnSaveT')());
+    const why = guardWhy() || offWhy(A('BnSaveT')());
     return h('div', { class: 'iris-pf-foot', role: 'group', 'aria-label': 'Save this application' },
-      m.dirty ? h('p', { class: 'iris-pf-un', role: 'status' }, 'Changes not saved yet') : null,
+      m.dirty ? h('p', { class: 'iris-pf-un', role: 'status' }, 'Changes not saved yet') : null, guardLine('pf'),
       h('div', { class: 'iris-pf-r1' },
         h('button', { type: 'button', class: 'iris-btn iris-save ' + (m.dirty ? 'iris-navy' : 'iris-neu'), disabled: why ? true : null, title: why, onclick: () => doSave(false) }, m.dirty ? 'Save changes' : 'Save')));
   }
@@ -2927,7 +3021,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('div', { class: 'iris-pc-h' }, h('h3', { id: 'iris-pc-h' }, 'Programme'), h('span', { class: 'iris-card-st ' + (m.intake ? 'iris-done-t' : 'iris-tofill') }, m.intake ? 'Complete' : '1 to fill')),
       row('Intake', m.intake ? m.intake : h('span', { class: 'iris-pc-nc' }, 'Not chosen')),
       row('Programme', m.prog ? m.prog : h('span', { class: 'iris-pc-fill' }, 'Fills in with the intake')),
-      h('div', { class: 'iris-pc-act' }, h('button', { type: 'button', class: 'iris-btn iris-neu', disabled: why ? true : null, title: why, onclick: chooseProgramme }, label),
+      h('div', { class: 'iris-pc-act' }, h('button', { type: 'button', class: 'iris-btn iris-neu', disabled: why || (guardWhy() && intake.state !== 'open') ? true : null, title: why || guardWhy(), onclick: chooseProgramme }, label),
         m.isNew ? h('span', { class: 'iris-pc-note' }, 'AIMS saves the form first, then opens the intake list.') : null),
       guide);
   }
@@ -2952,7 +3046,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       if (n > CAP) ul.append(h('li', {}, h('button', { type: 'button', class: 'iris-ef iris-ef-more', onclick: () => goTo(list[CAP]) }, 'and ' + (n - CAP) + ' more')));
       kids.push(ul);
     }
-    kids.push(h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-pri iris-ar-full', disabled: off && !m.isNew ? true : null, title: m.isNew ? null : off, onclick: submitClick }, 'Submit for Approval'))));
+    kids.push(h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-pri iris-ar-full', disabled: (off && !m.isNew) || guardWhy() ? true : null, title: guardWhy() || (m.isNew ? null : off), onclick: submitClick }, 'Submit for Approval'))));
     return h('aside', { class: 'iris-rp', 'aria-label': 'Next step: submit for approval' }, kids);
   }
 
@@ -2973,6 +3067,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         h('li', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-ov-folder', onclick: () => jumpToTab('Folder') }, 'Folder: ' + plur(m.docs, 'document')) : null)));
     const received = cur.id === 'received' && !cur.bad;
     const trk = trackEl(m, cur, ci); const pf = profileEl(m, cur); const rp = received ? submitEl(m) : stageEl(m, cur.id, cur);
+    const gb = guardEl(); if (gb) { const t0 = rp.querySelector('.iris-rp-top'); if (t0) t0.after(gb); else rp.prepend(gb); }
     // narrow: one bar at the bottom
     const acts = stepActions(m, cur.id, cur);
     const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m, true).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn()]).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
@@ -2983,15 +3078,15 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         m.dirty ? h('span', { class: 'iris-unsaved' }, 'Not saved. Save before you submit.') : null,
         h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: guardedDiscard(A('BnBackT'), 'Back') }, '\u2039 Back'),
         h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { try { more.showPopover(); } catch (e) { more.hidden = false; } } }, 'More'),
-        saveBtn(m), list.length ? h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: first }, 'Go to the first') : null,
-        h('button', { type: 'button', class: 'iris-btn iris-pri', onclick: submitClick }, 'Submit for Approval'), more);
+        guardLine('bar'), saveBtn(m), list.length ? h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: first }, 'Go to the first') : null,
+        h('button', { type: 'button', class: 'iris-btn iris-pri', disabled: guardWhy() ? true : null, title: guardWhy(), onclick: submitClick }, 'Submit for Approval'), more);
       return { ov, trk, pf, rp, bar: bar2, pc: m.hasProg ? progCardEl(m) : null, rc: m.isNew ? recCardEl() : null };
     }
     const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' },
       m.empties.length ? h('button', { type: 'button', class: 'iris-link iris-bar-count', onclick: () => { const mm = readApp(); if (!mm.missing && mm._emptyList[0]) jumpToCtl(mm._emptyList[0].ctl); } }, countLine(m)) : h('span', { class: 'iris-bar-count' }, countLine(m)),
       m.dirty ? h('span', { class: 'iris-unsaved' }, UNSAVED_BAR) : null,
       h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { try { more.showPopover(); } catch (e) { more.hidden = false; } } }, 'More'),
-      saveBtn(m), acts.map(x => actBtn(x, m, false)), more);
+      guardLine('bar'), saveBtn(m), acts.map(x => actBtn(x, m, false)), more);
     return { ov, trk, pf, rp, bar, pc: m.hasProg ? progCardEl(m) : null, rc: m.isNew ? recCardEl() : null };
   }
   // ---- cards, headings, hidden buttons, tints: idempotent, re-run after every AIMS update ----
@@ -3178,7 +3273,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     const m = readApp(); if (m.missing) { warn(m.missing); dropApp(); return; }
     afterFirstSave(m);
     decorateApp(m);
-    const sig = JSON.stringify(m, (k, v) => (k[0] === '_' ? undefined : v)) + '#' + JSON.stringify(notice) + (showMarks ? 'm' : '') + new Date().toDateString();
+    const sig = JSON.stringify(m, (k, v) => (k[0] === '_' ? undefined : v)) + '#' + JSON.stringify(notice) + (showMarks ? 'm' : '') + '#' + (intake.state || '') + new Date().toDateString();
     if (appEls && appEls.ov.isConnected && appEls.rp.isConnected && appEls.pf.isConnected && appEls.trk.isConnected && (!m.hasProg || (appEls.pc && appEls.pc.isConnected)) && (!m.isNew || (appEls.rc && appEls.rc.isConnected)) && sig === lastSig) return;
     lastSig = sig;
     const fa = document.activeElement; const fkey = fa && fa.closest && fa.closest('.iris-pf,.iris-rp,.iris-bar') ? (fa.closest('.iris-pf') ? 'pf' : fa.closest('.iris-rp') ? 'rp' : 'bar') + '|' + (fa.dataset.toc || fa.textContent.trim()) : null;
@@ -3215,13 +3310,29 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   // unsaved edits: look again after anything the user does in the form; a Save click makes the current values the saved ones
   if (APP_REC) {
+    // D119 first, so a stopped write never reaches the other listeners (registration order)
+    document.addEventListener('click', (e) => { if (!guardWhy()) return; const b = e.target && e.target.closest && e.target.closest('input,button');
+      if (!b || !WRITE_ID.test(b.id || '') || b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar,.iris-dlg')) return;
+      e.preventDefault(); e.stopImmediatePropagation(); forceRender(); }, true);
+    document.addEventListener('submit', (e) => { if (guardWhy() && e.submitter && WRITE_ID.test(e.submitter.id || '')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    wrapRefresh();
+    try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(() => wrapRefresh()); } catch (e) { /* no async postbacks */ }
+    const nativeOpen = window.open;
+    window.open = function (u) { const w = nativeOpen.apply(this, arguments);
+      try { if (w && INTAKE_PAGE.test(String(u))) { const a = new URL(String(u), location.href).searchParams.get('strAppID') || ''; if (sameApp(a)) watchIntake(w); } } catch (err) { /* AIMS's window still opens */ }
+      return w; };
+    window.addEventListener('message', (e) => { const d = e.data; if (e.origin !== location.origin || !d || d.type !== 'iris-intake-open' || !e.source || typeof d.app !== 'string') return;
+      if (intake.win === e.source || !d.app || d.app !== myApp()) return; // a window for another application, or a page with no App ID yet, is not this one
+      try { if (!INTAKE_PAGE.test(e.source.location.pathname)) return; } catch (x) { return; }
+      watchIntake(e.source); });
     let touched = false, t2 = null; const later = () => { clearTimeout(t2); t2 = setTimeout(safeRender, 80); };
     ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (ev !== 'click' && ev !== 'focusout') touched = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return;
       if ((ev === 'input' || ev === 'change') && e.target && e.target.closest && !e.target.closest('.iris-pf,.iris-rp,.iris-bar,.iris-pcard') && notice && notice.kind !== 'lost') notice = null;
       later(); }, true));
     document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && SAVE_ID.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar')) { armBase(); } }, true);
-    window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
-    setTimeout(() => { if (!touched) baseSnap = snap(); }, 1500);
+    // D118/D119: never stop AIMS's own refresh of the record (it keeps typed values); only a real move away asks
+    window.addEventListener('beforeunload', (e) => { if (isDirty() && !intake.leaving) { e.preventDefault(); e.returnValue = ''; } });
+    setTimeout(() => { if (!touched) { baseSnap = baseWithKept(); forceRender(); } else { try { sessionStorage.removeItem(KEPT_KEY); } catch (e) { /* ok */ } } }, 1500);
   }
   let timer = null;
   const form = document.forms[0] || document.body;
