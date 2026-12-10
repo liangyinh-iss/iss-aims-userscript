@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.22.0
+// @version      1.23.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -25,6 +25,9 @@
      Exception 4 (D108, Liang 8 Dec 2026): on a host with file on, "Open" with new Folder-grid uploads reads each new row's
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
+   Exception 5 (D119, Liang 10 Dec 2026): on a saved application, three tick boxes (School Transfer Form, EAL, Credit Recovery) rewrite the General tab's Conditions text
+     (the ticked lines, then "Payment of all applicable fees.") and tick Conditional Offer?; "No extra conditions" writes the fees line. Never saves: Liang presses Save.
+     Save and Print and Print only stop with a message while Conditions is empty (the letter would print an empty numbered line).
    - D119: while AIMS's intake window (frmAppProgExt.aspx) is open, the record's Save, Submit, Approve, Reject and Apply for Programme
      wait; when it closes the script calls AIMS's own record refresh (fnReloadIntakeID, what the window's Close calls), so a stale
      Approval Status is never posted back (D118). AIMS's refresh is never stopped by the "Leave site?" question.
@@ -39,8 +42,9 @@
   // D104: one body for the beta (test site) and live installs; each AIMS host it may run on, and whether Generate (a Drive write) is on there.
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
+  // D119: loo: true shows the Letter of Offer condition tick boxes and the empty-Conditions guard; live stays false until the rebuilt live template is uploaded (else the fees line prints twice).
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true } }; // D111: filing on live, Liang 9 Dec 2026
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, loo: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, loo: false } }; // D111: filing on live, Liang 9 Dec 2026
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;
@@ -407,7 +411,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   const APP_FORM = PAGE === 'app' && !!document.querySelector('[id$="_CtrlAppACA1_txtAppID"]');
   const APP_REC = PAGE === 'app' && !!(STRID || APP_FORM);
   const pathOf = (href) => { try { return new URL(href, location.href).pathname.toLowerCase(); } catch (e) { return ''; } };
-  const notOurs = (el) => !el.closest('.iris-arcnotes,.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg');
+  const notOurs = (el) => !el.closest('.iris-arcnotes,.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg,.iris-loo');
   const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
 
   // ---------- side menu (B1 to B9) ----------
@@ -2079,7 +2083,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     'BnSaveT', 'BnCancelT', 'BnClearT', 'BnBackT', 'BnRefreshT', 'BnCancel', 'BnClear', 'BnBack', 'BnRefresh', 'bnSave'];
   const UP = () => $('[id$="_CtrlAppACA1_UpdatePanel1"]') || $('[id$="_CtrlAppACA1"]') || null;
   const REQ_RE = /\*+\s*(required)?\s*$/;
-  const isCtl = (e) => e.matches('input,select,textarea') && !/^(hidden|submit|button|image|reset)$/i.test(e.type || '') && !e.closest('.iris-gen,.iris-ov,.iris-rp,.iris-bar,.iris-dlg,.iris-trk,.iris-pf') && !e.classList.contains('iris-c-hide');
+  const isCtl = (e) => e.matches('input,select,textarea') && !/^(hidden|submit|button|image|reset)$/i.test(e.type || '') && !e.closest('.iris-gen,.iris-ov,.iris-rp,.iris-bar,.iris-dlg,.iris-trk,.iris-pf,.iris-loo') && !e.classList.contains('iris-c-hide');
   const labelName = (td) => txt(td).replace(/\s*required$/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/[*:]+\s*$/, '').replace(/\s+/g, ' ').trim();
   const visibleRow = (td, scope) => { for (let n = td; n && n !== scope; n = n.parentElement) { if (n.style && n.style.display === 'none') return false; if (n.hidden) return false; if (n.nodeType === 1 && n !== td && getComputedStyle(n).display === 'none') return false; } return true; };
 
@@ -3307,6 +3311,70 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   // ---------- start ----------
   try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,.iris-sheet,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || APP_REC ? 'r1' : detectKind();
+  // ---------- D119: Letter of Offer conditions (proposals/loo-conditions.md) ----------
+  // AIMS prints each line of the General tab's Conditions box as its own numbered condition (the box is the template's «OfferCond»).
+  // Three tick boxes write the chosen wording into that box; the rebuilt template no longer holds the fees line, so it is the last line here.
+  // An empty box would print an empty numbered line, so Save and Print and Print only wait for a line (or "No extra conditions").
+  // Wording: Configuration Database, Keys 1 to 3 (a copy here: change both).
+  const LOO_REQ = [
+    { key: 'stf', label: 'School Transfer Form', line: 'Submission of the School Transfer Form.' },
+    { key: 'eal', label: 'EAL Programme (additional fees apply)', line: 'Enrolment in the English as an Additional Language (EAL) Programme. Additional fees apply. Please refer to the attached Fee Structure for details.' },
+    { key: 'cr', label: 'Credit Recovery Agreement', line: 'Acceptance of the Credit Recovery Agreement' }];
+  const LOO_FEES = 'Payment of all applicable fees.';
+  const looLines = (v) => String(v || '').split(/\r\n|\n|\r/).map(x => x.trim()).filter(Boolean);
+  const looBox = () => T('txtOfferCond')();
+  if (PAGE === 'app' && SITE.loo === true) {
+    const LOO_CSS = '.iris-loo{margin:6px 0 8px;padding:0;border:0;min-width:0}.iris-loo legend{padding:0;font:600 13px/20px var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--text-muted,#6b6b6b)}'
+      + '.iris-loo label{display:flex;gap:8px;align-items:center;margin:2px 0;font:400 14px/22px var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);cursor:pointer}.iris-loo input{width:16px;height:16px;margin:0}'
+      + '#iris-loo-note{position:fixed;right:16px;top:16px;z-index:2000;box-sizing:border-box;width:min(520px,calc(100vw - 32px));display:flex;gap:12px;align-items:center;padding:12px 12px 12px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:12px;box-shadow:0 8px 28px rgba(35,55,70,.18);font-family:var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746)}'
+      + '#iris-loo-note p{flex:1;min-width:0;margin:0;font:600 13px/20px var(--iss-font,"Montserrat",sans-serif)}#iris-loo-note .iris-btn{flex:none}'
+      + '#iris-loo-note .iris-loo-x{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#5b5258;font:400 20px/28px system-ui,sans-serif;cursor:pointer}#iris-loo-note .iris-loo-x:hover{background:var(--tint-navy,#eef1f2)}@media print{#iris-loo-note{display:none!important}}';
+    (document.head || document.documentElement).append(h('style', { id: 'iris-loo-css' }, LOO_CSS));
+    const looSaved = () => { const id = A('txtAppID')(); return !!(id && String(id.value || '').trim()); };
+    const setCondText = (lines) => {
+      const ta = looBox(); if (!ta) return; ta.value = lines.join('\n');
+      ta.dispatchEvent(new Event('input', { bubbles: true })); ta.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const looToggle = (key, on) => {
+      const ta = looBox(); if (!ta) return;
+      const known = new Set(LOO_REQ.map(r => r.line).concat([LOO_FEES]));
+      const cur = looLines(ta.value); const hand = cur.filter(x => !known.has(x));
+      const has = new Set(cur); if (on) has.add(LOO_REQ.find(r => r.key === key).line); else has.delete(LOO_REQ.find(r => r.key === key).line);
+      const reqs = LOO_REQ.filter(r => has.has(r.line)).map(r => r.line);
+      setCondText(hand.concat(reqs, [LOO_FEES]));
+      if (reqs.length) { const co = T('chkIsCondOffer')(); if (co && !co.checked) { co.checked = true; co.dispatchEvent(new Event('change', { bubbles: true })); } }
+    };
+    const looSync = () => {
+      const ta = looBox(); const existing = $$('.iris-loo');
+      if (!ta || !looSaved()) { existing.forEach(e => e.remove()); return; }
+      const have = new Set(looLines(ta.value));
+      if (existing.length === 1 && existing[0].nextElementSibling === ta) { $$('input', existing[0]).forEach(c => { const r = LOO_REQ.find(q => q.key === c.dataset.key); if (r && c.checked !== have.has(r.line)) c.checked = have.has(r.line); }); return; }
+      existing.forEach(e => e.remove());
+      const fs = h('fieldset', { class: 'iris-loo' }, h('legend', {}, 'Conditions to include'),
+        ...LOO_REQ.map(r => { const c = h('input', { type: 'checkbox', 'data-key': r.key, id: 'iris-loo-' + r.key }); c.checked = have.has(r.line); c.addEventListener('change', () => looToggle(r.key, c.checked)); return h('label', { for: c.id }, c, r.label); }));
+      ta.before(fs);
+    };
+    const closeNote = () => { const n = document.getElementById('iris-loo-note'); if (n) n.remove(); };
+    const showNote = () => {
+      closeNote();
+      const noExtra = h('button', { type: 'button', class: 'iris-btn iris-sm iris-sec', onclick: () => { setCondText([LOO_FEES]); closeNote(); } }, 'No extra conditions');
+      document.body.append(h('div', { id: 'iris-loo-note', role: 'status' },
+        h('p', {}, 'Conditions is empty, so the letter would print an empty line.'), noExtra,
+        h('button', { type: 'button', class: 'iris-loo-x', 'aria-label': 'Close', title: 'Close', onclick: closeNote }, '×')));
+    };
+    // the guard: any click on AIMS's Save and Print or print image (Liang's, a script's, the step card's) stops while Conditions is empty
+    document.addEventListener('click', (e) => {
+      const t = e.target; if (!t || !t.id || !/_(BnSavePrintConfLetter|ImgBnPrtConfLetter)$/.test(t.id)) return;
+      const ta = looBox(); if (!ta || !looSaved()) return;
+      if (looLines(ta.value).length) return;
+      e.preventDefault(); e.stopImmediatePropagation(); showNote();
+    }, true);
+    const looLater = () => setTimeout(looSync, 0);
+    looSync();
+    new MutationObserver(() => { clearTimeout(looLater.t); looLater.t = setTimeout(looSync, 100); }).observe(document.forms[0] || document.body, { childList: true, subtree: true });
+    try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(looLater); } catch (e) { /* no async postbacks */ }
+  }
+
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   // unsaved edits: look again after anything the user does in the form; a Save click makes the current values the saved ones
   if (APP_REC) {
@@ -3337,7 +3405,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   let timer = null;
   const form = document.forms[0] || document.body;
   new MutationObserver((muts) => {
-    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-arcnotes,.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg'))) return;
+    if (muts.every(mu => mu.target.closest && mu.target.closest('.iris-arcnotes,.iris-panel,.iris-gen,.iris-armed-note,.iris-toolbar,.iris-empty-c,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg,.iris-loo,#iris-loo-note'))) return;
     clearTimeout(timer); timer = setTimeout(safeRender, 120);
   }).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   // Rebuilds follow AIMS's own updates (postbacks, a control switched on), not typing: the path shows what AIMS shows.
