@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.22.0
+// @version      1.23.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -26,8 +26,8 @@
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
    - D119: while AIMS's intake window (frmAppProgExt.aspx) is open, the record's Save, Submit, Approve, Reject and Apply for Programme
-     wait; when it closes the script calls AIMS's own record refresh (fnReloadIntakeID, what the window's Close calls), so a stale
-     Approval Status is never posted back (D118). AIMS's refresh is never stopped by the "Leave site?" question.
+     wait. Closed by its Close button, AIMS's own refresh runs (never stopped by the "Leave site?" question). Closed any other way, the
+     record is loaded fresh from its own address (a GET, never a re-post); with unsaved edits Liang chooses to reload. Nothing is written.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
@@ -2218,32 +2218,47 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 
   // ---- D119: AIMS's intake window (frmAppProgExt.aspx) ----
   // Its first intake Save sets Pending Approval in AIMS, but this page keeps the status it was loaded with, and every record Save, Submit,
-  // Approve or Reject posts that status back (D118). So while the window is open the record's writes wait; when it closes, AIMS's own
-  // refresh (fnReloadIntakeID, what its Close button calls) reloads the page first. Nothing is written by the script.
+  // Approve or Reject posts that status back (D118). So while the window is open the record's writes wait. Closed by its Close button,
+  // AIMS writes the intake into the record and runs its own refresh (fnReloadIntakeID). Closed any other way (its x), that refresh would
+  // re-show the stale page (live 10 Dec 2026), so the record is loaded fresh from its own address instead. Nothing is written by the script.
   const INTAKE_PAGE = /frmAppProgExt\.aspx/i;
   const WRITE_ID = /_(BnSaveT|bnSave|BnSaveCont\d*|BnSubmitApproval|BnApproveApp|BnRejectApp|BnAppProg)$/; // BnAppProg saves the record before opening the window
   const KEPT_KEY = 'iris-intake-unsaved'; // ids and saved values of fields edited before the refresh (AIMS posts the typed values back)
   const intake = { win: null, state: null, poll: null, leaving: false, closeT: null, failT: null };
+  // this tab saw an intake window for this App ID and the record has not been refreshed by AIMS's Close or a fresh load since:
+  // kept over the record's own postbacks (Refresh, a dropdown, F5), which re-show the stale status (2 h limit)
+  const SEEN_KEY = 'iris-intake-seen', FRESH_KEY = 'iris-intake-fresh', SEEN_MS = 7200000;
+  const ssGet = (k) => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const ssSet = (k, v) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* only in-page then */ } };
   const myApp = () => { const e = A('txtAppID')(); return e ? val(e) : ''; };
   const sameApp = (a) => { const me = myApp(); return !a || !me || a === me; };
-  const guardWhy = () => intake.state === 'open' ? 'Intake window open' : intake.state === 'reloading' ? 'Reloading from AIMS\u2026' : intake.state === 'failed' ? 'Reload from AIMS before you save' : null;
+  const guardWhy = () => intake.state === 'open' ? 'Intake window open' : intake.state === 'reloading' ? 'Reloading from AIMS\u2026' : intake.state === 'failed' ? 'Reload from AIMS before you save' : intake.state === 'stale' ? 'This page shows the old Approval Status' : null;
   function setIntake(st) { if (intake.state === st) return; intake.state = st; forceRender(); }
   const isClosed = (w) => { try { return !w || w.closed; } catch (e) { return true; } };
   function watchIntake(w) {
     if (isClosed(w) || intake.leaving) return; wrapRefresh();
-    intake.win = w; clearTimeout(intake.closeT); intake.closeT = null; setIntake('open');
+    intake.win = w; clearTimeout(intake.closeT); intake.closeT = null; setIntake('open'); ssSet(SEEN_KEY, { app: myApp(), t: Date.now() });
     if (!intake.poll) intake.poll = setInterval(checkIntake, 400);
   }
   function checkIntake() {
     if (!isClosed(intake.win)) return;
     clearInterval(intake.poll); intake.poll = null; intake.win = null;
     if (intake.leaving) return; // AIMS's Close has already asked for the refresh
-    wrapRefresh(); if (typeof window.fnReloadIntakeID !== 'function') { setIntake(null); return; } // AIMS gives no refresh here: as AIMS is today
+    if (!freshUrl()) { setIntake(null); return; } // no App ID to load: as AIMS is today
     setIntake('reloading');
-    // a Save pressed in the window just before its x may still be landing in AIMS (E285): refresh a moment later
-    intake.closeT = setTimeout(() => { intake.closeT = null; if (!intake.leaving && !intake.win) refreshRecord(); }, 1500);
+    // a Save pressed in the window just before its x may still be landing in AIMS (E285): load a moment later.
+    // Edits typed here while the window was open would be lost by a fresh load, so then Liang decides (stale notice).
+    intake.closeT = setTimeout(() => { intake.closeT = null; if (intake.leaving || intake.win) return; if (isDirty()) setIntake('stale'); else reloadFresh(); }, 1500);
   }
-  const refreshRecord = () => { wrapRefresh(); try { window.fnReloadIntakeID(); } catch (e) { setIntake('failed'); } };
+  // the record's own address, loaded with GET (never a re-post of the page): AIMS renders the status and intake it holds
+  const freshUrl = () => { const id = myApp(); if (!id) return null; try { const u = new URL(location.href); u.search = '?strID=' + encodeURIComponent(id); u.hash = ''; return u.href; } catch (e) { return null; } };
+  function reloadFresh() {
+    const u = freshUrl(); if (!u) { setIntake(null); return; }
+    intake.leaving = true; ssSet(KEPT_KEY, null); ssSet(FRESH_KEY, { app: myApp(), t: Date.now() }); setIntake('reloading');
+    clearTimeout(intake.failT);
+    intake.failT = setTimeout(() => { intake.leaving = false; if (!isClosed(intake.win)) setIntake('open'); else setIntake('failed'); }, 10000);
+    location.replace(u);
+  }
   const focusIntake = () => { try { if (intake.win) intake.win.focus(); } catch (e) { /* gone */ } };
   function keepUnsaved() {
     try {
@@ -2271,7 +2286,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function wrapRefresh() {
     const f = window.fnReloadIntakeID; if (typeof f !== 'function' || f.irisWrapped) return; // wrapped again if AIMS defines it anew
     const w = function () {
-      intake.leaving = true; keepUnsaved(); clearTimeout(intake.closeT); intake.closeT = null; setIntake('reloading');
+      intake.leaving = true; keepUnsaved(); ssSet(SEEN_KEY, null); clearTimeout(intake.closeT); intake.closeT = null; setIntake('reloading');
       clearTimeout(intake.failT);
       intake.failT = setTimeout(() => { // still here: AIMS did not reload the page
         intake.leaving = false; // the kept edits stay (60 s, this App ID): a page that is only slow still shows them as unsaved
@@ -2286,12 +2301,15 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (st === 'open') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'The intake window is still open. Close it (its Close button or the window\u2019s \u00d7) and Iris reloads this application from AIMS before you save, so the new Approval Status is kept.'),
       h('button', { type: 'button', class: 'iris-link', onclick: focusIntake }, 'Go to intake window'));
     if (st === 'reloading') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'Reloading from AIMS\u2026'));
+    if (st === 'stale') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'The intake window was closed without its Close button, so this page still shows the old Approval Status. Reload it from AIMS before you save. Your unsaved changes on this page will be lost.'),
+      h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload from AIMS'));
     return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'AIMS did not reload this application. Reload it before you save.'),
-      h('button', { type: 'button', class: 'iris-link', onclick: refreshRecord }, 'Reload now'));
+      h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload now'));
   }
   // the narrow bar has no right panel, so its line carries the notice's action too
   const guardAct = () => intake.state === 'open' ? h('button', { type: 'button', class: 'iris-link', onclick: focusIntake }, 'Go to intake window')
-    : intake.state === 'failed' ? h('button', { type: 'button', class: 'iris-link', onclick: refreshRecord }, 'Reload now') : null;
+    : intake.state === 'failed' ? h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload now')
+    : intake.state === 'stale' ? h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload from AIMS') : null;
   const guardLine = (cls) => !guardWhy() ? null : cls === 'bar' ? h('span', { class: 'iris-unsaved iris-guard-line', role: 'status' }, guardWhy(), ' ', guardAct())
     : h('p', { class: 'iris-pf-un iris-guard-line', role: 'status' }, guardWhy());
 
@@ -3316,6 +3334,12 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
       e.preventDefault(); e.stopImmediatePropagation(); forceRender(); }, true);
     document.addEventListener('submit', (e) => { if (guardWhy() && e.submitter && WRITE_ID.test(e.submitter.id || '')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
     wrapRefresh();
+    { // a load after an intake window this tab saw: a fresh load clears the mark; any other load (the record's own postback) is stale
+      const me = myApp(), fr = ssGet(FRESH_KEY), seen = ssGet(SEEN_KEY); ssSet(FRESH_KEY, null);
+      if (seen && (!me || seen.app !== me || Date.now() - seen.t > SEEN_MS || (fr && fr.app === me && Date.now() - fr.t < 60000))) ssSet(SEEN_KEY, null);
+      else if (seen) setTimeout(() => { if (intake.state || intake.win || intake.leaving || !ssGet(SEEN_KEY)) return; // the window is still open: its heartbeat took over
+        if (isDirty()) setIntake('stale'); else reloadFresh(); }, 2500);
+    }
     try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(() => wrapRefresh()); } catch (e) { /* no async postbacks */ }
     const nativeOpen = window.open;
     window.open = function (u) { const w = nativeOpen.apply(this, arguments);
