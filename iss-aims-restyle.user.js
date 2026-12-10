@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.20.2
+// @version      1.21.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -25,6 +25,7 @@
      Exception 4 (D108, Liang 8 Dec 2026): on a host with file on, "Open" with new Folder-grid uploads reads each new row's
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
+   - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -90,6 +91,65 @@
   let warned = false;
   function warnText(t) { if (warned) return; warned = true; console.warn(t); }
   function warn(missing) { warnText('ISS AIMS restyle: page layout not recognised (missing ' + missing + '), so AIMS is shown as it is.'); }
+
+  // ---------- D117: AIMS's "Record Saved!" as a toast (every AIMS page, pop-ups too; proposals/aims-save-toast.md) ----------
+  // Only an alert whose whole text is the save success becomes a toast; every other alert, and confirm/prompt, reach the browser unchanged.
+  // Nothing is clicked, saved or changed: alert() returns nothing either way, so AIMS's code after it runs as before.
+  const SAVED_MSG = /^\s*record saved[!.]?\s*$/i;
+  const isSavedMsg = (m) => typeof m === 'string' && SAVED_MSG.test(m);
+  const TOAST_MS = 60000, TOAST_KEY = 'iris-saved-toast', TOAST_CARRY_MS = 10000;
+  const toast = { el: null, left: 0, since: 0, timer: null, held: false, shownAt: 0, back: null };
+  const TOAST_CSS = '#iris-toast{position:fixed;right:16px;top:16px;z-index:2000;box-sizing:border-box;width:min(360px,calc(100vw - 32px));display:flex;gap:12px;align-items:flex-start;padding:14px 12px 14px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:12px;box-shadow:0 8px 28px rgba(35,55,70,.18);font-family:var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746);animation:iris-toast-in .18s ease-out}'
+    + '#iris-toast .iris-toast-tick{flex:none;width:22px;height:22px;border-radius:50%;background:#1f7a4d;color:#fff;font:700 13px/22px var(--iss-font,"Montserrat",sans-serif);text-align:center}'
+    + '#iris-toast .iris-toast-body{flex:1;min-width:0}#iris-toast .iris-toast-t{margin:0;font:600 14px/22px var(--iss-font,"Montserrat",sans-serif)}#iris-toast .iris-toast-s{margin:2px 0 0;font:400 13px/18px var(--iss-font,"Montserrat",sans-serif);color:var(--text-muted,#6b6b6b)}'
+    + '#iris-toast .iris-toast-x{flex:none;width:28px;height:28px;margin:-3px 0 0;padding:0;border:0;border-radius:6px;background:transparent;color:#5b5258;font:400 20px/28px system-ui,sans-serif;cursor:pointer}#iris-toast .iris-toast-x:hover{background:var(--tint-navy,#eef1f2)}#iris-toast .iris-toast-x:focus-visible{outline:2px solid var(--iss-navy,#233746);outline-offset:1px}'
+    + '@keyframes iris-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){#iris-toast{animation:none}}@media print{#iris-toast{display:none!important}}';
+  // under any frozen band at the top: the maroon top bar and, on an application record, the stage track (it follows the track as the page scrolls)
+  function placeToast() {
+    const el = toast.el; if (!el) return; let top = 0;
+    ['#iris-topbar', '.iris-trk'].forEach(s => { const b = document.querySelector(s); if (b && b.offsetHeight > 0 && getComputedStyle(b).display !== 'none') { const r = b.getBoundingClientRect(); if (r.bottom > top && r.top < window.innerHeight / 2) top = r.bottom; } });
+    el.style.top = Math.round(top + (top ? 12 : 16)) + 'px';
+  }
+  function closeToast() {
+    if (toast.timer) clearTimeout(toast.timer); toast.timer = null;
+    const hadFocus = !!toast.el && toast.el.contains(document.activeElement);
+    if (toast.el) toast.el.remove(); toast.el = null; toast.held = false;
+    if (hadFocus && toast.back && toast.back.isConnected) { try { toast.back.focus({ preventScroll: true }); } catch (e) { /* ok */ } } toast.back = null;
+    try { sessionStorage.removeItem(TOAST_KEY); } catch (e) { /* ok */ }
+  }
+  const runToast = () => { if (toast.timer) clearTimeout(toast.timer); toast.since = Date.now(); toast.timer = setTimeout(closeToast, Math.max(0, toast.left)); };
+  const holdToast = () => { if (toast.held || !toast.el) return; toast.held = true; if (toast.timer) clearTimeout(toast.timer); toast.timer = null; toast.left -= Date.now() - toast.since; };
+  const freeToast = () => { if (!toast.held || !toast.el) return; if (toast.el.matches(':hover') || toast.el.contains(document.activeElement)) return; toast.held = false; runToast(); };
+  const hhmm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  // at: when AIMS said it saved; left: how long the toast still stays
+  function showToast(at, left) {
+    if (toast.el) { if (toast.timer) clearTimeout(toast.timer); toast.el.remove(); }
+    if (!document.getElementById('iris-toast-css')) (document.head || document.documentElement).append(h('style', { id: 'iris-toast-css' }, TOAST_CSS));
+    const el = h('div', { id: 'iris-toast', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
+      h('span', { class: 'iris-toast-tick', 'aria-hidden': 'true' }, '✓'),
+      h('div', { class: 'iris-toast-body' }, h('p', { class: 'iris-toast-t' }, 'Saved successfully'), h('p', { class: 'iris-toast-s' }, 'AIMS saved the record at ' + hhmm(new Date(at)))),
+      h('button', { type: 'button', class: 'iris-toast-x', 'aria-label': 'Close', title: 'Close', onclick: closeToast }, '×'));
+    el.addEventListener('mouseenter', holdToast); el.addEventListener('focusin', (e) => { if (!toast.back && e.relatedTarget && !el.contains(e.relatedTarget)) toast.back = e.relatedTarget; holdToast(); });
+    el.addEventListener('mouseleave', () => setTimeout(freeToast, 0)); el.addEventListener('focusout', () => setTimeout(freeToast, 0));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeToast(); } });
+    toast.el = el; toast.held = false; toast.left = left; toast.shownAt = at;
+    document.body.append(el); placeToast(); runToast();
+    try { sessionStorage.setItem(TOAST_KEY, JSON.stringify({ at: at })); } catch (e) { /* the toast just won't survive a reload */ }
+    if (IS_POPUP && window.opener) { try { if (window.opener.location.origin === location.origin) window.opener.sessionStorage.setItem(TOAST_KEY, JSON.stringify({ at: at })); } catch (e) { /* opener gone or elsewhere */ } }
+  }
+  const savedToast = () => showToast(Date.now(), TOAST_MS);
+  window.addEventListener('scroll', placeToast, { passive: true }); window.addEventListener('resize', placeToast);
+  // the hook: AIMS calls window.alert, found at call time, so later wrappers (D103's automatic save, runAims) sit on top of this one
+  { const nativeAlert = window.alert;
+    window.alert = function (msg) { if (arguments.length === 1 && isSavedMsg(msg)) { try { savedToast(); return undefined; } catch (e) { /* the toast failed: AIMS's own pop-up instead */ } } return nativeAlert.apply(window, arguments); }; }
+  // T9: a save just before a reload or a move to another AIMS page shows again for the time left
+  try { const c = IS_POPUP && history.length <= 1 ? null : JSON.parse(sessionStorage.getItem(TOAST_KEY) || 'null'); const age = c && typeof c.at === 'number' ? Date.now() - c.at : -1;
+    if (age >= 0 && age < TOAST_CARRY_MS) showToast(c.at, TOAST_MS - age); else sessionStorage.removeItem(TOAST_KEY); } catch (e) { /* ok */ }
+  // T10: a pop-up (parent, programme) that saves and closes hands the toast to the window that opened it
+  window.addEventListener('message', (e) => { const d = e.data; if (e.origin !== location.origin || !d || d.type !== 'iris-saved-toast' || typeof d.at !== 'number') return;
+    const age = Date.now() - d.at; if (age >= 0 && age < TOAST_CARRY_MS) showToast(d.at, TOAST_MS - age); });
+  window.addEventListener('pagehide', () => { if (!IS_POPUP || !toast.el || !window.opener || Date.now() - toast.shownAt >= TOAST_CARRY_MS) return;
+    try { window.opener.postMessage({ type: 'iris-saved-toast', at: toast.shownAt }, location.origin); } catch (e) { /* opener gone or elsewhere */ } });
 
   // ---------- skin (every AIMS page) ----------
   const SKIN = `
@@ -2615,10 +2675,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     // AIMS's own alerts during the save still show; one that is not a success message means the save was refused
     const oa = window.alert; driveUi.saving.alertWas = oa;
     // live 8 Dec 2026: AIMS answers every good save with "Record Saved!"; during this automatic save the row says "Links saved" instead
-    window.alert = function (msg) { const t = String(msg); if (driveUi.saving && /^\s*record saved!?\s*$/i.test(t)) return undefined; if (driveUi.saving && !/success|saved/i.test(t)) driveUi.saving.refused = true; return oa.apply(window, arguments); };
+    window.alert = function (msg) { const t = String(msg); if (driveUi.saving && arguments.length === 1 && isSavedMsg(msg)) return undefined; if (driveUi.saving && !/success|saved/i.test(t)) driveUi.saving.refused = true; return oa.apply(window, arguments); };
     const m = readApp();
     if (!m.missing && canNotice(m)) {
-      const lines = runAims(A('BnSaveT'), false);
+      const lines = runAims(A('BnSaveT'), false, true);
       if (lines === null || lines.length) { driveDone(false); if (lines && lines.length) setNotice({ kind: 'aims', lines: aimsLines(lines) }); return; }
     } else if (!clickArmed(A('BnSaveT'))) { driveDone(false); return; }
     forceRender();
@@ -2761,13 +2821,15 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const idWord = () => { const t = (A('cboIDType')() || {}).value; return t === 'IDTYPE-NRIC' ? 'NRIC No. (ID Type says NRIC)' : t === 'IDTYPE-FIN' ? 'FIN No. (ID Type says FIN)' : t === 'IDTYPE-PP' ? 'Passport No. (ID Type says Passport)' : 'NRIC, FIN or Passport No.'; };
   function aimsLines(msgs) { return msgs.flatMap(t => String(t).split(/\r?\n/)).map(l => l.replace(/^\s*-\s*/, '').trim()).filter(l => l && !/^Missing information or invalid information/i.test(l)).map(l => /^Missing ID$/i.test(l) ? idWord() : l); }
   // click one of AIMS's buttons, taking AIMS's own alert (its lines are shown in the panel) and, when told to, its "save first" question
-  function runAims(find, answerYes) {
+  function runAims(find, answerYes, quiet) {
     const t = find(); if (!t || isOff(t)) return null;
-    const lines = []; const oa = window.alert, oc = window.confirm;
-    window.alert = (msg) => { lines.push(String(msg)); };
+    const lines = [], raw = []; const oa = window.alert, oc = window.confirm;
+    window.alert = function (msg) { lines.push(String(msg)); raw.push(arguments.length === 1 && isSavedMsg(msg)); };
     window.confirm = (msg) => answerYes && /need to be saved before proceed/i.test(String(msg)) ? true : oc.call(window, msg);
     armBase();
     try { t.click(); } finally { window.alert = oa; window.confirm = oc; }
+    // D117 (T6): AIMS's success alone during the click is a save that worked: the toast, not "AIMS refused the save"
+    if (raw.length && raw.every(Boolean)) { if (!quiet) { try { savedToast(); } catch (e) { /* ok */ } } return []; }
     if (lines.length) { baseSnap = prevBase === null ? baseSnap : prevBase; prevBase = null; }
     return lines;
   }
