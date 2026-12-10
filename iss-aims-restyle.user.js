@@ -29,6 +29,9 @@
      wait. Closed by its Close button, AIMS's own refresh runs (never stopped by the "Leave site?" question). Closed any other way, the
      record is loaded fresh from its own address (a GET, never a re-post); with unsaved edits Liang chooses to reload. Nothing is written.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
+     Exception 5 (D120, Liang 10 Dec 2026): on a host with toddle on (the test site only), the enrolment record's "Send to Toddle" posts
+     that enrolment's IDs, name, date of birth, gender, nationality, intake, start date, Parent/Guardian and e-mail to DRIVE_APP_URL in a
+     new tab, on Liang's click only. The web app shows what it will send and sends nothing before its own press. AIMS is not changed.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -40,7 +43,7 @@
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true } }; // D111: filing on live, Liang 9 Dec 2026
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026)
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;
@@ -1031,7 +1034,8 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const resident = selText(EA('cboResidentStatus')());
     const pass = rowsOf('GVResultStudPass'), contracts = rowsOf('GVResultStudContract'), subj = rowsOf('GVResultEnrolSubj');
     const oriented = !!(ET('RBLIsOriented_0')() || {}).checked;
-    return { tcId: tc.id, tabs: readTabs(tc), name: val(name), enrolId: val(EA('txtEnrolID')()) || decodeURIComponent(STRID), intake: fieldByLabel('Intake ID'),
+    const enrolId = val(EA('txtEnrolID')()) || decodeURIComponent(STRID);
+    return { tcId: tc.id, tabs: readTabs(tc), name: val(name), enrolId: enrolId, intake: fieldByLabel('Intake ID'), urid: val(EA('txtURID')()), toddle: SITE.toddle ? toddleState(enrolId) : null,
       app: appA ? txt(appA) : '', appHref: appA ? appA.getAttribute('href') : '', status,
       sid: val(EA('txtStudID')()), resident, pass: pass.map(p => p['IPA Status'] || ''),
       contracts: contracts.map(k => ({ appr: k['Approval Status'] || '', signed: k['Signed Date'] || '', void: /^y/i.test(k['Void?'] || '') })),
@@ -1069,7 +1073,50 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const allCls = m.subj.length && m.subj.every(Boolean);
     L.push(['Subjects and class', allCls ? 'Done' : (m.subj.length ? 'To check' : 'To do'), allCls ? plural(m.subj.length, 'subject') + ', each with a class.' : (m.subj.length ? m.subj.filter(x => !x).length + ' of ' + plural(m.subj.length, 'subject') + ' without a class.' : 'No subjects yet.'), tab('Subjects')]);
     L.push(['Fees', 'To check', plural(m.payables, 'payable') + ', ' + plural(m.advices, 'payment advice') + ', ' + plural(m.invoices, 'invoice') + '.', tab('Payables')]);
+    if (SITE.toddle) L.push(toddleLine(m));
     return L;
+  }
+  // ---- D120: Send to Toddle (test site only). The web app shows what it will send; this tab keeps only what it heard back
+  // (state, date, Toddle id) per Enrol ID in localStorage, so the line can say Done. Nothing in AIMS changes.
+  const TODDLE_KEY = 'iris-toddle';
+  const toddleRefs = {};
+  function toddleStore() { try { const o = JSON.parse(localStorage.getItem(TODDLE_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function toddleState(enrolId) { const o = toddleStore(); const r = enrolId && Object.prototype.hasOwnProperty.call(o, enrolId) ? o[enrolId] : null; return r && (r.state === 'sent' || r.state === 'already') ? r : null; }
+  function toddleLine(m) {
+    const r = m.toddle;
+    const act = m.urid ? link(r ? 'Send to Toddle again' : 'Send to Toddle', sendToddle) : null;
+    if (!m.urid) return ['Toddle', 'To check', 'AIMS shows no Applicant ID, so it can’t be sent.', null];
+    if (r) return ['Toddle', 'Done', (r.state === 'already' ? 'Already in the Toddle sandbox' : 'Sent to the Toddle sandbox') + (r.t ? ' on ' + new Date(r.t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '') + '.', act];
+    return ['Toddle', 'To do', 'Not sent to the Toddle sandbox yet.', act];
+  }
+  function enrolGender() {
+    const r = $$('input[type=radio][id*="CtrlEnrolACA1_" i]').find(x => x.checked && /_rbn?gender_\d+$/i.test(x.id));
+    if (!r) return ''; const l = r.id ? $('label[for="' + r.id + '"]') : null; return (l ? txt(l) : '') || String(r.value || '').trim();
+  }
+  function sendToddle() {
+    if (!SITE.toddle) return;
+    const enrolId = val(EA('txtEnrolID')()) || decodeURIComponent(STRID); const urid = val(EA('txtURID')()); const nameEl = EA('txtFullname')();
+    if (!enrolId || !urid) { forceRender(); return; }
+    const f = { step: 'toddle', aims: location.hostname, enrolId: enrolId, urid: urid, fullName: nameEl ? String(nameEl.value || '').trim() : '',
+      dob: isoDate(real(val(EA('ASPxDateEdDOB_I')()))), gender: enrolGender(), nationality: picked(EA('cboNation')()),
+      intake: txt(ET('lblIntakeID')()) || fieldByLabel('Intake ID'), startDate: isoDate(real(val(ET('ASPxDateEdSDate_I')()))),
+      parentName: picked(EA('cboPURID')()), parentEmail: val(EA('txtPriEMail')()) };
+    Object.keys(toddleRefs).forEach(k => { if (Date.now() - toddleRefs[k].t > 15 * 60000) delete toddleRefs[k]; });
+    f.ref = newRef(); toddleRefs[f.ref] = { enrolId: enrolId, t: Date.now() };
+    const name = 'iris-toddle-' + newRef();
+    openIrisTab(name, 'Opening Send to Toddle…', [f.fullName, enrolId, f.intake].filter(Boolean).join(' · '), ['Read the enrolment in AIMS', 'Check Toddle for this student and parent', 'Show what will be sent'], ['done', 'now', ''], 'Usually a few seconds. Keep this tab open.', 'Send to Toddle');
+    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+  }
+  // The web app's answer: only Apps Script's frame, a ref this tab sent in the last 15 minutes, for the enrolment it was sent for.
+  function onToddle(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iris-toddle' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref || !Object.prototype.hasOwnProperty.call(toddleRefs, ref)) return;
+    const sent = toddleRefs[ref]; delete toddleRefs[ref];
+    if (Date.now() - sent.t > 15 * 60000 || d.enrolId !== sent.enrolId || (d.state !== 'sent' && d.state !== 'already')) return;
+    const o = toddleStore(); o[sent.enrolId] = { state: d.state, t: Date.now(), id: /^[0-9A-Za-z_-]{1,40}$/.test(String(d.toddleId || '')) ? String(d.toddleId) : '' };
+    try { localStorage.setItem(TODDLE_KEY, JSON.stringify(o)); } catch (x) { /* full or blocked: the line stays To do */ }
+    forceRender();
   }
   function buildEnrolRecord(m) {
     const panel = h('section', { class: 'iris-gen iris-panel', id: 'iris-enrol-record', 'aria-label': 'Enrolment ' + m.enrolId });
@@ -2599,18 +2646,18 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     '@media (prefers-reduced-motion:reduce){.bar>i{transition:none}.bar>i::after{animation:none}.steps li.now .ic{animation:none;border-width:1.5px;border-color:var(--accent-solid);background:radial-gradient(var(--accent-solid) 35%,transparent 40%)}}';
   const tabEsc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const tabFill = (states) => Math.min(99, Math.round(1000 * (states.filter(x => x === 'done').length + 0.5) / states.length) / 10);
-  function tabHtml(title, facts, labels, states, slow) {
+  function tabHtml(title, facts, labels, states, slow, brand) {
     return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + tabEsc(title) + ' · Iris</title>' +
       '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">' +
-      '<style>' + TAB_CSS + '</style></head><body><main class="page"><div class="brand">' + TAB_LOCKUP + '<span>Drive folder and ARC</span></div><h1>' + tabEsc(title) + '</h1><p class="facts">' + tabEsc(facts) + '</p>' +
+      '<style>' + TAB_CSS + '</style></head><body><main class="page"><div class="brand">' + TAB_LOCKUP + '<span>' + tabEsc(brand || 'Drive folder and ARC') + '</span></div><h1>' + tabEsc(title) + '</h1><p class="facts">' + tabEsc(facts) + '</p>' +
       '<span class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + tabFill(states) + '"><i style="width:' + tabFill(states) + '%"></i></span>' +
       '<ul class="steps" role="list" aria-live="polite">' + labels.map((t, i) => '<li' + (states[i] ? ' class="' + states[i] + '"' : '') + '><span class="ic" aria-hidden="true"></span><span>' + tabEsc(t) + '</span></li>').join('') + '</ul>' +
       '<p class="slow">' + tabEsc(slow) + '</p></main></body></html>';
   }
   // opened here, in the click, so Chrome's pop-up blocker allows it; null when blocked
-  function openIrisTab(name, title, facts, labels, states, slow) {
+  function openIrisTab(name, title, facts, labels, states, slow, brand) {
     const tab = window.open('', name); if (!tab) return null;
-    try { tab.document.open(); tab.document.write(tabHtml(title, facts, labels, states, slow)); tab.document.close(); } catch (e) { /* a tab of that name from before: the post still goes to it */ }
+    try { tab.document.open(); tab.document.write(tabHtml(title, facts, labels, states, slow, brand)); tab.document.close(); } catch (e) { /* a tab of that name from before: the post still goes to it */ }
     return tab;
   }
   function paintIrisTab(tab, states) { // the tab is ours until the post navigates it; a closed or replaced tab just throws
@@ -2804,6 +2851,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (s) { driveUi.stat = { app: s.want.app, kind: ok ? 'saved' : 'notsaved' }; s.ack(ok); }
     forceRender();
   }
+  if (SITE.toddle && /frmenrolaca\.aspx$/.test(PATHNAME)) window.addEventListener('message', onToddle); // D120
   if (APP_REC && SITE.generate) { // D104: with Generate off nothing listens for links, so nothing is filled or saved
     window.addEventListener('message', onDriveLinks);
     if (FILING) window.addEventListener('message', onFiled); // D108
