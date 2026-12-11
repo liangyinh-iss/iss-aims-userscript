@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.25.0
+// @version      1.26.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -9,7 +9,7 @@
 // @match        https://iss.aimsapp.com/aimsweb/*
 // @match        https://iss.aimsapp.com/AIMSWEB/*
 // @grant        none
-// @run-at       document-end
+// @run-at       document-start
 // @noframes
 // ==/UserScript==
 /* Google Drive is a trademark of Google LLC.
@@ -32,6 +32,9 @@
      wait. Closed by its Close button, AIMS's own refresh runs (never stopped by the "Leave site?" question). Closed any other way, the
      record is loaded fresh from its own address (a GET, never a re-post); with unsaved edits Liang chooses to reload. Nothing is written.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
+   - D122 (Liang 11 Dec 2026): Approve and Reject ask once in Iris's dialog; that press alone answers AIMS's own "Confirm to Approve/Reject
+     Application?" yes (exact text, for that click only). The script starts at document-start only to swallow AIMS's printed
+     "Application Approved." after such a press; the toast comes from the reloaded Approval Status. Everything else waits for the page.
      Exception 5 (D120, Liang 10 Dec 2026): on a host with toddle on (the test site only), the enrolment record's "Send to Toddle" posts
      that enrolment's IDs, name, date of birth, gender, nationality, intake, start date, Parent/Guardian and e-mail to DRIVE_APP_URL in a
      new tab, on Liang's click only. The web app shows what it will send and sends nothing before its own press. AIMS is not changed.
@@ -54,9 +57,27 @@
   const FILE_POST_MAX_FILES = 40;
   const SITE = Object.prototype.hasOwnProperty.call(HOSTS, location.hostname) ? HOSTS[location.hostname] : null;
   if (!SITE || !/^\/aimsweb\//i.test(location.pathname)) return;
-  const root = document.documentElement;
-  if (root.hasAttribute('data-iss-restyle')) return; // already running on this page
-  root.setAttribute('data-iss-restyle', '1');
+  // already running on this page (at document-start the <html> element may not exist yet, so the window holds the flag too)
+  if (window.__issRestyle || (document.documentElement && document.documentElement.hasAttribute('data-iss-restyle'))) return;
+  window.__issRestyle = true;
+
+  // ---------- D122: runs at document-start, before AIMS's own page scripts (proposals/aims-approve-toast.md) ----------
+  // AIMS prints alert('Application Approved.') inline in the page that answers an Approve, while that page is still loading. Only
+  // when Iris's own confirmed press left a fresh marker in this tab is that exact message swallowed: the toast comes from the
+  // reloaded Approval Status instead (main, decisionToast). Every other alert reaches the browser. The rest of the script waits
+  // for the page (DOMContentLoaded), as it did at document-end.
+  const DECIDE_KEY = 'iris-decision', DECIDE_MS = 180000;
+  const APPROVED_MSG = /^\s*application approved\.?\s*$/i;
+  const freshDecision = () => { try { const d = JSON.parse(sessionStorage.getItem(DECIDE_KEY) || 'null'); const age = d && typeof d.at === 'number' ? Date.now() - d.at : -1; return age >= 0 && age < DECIDE_MS ? d : null; } catch (e) { return null; } };
+  { const earlyAlert = window.alert;
+    // swallowed only when the page parsed so far already shows this application Approved (the status select and App ID come
+    // before AIMS's printed alert), so the toast that follows is certain; otherwise AIMS's own pop-up stays
+    const approvedHere = (d) => { try { const st = document.querySelector('select[id$="_cboApprStatus"]'), id = document.querySelector('input[id$="_txtAppID"]');
+      const o = st && st.options[st.selectedIndex]; return !!o && /^approved$/i.test(o.text.trim()) && !!id && String(id.value || '').trim() === d.app; } catch (e) { return false; } };
+    window.alert = function (msg) { if (arguments.length === 1 && typeof msg === 'string' && APPROVED_MSG.test(msg)) { const d = freshDecision(); if (d && d.verb === 'Approve' && d.app && approvedHere(d)) return undefined; } return earlyAlert.apply(window, arguments); }; }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', main, { once: true }); else main();
+  function main() {
+  const root = document.documentElement; root.setAttribute('data-iss-restyle', '1');
 
   const PAGE = /frmAppSearch\.aspx$/i.test(location.pathname) ? 'list'
     : /frmAppACA\.aspx$/i.test(location.pathname) ? 'app'
@@ -139,19 +160,20 @@
   const freeToast = () => { if (!toast.held || !toast.el) return; if (toast.el.matches(':hover') || toast.el.contains(document.activeElement)) return; toast.held = false; runToast(); };
   const hhmm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   // at: when AIMS said it saved; left: how long the toast still stays
-  function showToast(at, left) {
+  function showToast(at, left, msg) {
+    const t = msg && msg.t ? msg.t : 'Saved successfully', s = msg && msg.s ? msg.s : 'AIMS saved the record at ' + hhmm(new Date(at));
     if (toast.el) { if (toast.timer) clearTimeout(toast.timer); toast.el.remove(); }
     if (!document.getElementById('iris-toast-css')) (document.head || document.documentElement).append(h('style', { id: 'iris-toast-css' }, TOAST_CSS));
     const el = h('div', { id: 'iris-toast', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
       h('span', { class: 'iris-toast-tick', 'aria-hidden': 'true' }, '✓'),
-      h('div', { class: 'iris-toast-body' }, h('p', { class: 'iris-toast-t' }, 'Saved successfully'), h('p', { class: 'iris-toast-s' }, 'AIMS saved the record at ' + hhmm(new Date(at)))),
+      h('div', { class: 'iris-toast-body' }, h('p', { class: 'iris-toast-t' }, t), h('p', { class: 'iris-toast-s' }, s)),
       h('button', { type: 'button', class: 'iris-toast-x', 'aria-label': 'Close', title: 'Close', onclick: closeToast }, '×'));
     el.addEventListener('mouseenter', holdToast); el.addEventListener('focusin', (e) => { if (!toast.back && e.relatedTarget && !el.contains(e.relatedTarget)) toast.back = e.relatedTarget; holdToast(); });
     el.addEventListener('mouseleave', () => setTimeout(freeToast, 0)); el.addEventListener('focusout', () => setTimeout(freeToast, 0));
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeToast(); } });
     toast.el = el; toast.held = false; toast.left = left; toast.shownAt = at;
     document.body.append(el); placeToast(); runToast();
-    try { sessionStorage.setItem(TOAST_KEY, JSON.stringify({ at: at })); } catch (e) { /* the toast just won't survive a reload */ }
+    try { sessionStorage.setItem(TOAST_KEY, JSON.stringify(msg ? { at: at, t: t, s: s } : { at: at })); } catch (e) { /* the toast just won't survive a reload */ }
     if (IS_POPUP && window.opener) { try { if (window.opener.location.origin === location.origin) window.opener.sessionStorage.setItem(TOAST_KEY, JSON.stringify({ at: at })); } catch (e) { /* opener gone or elsewhere */ } }
   }
   const savedToast = () => showToast(Date.now(), TOAST_MS);
@@ -161,7 +183,7 @@
     window.alert = function (msg) { if (arguments.length === 1 && isSavedMsg(msg)) { try { savedToast(); return undefined; } catch (e) { /* the toast failed: AIMS's own pop-up instead */ } } return nativeAlert.apply(window, arguments); }; }
   // T9: a save just before a reload or a move to another AIMS page shows again for the time left
   try { const c = IS_POPUP && history.length <= 1 ? null : JSON.parse(sessionStorage.getItem(TOAST_KEY) || 'null'); const age = c && typeof c.at === 'number' ? Date.now() - c.at : -1;
-    if (age >= 0 && age < TOAST_CARRY_MS) showToast(c.at, TOAST_MS - age); else sessionStorage.removeItem(TOAST_KEY); } catch (e) { /* ok */ }
+    if (age >= 0 && age < TOAST_CARRY_MS) showToast(c.at, TOAST_MS - age, typeof c.t === 'string' && typeof c.s === 'string' ? { t: c.t, s: c.s } : null); else sessionStorage.removeItem(TOAST_KEY); } catch (e) { /* ok */ }
   // T10: a pop-up (parent, programme) that saves and closes hands the toast to the window that opened it
   window.addEventListener('message', (e) => { const d = e.data; if (e.origin !== location.origin || !d || d.type !== 'iris-saved-toast' || typeof d.at !== 'number') return;
     const age = Date.now() - d.at; if (age >= 0 && age < TOAST_CARRY_MS) showToast(d.at, TOAST_MS - age); });
@@ -2412,9 +2434,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // ---- dialogs (native <dialog>; Escape closes) ----
   function dialog(title, body, buttons, cls) {
     $$('.iris-dlg').forEach(d => { try { d.close(); } catch (e) { /* ok */ } d.remove(); });
+    const fi = buttons.findIndex(b => b.focus); // D122: a button marked focus starts focused (Cancel, on a status write)
     const d = h('dialog', { class: 'iris-dlg ' + (cls || ''), 'aria-label': title }, h('h2', {}, title), ...body, h('div', { class: 'iris-row iris-dlg-btns' }, buttons.map(b => h('button', { type: 'button', class: 'iris-btn ' + (b.maroon ? 'iris-pri' : b.primary ? 'iris-navy' : 'iris-neu'), onclick: () => { d.close(); d.remove(); if (b.run) b.run(); } }, b.label))));
     d.addEventListener('close', () => d.remove());
-    document.body.append(d); d.showModal(); const f = $$('.iris-btn', d).find(b => /^Keep( editing| application)?$/.test(b.textContent)) || d.querySelector('.iris-btn'); if (f) f.focus(); // a question about losing edits starts on the safe answer
+    document.body.append(d); d.showModal(); const f = (fi >= 0 && $$('.iris-dlg-btns .iris-btn', d)[fi]) || $$('.iris-btn', d).find(b => /^Keep( editing| application)?$/.test(b.textContent)) || d.querySelector('.iris-btn'); if (f) f.focus(); // a question about losing edits starts on the safe answer
     return d;
   }
   const clickAims = (find) => { const t = find(); if (t && !isOff(t)) { t.click(); return true; } return false; };
@@ -2440,17 +2463,46 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         [...(dirty ? [{ label: 'Save changes', primary: true, run: () => doSave(false) }] : []), { label: 'Cancel application', maroon: true, run: () => { clickAims(A('BnCancelT')); } }, { label: 'Keep application', run: back }]);
     };
   }
+  // D122: Approve and Reject ask once, here. The press clicks AIMS's own hidden button and, for that click only, answers AIMS's own
+  // question yes when its text is exactly AIMS's Approve/Reject question; any other question in the click reaches the browser.
+  // A marker (App ID, verb, name, time) lets the reloaded record show the toast when its Approval Status says the press worked.
+  const DECIDE = {
+    Approve: { q: /^\s*Confirm to Approve Application\?\s*$/, st: /^approved$/i, done: 'approved', busy: 'Approving…', body: 'AIMS will mark it Approved. Next: Letter of Offer.' },
+    Reject: { q: /^\s*Confirm to Reject Application\?\s*$/, st: /^rejected$/i, done: 'rejected', busy: 'Rejecting…', body: 'AIMS will mark it Rejected.' } };
+  const DECIDE_BACK_MS = 3000; // no page unload by then: AIMS's validators stopped the postback, so the buttons come back
+  const DECIDE_LEFT_MS = 30000; // the page began to unload but is still here (Stop pressed, "Stay", an empty answer): the buttons come back
+  let deciding = null;
+  function pressDecision(verb, find, nm, app) {
+    if (deciding) return; const t = find(); if (!t || isOff(t) || guardWhy()) { forceRender(); return; }
+    const D = DECIDE[verb]; deciding = verb;
+    try { sessionStorage.setItem(DECIDE_KEY, JSON.stringify({ app: app, verb: verb, name: nm, at: Date.now() })); } catch (e) { /* no toast after the reload then */ }
+    forceRender();
+    let leaving = false; const onLeave = () => { leaving = true; }; window.addEventListener('beforeunload', onLeave);
+    const back = () => { window.removeEventListener('beforeunload', onLeave); deciding = null; try { sessionStorage.removeItem(DECIDE_KEY); } catch (e) { /* ok */ } forceRender(); };
+    setTimeout(() => { if (!leaving) back(); else setTimeout(back, DECIDE_LEFT_MS - DECIDE_BACK_MS); }, DECIDE_BACK_MS); // set before the click, so a throw cannot leave it stuck
+    const oc = window.confirm;
+    window.confirm = function (msg) { return arguments.length === 1 && typeof msg === 'string' && D.q.test(msg) ? true : oc.apply(window, arguments); };
+    try { t.click(); } finally { window.confirm = oc; }
+  }
   function confirmDecision(m, verb, find) {
     return () => {
-      const mm = readApp(); const nm = (mm.missing ? m.name : mm.name) || m.appId; const empt = mm.missing ? [] : mm.empties;
-      const body = [h('p', { class: 'iris-muted' }, 'This clicks AIMS’s own ' + verb + ' Application button.')];
-      const btns = [{ label: verb + ' Application', maroon: true, run: () => clickAims(find) }, { label: 'Cancel' }];
+      if (deciding) return;
+      const mm = readApp(); const nm = (mm.missing ? m.name : mm.name) || m.appId; const app = (mm.missing ? m.appId : mm.appId) || ''; const empt = mm.missing ? [] : mm.empties;
+      const body = [h('p', { class: 'iris-muted' }, DECIDE[verb].body)];
+      const btns = [{ label: verb + ' application', maroon: true, run: () => pressDecision(verb, find, nm, app) }, { label: 'Cancel', focus: true }];
       if (verb === 'Approve' && empt.length) {
         body.push(h('p', {}, 'Approving leaves ' + plur(empt.length, 'required field') + ' empty:'), h('ul', {}, empt.map(n => h('li', {}, n))));
         btns.unshift({ label: 'Go to the first empty field', run: () => jumpToFirstEmpty() });
       }
       dialog(verb + ' ' + nm + '’s application?', body, btns);
     };
+  }
+  // the reloaded record: a fresh marker for this application and the status it asked for give the toast; the marker is used once
+  function decisionToast() {
+    const d = freshDecision(); try { sessionStorage.removeItem(DECIDE_KEY); } catch (e) { /* ok */ } // any record that loads uses it up
+    const me = myApp(); if (!d || !me || d.app !== me) return;
+    const D = DECIDE[d.verb]; if (!D || !D.st.test(selText(T('cboApprStatus')()))) return;
+    try { showToast(Date.now(), TOAST_MS, { t: 'Application ' + D.done, s: 'AIMS ' + D.done + ' ' + (d.name || d.app) + '’s application at ' + hhmm(new Date()) }); } catch (e) { /* no toast */ }
   }
 
   // ---- the step's actions: used in the panel and in the narrow bar ----
@@ -2471,8 +2523,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const REJECTS = /^(Reject Application|Student Reject Offer)$/;
   // a stage button: maroon fill for the move forward, maroon outline for the move that stops it (D96: maroon means decide), neutral for the rest
   function actBtn(x, m, full) {
+    const cls = 'iris-btn ' + (x.primary ? 'iris-pri' : (REJECTS.test(x.label) ? 'iris-sec' : 'iris-neu')) + (full ? ' iris-ar-full' : '');
+    const busy = deciding && /^(Approve|Reject) Application$/.test(x.label); // D122: after the press, until the page reloads
+    if (busy) return h('button', { type: 'button', class: cls, disabled: true, 'aria-busy': x.label.startsWith(deciding) ? 'true' : null }, x.label.startsWith(deciding) ? DECIDE[deciding].busy : x.label);
     const blocked = x.why || (/^((Approve|Reject) Application|Submit for Approval)$/.test(x.label) && guardWhy()) || (m.dirty && /^(Approve|Reject) Application$/.test(x.label) ? 'Save your changes first' : null);
-    return h('button', { type: 'button', class: 'iris-btn ' + (x.primary ? 'iris-pri' : (REJECTS.test(x.label) ? 'iris-sec' : 'iris-neu')) + (full ? ' iris-ar-full' : ''), disabled: blocked ? true : null, title: blocked, onclick: x.run }, x.label);
+    return h('button', { type: 'button', class: cls, disabled: blocked ? true : null, title: blocked, onclick: x.run }, x.label);
   }
   function saveBtn(m) { const why = guardWhy() || offWhy(A('BnSaveT')());
     return h('button', { type: 'button', class: 'iris-btn ' + (m.dirty ? 'iris-navy' : 'iris-neu'), disabled: why ? true : null, title: why, onclick: () => doSave(false) }, m.dirty ? 'Save changes' : 'Save'); }
@@ -3560,4 +3615,6 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   }).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
   // Rebuilds follow AIMS's own updates (postbacks, a control switched on), not typing: the path shows what AIMS shows.
   safeRender();
+  if (APP_REC) decisionToast();
+  } // main
 })();
