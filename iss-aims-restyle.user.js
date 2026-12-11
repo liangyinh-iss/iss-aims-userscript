@@ -45,9 +45,9 @@
   // D104: one body for the beta (test site) and live installs; each AIMS host it may run on, and whether Generate (a Drive write) is on there.
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
-  // D119: loo: true shows the Letter of Offer condition tick boxes and the empty-Conditions guard; live stays false until the rebuilt live template is uploaded (else the fees line prints twice).
+  // D119: loo: true shows the Letter of Offer condition tick boxes and the empty-Conditions guard; off where the template still holds the fees line (it would print twice); live was switched on 11 Dec 2026 with the live template upload.
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true, loo: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false, loo: false } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026); D119: loo (Letter of Offer conditions) test only until the live template is uploaded
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true, loo: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false, loo: true } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026); D119: loo (Letter of Offer conditions) on both once the rebuilt live LOO template was uploaded (11 Dec 2026)
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;
