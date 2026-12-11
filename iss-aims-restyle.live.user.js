@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.22.0
+// @version      1.23.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -26,9 +26,12 @@
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
    - D119: while AIMS's intake window (frmAppProgExt.aspx) is open, the record's Save, Submit, Approve, Reject and Apply for Programme
-     wait; when it closes the script calls AIMS's own record refresh (fnReloadIntakeID, what the window's Close calls), so a stale
-     Approval Status is never posted back (D118). AIMS's refresh is never stopped by the "Leave site?" question.
+     wait. Closed by its Close button, AIMS's own refresh runs (never stopped by the "Leave site?" question). Closed any other way, the
+     record is loaded fresh from its own address (a GET, never a re-post); with unsaved edits Liang chooses to reload. Nothing is written.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
+     Exception 5 (D120, Liang 10 Dec 2026): on a host with toddle on (the test site only), the enrolment record's "Send to Toddle" posts
+     that enrolment's IDs, name, date of birth, gender, nationality, intake, start date, Parent/Guardian and e-mail to DRIVE_APP_URL in a
+     new tab, on Liang's click only. The web app shows what it will send and sends nothing before its own press. AIMS is not changed.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -40,7 +43,7 @@
   // The live host is added when Liang gives its address, with generate: false until AG Poly confirms Other 1 and Other 2 on live.
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true } }; // D111: filing on live, Liang 9 Dec 2026
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026)
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;
@@ -1031,7 +1034,8 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const resident = selText(EA('cboResidentStatus')());
     const pass = rowsOf('GVResultStudPass'), contracts = rowsOf('GVResultStudContract'), subj = rowsOf('GVResultEnrolSubj');
     const oriented = !!(ET('RBLIsOriented_0')() || {}).checked;
-    return { tcId: tc.id, tabs: readTabs(tc), name: val(name), enrolId: val(EA('txtEnrolID')()) || decodeURIComponent(STRID), intake: fieldByLabel('Intake ID'),
+    const enrolId = val(EA('txtEnrolID')()) || decodeURIComponent(STRID);
+    return { tcId: tc.id, tabs: readTabs(tc), name: val(name), enrolId: enrolId, intake: fieldByLabel('Intake ID'), urid: val(EA('txtURID')()), toddle: SITE.toddle ? toddleState(enrolId) : null,
       app: appA ? txt(appA) : '', appHref: appA ? appA.getAttribute('href') : '', status,
       sid: val(EA('txtStudID')()), resident, pass: pass.map(p => p['IPA Status'] || ''),
       contracts: contracts.map(k => ({ appr: k['Approval Status'] || '', signed: k['Signed Date'] || '', void: /^y/i.test(k['Void?'] || '') })),
@@ -1069,7 +1073,50 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     const allCls = m.subj.length && m.subj.every(Boolean);
     L.push(['Subjects and class', allCls ? 'Done' : (m.subj.length ? 'To check' : 'To do'), allCls ? plural(m.subj.length, 'subject') + ', each with a class.' : (m.subj.length ? m.subj.filter(x => !x).length + ' of ' + plural(m.subj.length, 'subject') + ' without a class.' : 'No subjects yet.'), tab('Subjects')]);
     L.push(['Fees', 'To check', plural(m.payables, 'payable') + ', ' + plural(m.advices, 'payment advice') + ', ' + plural(m.invoices, 'invoice') + '.', tab('Payables')]);
+    if (SITE.toddle) L.push(toddleLine(m));
     return L;
+  }
+  // ---- D120: Send to Toddle (test site only). The web app shows what it will send; this tab keeps only what it heard back
+  // (state, date, Toddle id) per Enrol ID in localStorage, so the line can say Done. Nothing in AIMS changes.
+  const TODDLE_KEY = 'iris-toddle';
+  const toddleRefs = {};
+  function toddleStore() { try { const o = JSON.parse(localStorage.getItem(TODDLE_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function toddleState(enrolId) { const o = toddleStore(); const r = enrolId && Object.prototype.hasOwnProperty.call(o, enrolId) ? o[enrolId] : null; return r && (r.state === 'sent' || r.state === 'already') ? r : null; }
+  function toddleLine(m) {
+    const r = m.toddle;
+    const act = m.urid ? link(r ? 'Send to Toddle again' : 'Send to Toddle', sendToddle) : null;
+    if (!m.urid) return ['Toddle', 'To check', 'AIMS shows no Applicant ID, so it can’t be sent.', null];
+    if (r) return ['Toddle', 'Done', (r.state === 'already' ? 'Already in the Toddle sandbox' : 'Sent to the Toddle sandbox') + (r.t ? ' on ' + new Date(r.t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '') + '.', act];
+    return ['Toddle', 'To do', 'Not sent to the Toddle sandbox yet.', act];
+  }
+  function enrolGender() {
+    const r = $$('input[type=radio][id*="CtrlEnrolACA1_" i]').find(x => x.checked && /_rbn?gender_\d+$/i.test(x.id));
+    if (!r) return ''; const l = r.id ? $('label[for="' + r.id + '"]') : null; return (l ? txt(l) : '') || String(r.value || '').trim();
+  }
+  function sendToddle() {
+    if (!SITE.toddle) return;
+    const enrolId = val(EA('txtEnrolID')()) || decodeURIComponent(STRID); const urid = val(EA('txtURID')()); const nameEl = EA('txtFullname')();
+    if (!enrolId || !urid) { forceRender(); return; }
+    const f = { step: 'toddle', aims: location.hostname, enrolId: enrolId, urid: urid, fullName: nameEl ? String(nameEl.value || '').trim() : '',
+      dob: isoDate(real(val(EA('ASPxDateEdDOB_I')()))), gender: enrolGender(), nationality: picked(EA('cboNation')()),
+      intake: txt(ET('lblIntakeID')()) || fieldByLabel('Intake ID'), startDate: isoDate(real(val(ET('ASPxDateEdSDate_I')()))),
+      parentName: picked(EA('cboPURID')()), parentEmail: val(EA('txtPriEMail')()) };
+    Object.keys(toddleRefs).forEach(k => { if (Date.now() - toddleRefs[k].t > 15 * 60000) delete toddleRefs[k]; });
+    f.ref = newRef(); toddleRefs[f.ref] = { enrolId: enrolId, t: Date.now() };
+    const name = 'iris-toddle-' + newRef();
+    openIrisTab(name, 'Opening Send to Toddle…', [f.fullName, enrolId, f.intake].filter(Boolean).join(' · '), ['Read the enrolment in AIMS', 'Check Toddle for this student and parent', 'Show what will be sent'], ['done', 'now', ''], 'Usually a few seconds. Keep this tab open.', 'Send to Toddle');
+    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+  }
+  // The web app's answer: only Apps Script's frame, a ref this tab sent in the last 15 minutes, for the enrolment it was sent for.
+  function onToddle(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iris-toddle' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref || !Object.prototype.hasOwnProperty.call(toddleRefs, ref)) return;
+    const sent = toddleRefs[ref]; delete toddleRefs[ref];
+    if (Date.now() - sent.t > 15 * 60000 || d.enrolId !== sent.enrolId || (d.state !== 'sent' && d.state !== 'already')) return;
+    const o = toddleStore(); o[sent.enrolId] = { state: d.state, t: Date.now(), id: /^[0-9A-Za-z_-]{1,40}$/.test(String(d.toddleId || '')) ? String(d.toddleId) : '' };
+    try { localStorage.setItem(TODDLE_KEY, JSON.stringify(o)); } catch (x) { /* full or blocked: the line stays To do */ }
+    forceRender();
   }
   function buildEnrolRecord(m) {
     const panel = h('section', { class: 'iris-gen iris-panel', id: 'iris-enrol-record', 'aria-label': 'Enrolment ' + m.enrolId });
@@ -2218,32 +2265,47 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 
   // ---- D119: AIMS's intake window (frmAppProgExt.aspx) ----
   // Its first intake Save sets Pending Approval in AIMS, but this page keeps the status it was loaded with, and every record Save, Submit,
-  // Approve or Reject posts that status back (D118). So while the window is open the record's writes wait; when it closes, AIMS's own
-  // refresh (fnReloadIntakeID, what its Close button calls) reloads the page first. Nothing is written by the script.
+  // Approve or Reject posts that status back (D118). So while the window is open the record's writes wait. Closed by its Close button,
+  // AIMS writes the intake into the record and runs its own refresh (fnReloadIntakeID). Closed any other way (its x), that refresh would
+  // re-show the stale page (live 10 Dec 2026), so the record is loaded fresh from its own address instead. Nothing is written by the script.
   const INTAKE_PAGE = /frmAppProgExt\.aspx/i;
   const WRITE_ID = /_(BnSaveT|bnSave|BnSaveCont\d*|BnSubmitApproval|BnApproveApp|BnRejectApp|BnAppProg)$/; // BnAppProg saves the record before opening the window
   const KEPT_KEY = 'iris-intake-unsaved'; // ids and saved values of fields edited before the refresh (AIMS posts the typed values back)
   const intake = { win: null, state: null, poll: null, leaving: false, closeT: null, failT: null };
+  // this tab saw an intake window for this App ID and the record has not been refreshed by AIMS's Close or a fresh load since:
+  // kept over the record's own postbacks (Refresh, a dropdown, F5), which re-show the stale status (2 h limit)
+  const SEEN_KEY = 'iris-intake-seen', FRESH_KEY = 'iris-intake-fresh', SEEN_MS = 7200000;
+  const ssGet = (k) => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const ssSet = (k, v) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* only in-page then */ } };
   const myApp = () => { const e = A('txtAppID')(); return e ? val(e) : ''; };
   const sameApp = (a) => { const me = myApp(); return !a || !me || a === me; };
-  const guardWhy = () => intake.state === 'open' ? 'Intake window open' : intake.state === 'reloading' ? 'Reloading from AIMS\u2026' : intake.state === 'failed' ? 'Reload from AIMS before you save' : null;
+  const guardWhy = () => intake.state === 'open' ? 'Intake window open' : intake.state === 'reloading' ? 'Reloading from AIMS\u2026' : intake.state === 'failed' ? 'Reload from AIMS before you save' : intake.state === 'stale' ? 'This page shows the old Approval Status' : null;
   function setIntake(st) { if (intake.state === st) return; intake.state = st; forceRender(); }
   const isClosed = (w) => { try { return !w || w.closed; } catch (e) { return true; } };
   function watchIntake(w) {
     if (isClosed(w) || intake.leaving) return; wrapRefresh();
-    intake.win = w; clearTimeout(intake.closeT); intake.closeT = null; setIntake('open');
+    intake.win = w; clearTimeout(intake.closeT); intake.closeT = null; setIntake('open'); ssSet(SEEN_KEY, { app: myApp(), t: Date.now() });
     if (!intake.poll) intake.poll = setInterval(checkIntake, 400);
   }
   function checkIntake() {
     if (!isClosed(intake.win)) return;
     clearInterval(intake.poll); intake.poll = null; intake.win = null;
     if (intake.leaving) return; // AIMS's Close has already asked for the refresh
-    wrapRefresh(); if (typeof window.fnReloadIntakeID !== 'function') { setIntake(null); return; } // AIMS gives no refresh here: as AIMS is today
+    if (!freshUrl()) { setIntake(null); return; } // no App ID to load: as AIMS is today
     setIntake('reloading');
-    // a Save pressed in the window just before its x may still be landing in AIMS (E285): refresh a moment later
-    intake.closeT = setTimeout(() => { intake.closeT = null; if (!intake.leaving && !intake.win) refreshRecord(); }, 1500);
+    // a Save pressed in the window just before its x may still be landing in AIMS (E285): load a moment later.
+    // Edits typed here while the window was open would be lost by a fresh load, so then Liang decides (stale notice).
+    intake.closeT = setTimeout(() => { intake.closeT = null; if (intake.leaving || intake.win) return; if (isDirty()) setIntake('stale'); else reloadFresh(); }, 1500);
   }
-  const refreshRecord = () => { wrapRefresh(); try { window.fnReloadIntakeID(); } catch (e) { setIntake('failed'); } };
+  // the record's own address, loaded with GET (never a re-post of the page): AIMS renders the status and intake it holds
+  const freshUrl = () => { const id = myApp(); if (!id) return null; try { const u = new URL(location.href); u.search = '?strID=' + encodeURIComponent(id); u.hash = ''; return u.href; } catch (e) { return null; } };
+  function reloadFresh() {
+    const u = freshUrl(); if (!u) { setIntake(null); return; }
+    intake.leaving = true; ssSet(KEPT_KEY, null); ssSet(FRESH_KEY, { app: myApp(), t: Date.now() }); setIntake('reloading');
+    clearTimeout(intake.failT);
+    intake.failT = setTimeout(() => { intake.leaving = false; if (!isClosed(intake.win)) setIntake('open'); else setIntake('failed'); }, 10000);
+    location.replace(u);
+  }
   const focusIntake = () => { try { if (intake.win) intake.win.focus(); } catch (e) { /* gone */ } };
   function keepUnsaved() {
     try {
@@ -2271,7 +2333,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function wrapRefresh() {
     const f = window.fnReloadIntakeID; if (typeof f !== 'function' || f.irisWrapped) return; // wrapped again if AIMS defines it anew
     const w = function () {
-      intake.leaving = true; keepUnsaved(); clearTimeout(intake.closeT); intake.closeT = null; setIntake('reloading');
+      intake.leaving = true; keepUnsaved(); ssSet(SEEN_KEY, null); clearTimeout(intake.closeT); intake.closeT = null; setIntake('reloading');
       clearTimeout(intake.failT);
       intake.failT = setTimeout(() => { // still here: AIMS did not reload the page
         intake.leaving = false; // the kept edits stay (60 s, this App ID): a page that is only slow still shows them as unsaved
@@ -2286,12 +2348,15 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (st === 'open') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'The intake window is still open. Close it (its Close button or the window\u2019s \u00d7) and Iris reloads this application from AIMS before you save, so the new Approval Status is kept.'),
       h('button', { type: 'button', class: 'iris-link', onclick: focusIntake }, 'Go to intake window'));
     if (st === 'reloading') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'Reloading from AIMS\u2026'));
+    if (st === 'stale') return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'The intake window was closed without its Close button, so this page still shows the old Approval Status. Reload it from AIMS before you save. Your unsaved changes on this page will be lost.'),
+      h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload from AIMS'));
     return h('div', { class: 'iris-rp-box iris-guard', role: 'alert' }, h('p', {}, 'AIMS did not reload this application. Reload it before you save.'),
-      h('button', { type: 'button', class: 'iris-link', onclick: refreshRecord }, 'Reload now'));
+      h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload now'));
   }
   // the narrow bar has no right panel, so its line carries the notice's action too
   const guardAct = () => intake.state === 'open' ? h('button', { type: 'button', class: 'iris-link', onclick: focusIntake }, 'Go to intake window')
-    : intake.state === 'failed' ? h('button', { type: 'button', class: 'iris-link', onclick: refreshRecord }, 'Reload now') : null;
+    : intake.state === 'failed' ? h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload now')
+    : intake.state === 'stale' ? h('button', { type: 'button', class: 'iris-link', onclick: reloadFresh }, 'Reload from AIMS') : null;
   const guardLine = (cls) => !guardWhy() ? null : cls === 'bar' ? h('span', { class: 'iris-unsaved iris-guard-line', role: 'status' }, guardWhy(), ' ', guardAct())
     : h('p', { class: 'iris-pf-un iris-guard-line', role: 'status' }, guardWhy());
 
@@ -2581,18 +2646,18 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     '@media (prefers-reduced-motion:reduce){.bar>i{transition:none}.bar>i::after{animation:none}.steps li.now .ic{animation:none;border-width:1.5px;border-color:var(--accent-solid);background:radial-gradient(var(--accent-solid) 35%,transparent 40%)}}';
   const tabEsc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const tabFill = (states) => Math.min(99, Math.round(1000 * (states.filter(x => x === 'done').length + 0.5) / states.length) / 10);
-  function tabHtml(title, facts, labels, states, slow) {
+  function tabHtml(title, facts, labels, states, slow, brand) {
     return '<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + tabEsc(title) + ' · Iris</title>' +
       '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">' +
-      '<style>' + TAB_CSS + '</style></head><body><main class="page"><div class="brand">' + TAB_LOCKUP + '<span>Drive folder and ARC</span></div><h1>' + tabEsc(title) + '</h1><p class="facts">' + tabEsc(facts) + '</p>' +
+      '<style>' + TAB_CSS + '</style></head><body><main class="page"><div class="brand">' + TAB_LOCKUP + '<span>' + tabEsc(brand || 'Drive folder and ARC') + '</span></div><h1>' + tabEsc(title) + '</h1><p class="facts">' + tabEsc(facts) + '</p>' +
       '<span class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + tabFill(states) + '"><i style="width:' + tabFill(states) + '%"></i></span>' +
       '<ul class="steps" role="list" aria-live="polite">' + labels.map((t, i) => '<li' + (states[i] ? ' class="' + states[i] + '"' : '') + '><span class="ic" aria-hidden="true"></span><span>' + tabEsc(t) + '</span></li>').join('') + '</ul>' +
       '<p class="slow">' + tabEsc(slow) + '</p></main></body></html>';
   }
   // opened here, in the click, so Chrome's pop-up blocker allows it; null when blocked
-  function openIrisTab(name, title, facts, labels, states, slow) {
+  function openIrisTab(name, title, facts, labels, states, slow, brand) {
     const tab = window.open('', name); if (!tab) return null;
-    try { tab.document.open(); tab.document.write(tabHtml(title, facts, labels, states, slow)); tab.document.close(); } catch (e) { /* a tab of that name from before: the post still goes to it */ }
+    try { tab.document.open(); tab.document.write(tabHtml(title, facts, labels, states, slow, brand)); tab.document.close(); } catch (e) { /* a tab of that name from before: the post still goes to it */ }
     return tab;
   }
   function paintIrisTab(tab, states) { // the tab is ours until the post navigates it; a closed or replaced tab just throws
@@ -2786,6 +2851,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (s) { driveUi.stat = { app: s.want.app, kind: ok ? 'saved' : 'notsaved' }; s.ack(ok); }
     forceRender();
   }
+  if (SITE.toddle && /frmenrolaca\.aspx$/.test(PATHNAME)) window.addEventListener('message', onToddle); // D120
   if (APP_REC && SITE.generate) { // D104: with Generate off nothing listens for links, so nothing is filled or saved
     window.addEventListener('message', onDriveLinks);
     if (FILING) window.addEventListener('message', onFiled); // D108
@@ -3316,6 +3382,12 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
       e.preventDefault(); e.stopImmediatePropagation(); forceRender(); }, true);
     document.addEventListener('submit', (e) => { if (guardWhy() && e.submitter && WRITE_ID.test(e.submitter.id || '')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
     wrapRefresh();
+    { // a load after an intake window this tab saw: a fresh load clears the mark; any other load (the record's own postback) is stale
+      const me = myApp(), fr = ssGet(FRESH_KEY), seen = ssGet(SEEN_KEY); ssSet(FRESH_KEY, null);
+      if (seen && (!me || seen.app !== me || Date.now() - seen.t > SEEN_MS || (fr && fr.app === me && Date.now() - fr.t < 60000))) ssSet(SEEN_KEY, null);
+      else if (seen) setTimeout(() => { if (intake.state || intake.win || intake.leaving || !ssGet(SEEN_KEY)) return; // the window is still open: its heartbeat took over
+        if (isDirty()) setIntake('stale'); else reloadFresh(); }, 2500);
+    }
     try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(() => wrapRefresh()); } catch (e) { /* no async postbacks */ }
     const nativeOpen = window.open;
     window.open = function (u) { const w = nativeOpen.apply(this, arguments);
