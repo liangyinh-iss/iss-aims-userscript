@@ -2484,7 +2484,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     window.alert = function (msg) { if (decidedSwallow && arguments.length === 1 && typeof msg === 'string' && DECIDED_MSG[decidedSwallow].test(msg)) return undefined; return oa.apply(window, arguments); }; }
   const prmOf = () => { try { return window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager ? Sys.WebForms.PageRequestManager.getInstance() : null; } catch (e) { return null; } };
   function pressDecision(verb, find, nm, app) {
-    if (deciding) return; const t = find(); if (!t || isOff(t) || guardWhy()) { forceRender(); return; }
+    if (deciding) return; const t = find(); if (!t || isOff(t) || guardWhy() || isDirty()) { forceRender(); return; }
     const D = DECIDE[verb]; deciding = verb; decidedSwallow = verb;
     try { sessionStorage.setItem(DECIDE_KEY, JSON.stringify({ app: app, verb: verb, name: nm, at: Date.now() })); } catch (e) { /* no toast after a full reload then */ }
     forceRender();
@@ -2492,12 +2492,19 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const onLeave = () => { leaving = true; };
     const end = () => { done = true; window.removeEventListener('beforeunload', onLeave); if (prm) { try { prm.remove_endRequest(answered); } catch (e) { /* ok */ } }
       deciding = null; try { sessionStorage.removeItem(DECIDE_KEY); } catch (e) { /* ok */ } setTimeout(() => { if (!deciding) decidedSwallow = null; }, 5000); };
+    const worked = () => D.st.test(selText(T('cboApprStatus')()));
+    const toastIt = () => { try { showToast(Date.now(), TOAST_MS, { t: 'Application ' + D.done, s: 'AIMS ' + D.done + ' ' + (nm || app) + '’s application at ' + hhmm(new Date()) }); } catch (e) { /* no toast */ } };
     function answered(sender, args) { // AIMS's in-place answer
-      if (done) return; end(); const err = args && args.get_error && args.get_error();
-      if (!err && D.st.test(selText(T('cboApprStatus')()))) { try { showToast(Date.now(), TOAST_MS, { t: 'Application ' + D.done, s: 'AIMS ' + D.done + ' ' + (nm || app) + '’s application at ' + hhmm(new Date()) }); } catch (e) { /* no toast */ } }
+      if (done) return; try { if (prm && prm.get_isInAsyncPostBack()) return; } catch (e) { /* ok */ } // an older request ended; ours is still running
+      end(); const err = args && args.get_error && args.get_error();
+      if (!err) { baseSnap = snap(); prevBase = null; clearTimeout(prevT); } // AIMS's rewritten fields are the saved ones, however long it took
+      if (!err && worked()) toastIt();
       setTimeout(forceRender, 0);
     }
-    const back = () => { if (done) return; end(); decidedSwallow = null; forceRender(); };
+    // no answer reached us: if no request ever ran (validators), the press changed nothing, so the baseline from the press stays and
+    // nothing later may count edits as saved; if AIMS did record the decision (our handler missed it), say so
+    const back = () => { if (done) return; end(); decidedSwallow = null; let busy = false; try { busy = !!(prm && prm.get_isInAsyncPostBack()); } catch (e) { /* ok */ }
+      if (!busy) { prevBase = null; clearTimeout(prevT); if (worked()) toastIt(); } forceRender(); };
     window.addEventListener('beforeunload', onLeave);
     if (prm) { try { prm.add_endRequest(answered); } catch (e) { /* the timers below give the buttons back */ } }
     // set before the click, so a throw cannot leave the buttons stuck
