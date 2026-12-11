@@ -110,11 +110,18 @@ function readParams_(e) {
     // D109: AIMS's own display texts, read at the click; '' when AIMS has none (agent '' = Direct)
     gender: fact_(s('gender')), nationality: fact_(s('nationality')), residentStatus: fact_(s('residentStatus')), agent: fact_(s('agent')),
     startDate: parseDob_(s('startDate').trim(), 2000) ? s('startDate').trim() : '',
+    lang: cleanLang_(s('lang')), // D121: the application form's language answers (Part F, questions 1 to 7), read by the AIMS tab
     // live fix 9 Dec 2026 (APP100035): the uploads stay in the AIMS tab; the press asks for them, so no page carries them
     docsAsk: s('docsAsk') === '1', uploads: /^\d{1,3}$/.test(s('uploads')) ? Number(s('uploads')) : 0,
     link: folderLink_(s('link')) }; // D111: Other 1, rebuilt as a plain folder address, or ''
 }
 // D111: a Drive folder address as people paste it (…/drive/folders/<id>, …/drive/u/0/folders/<id>, ?usp=sharing) -> FOLDER_URL + id, else ''
+// D121: plain text, line breaks kept, other control characters out, at most 600 characters; never logged
+function cleanLang_(v) {
+  return String(v || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').split('\n')
+    .map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n').slice(0, LANG_MAX_).trim();
+}
+var LANG_MAX_ = 600;
 function folderLink_(v) {
   var m = /^https:\/\/drive\.google\.com\/(?:drive\/(?:u\/\d{1,2}\/)?)?folders\/([A-Za-z0-9_-]{10,})\/?(?:[?#][^\s"'<>]*)?$/.exec(String(v || '').trim());
   return m ? FOLDER_URL + m[1] : '';
@@ -466,7 +473,7 @@ function uploadsNote_(p) { var n = p.docs ? p.docs.filter(function (d) { return 
 // a button's code covers the application, its intake and the AIMS site, so a page shown for one site can't write for another (D104)
 function codeFor_(p) { return p.appId + '|' + p.intake + '|' + p.aims; }
 var DOCS_ECHO_MAX_ = 1000000;
-var FIELDS_ = ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate', 'docsAsk', 'uploads'];
+var FIELDS_ = ['appId', 'applicantId', 'fullName', 'dob', 'intake', 'aims', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate', 'docsAsk', 'uploads', 'lang'];
 function getLabel_(p) { return p.uploads > 0 ? 'Get the ' + plural_(p.uploads, 'upload') + ' from AIMS' : 'Get the uploads from AIMS'; }
 var GENERIC_STEPS_ = ['Check what is already in Google Drive', 'Make what is missing'];
 function postForm_(p, step, label, primary, busy, seen, extra, id, steps) {
@@ -1100,7 +1107,7 @@ function startNotes_(ctx, folder, arc) {
   if (!ctx.notes) return;
   try {
     var arcId = arc.getId();
-    saveArcInfo_(arcId, p, folder, ctx.it.label, ctx.gradeCell || null);
+    saveArcInfo_(arcId, p, folder, ctx.it.label, ctx.gradeCell || null, (readJson_('arc:' + arcId) || {}).lang);
     var ss = SpreadsheetApp.openById(arcId), plan = notesPlan_(folder), cell = namedCell_(ss, NOTES_RANGE_) || cellOf_(ss, ctx.filledCell);
     if (!cell) return;
     ctx.notesPlan = plan; ctx.notesArc = arcId;
@@ -1109,8 +1116,12 @@ function startNotes_(ctx, folder, arc) {
   } catch (err) { log_(p, 'notes:start-failed', err); ctx.notesState = null; }
 }
 // what the notes job knows about an ARC: the application, its case folder, and AIMS's facts at the last Generate or rewrite
-function saveArcInfo_(arcId, p, folder, grade, cg) {
-  props_().setProperty('arc:' + arcId, JSON.stringify({ app: p.appId, folder: folder.getId(), host: p.aims, agent: p.agent, res: p.residentStatus, start: p.startDate, grade: grade, cg: cg }));
+// D121: the language answers too (new ones replace, none keeps the earlier); a full store drops them, never the record
+function saveArcInfo_(arcId, p, folder, grade, cg, prevLang) {
+  var rec = { app: p.appId, folder: folder.getId(), host: p.aims, agent: p.agent, res: p.residentStatus, start: p.startDate, grade: grade, cg: cg };
+  var lang = p.lang || prevLang || '';
+  if (lang) { rec.lang = lang; try { props_().setProperty('arc:' + arcId, JSON.stringify(rec)); return; } catch (err) { log_(p, 'notes:lang-not-kept', err); delete rec.lang; } }
+  props_().setProperty('arc:' + arcId, JSON.stringify(rec));
 }
 function queueJob_(arcId) { props_().setProperty('job:' + arcId, JSON.stringify({ tries: 0, lease: 0, at: Date.now() })); }
 
@@ -1241,11 +1252,24 @@ var NOTES_SYSTEM_ = [
   '- flags: one sentence for each thing the officer should check: a document that is hard to read, a name or date of birth that differs between',
   '  documents, a pass or passport that expires before the start date, a report that seems incomplete. Leave it empty when nothing needs checking.',
   '  Do not describe medical, psychological or learning-support content; at most say that such a report exists.',
+  '- english (D121): your best guess whether English is the child\'s native language, for the admissions officer and the EAL team (a screener',
+  '  decides later). Reason from the language answers the family gave on the application form, which the facts carry; the documents may',
+  '  support or question them. What weighs most is the language or languages used at home and learnt first; then the language of',
+  '  schooling and how many years of it; then any EAL or ESL support received; the family\'s own description of proficiency supports but can',
+  '  over- or under-state. A child who has had English and another language at home from the start is never "native": say "unclear" or',
+  '  "non_native" and say bilingual in a reason. For K1 and K2 children, schooling answers such as "Never" in an English-medium school say',
+  '  little, so the home language decides, unless other answers contradict it (a beginning level of English, EAL support). When answers',
+  '  point in different directions, at any age, say "unclear" and name the conflict. Never judge',
+  '  from nationality, passport, the child\'s or family\'s name, country of residence, or the language a school\'s name suggests.',
+  '  reasons: one to three short sentences, each quoting what the answers or documents say (AIMS codes such as LANG-ENG or EN mean',
+  '  English). When the facts say there are no language answers, still fill english, but the outcome will not be shown.',
+  '  Do not repeat medical, psychological or learning-support detail from the answers.',
   'Use British English. Write nothing that is not in the documents or the facts.'
 ].join('\n');
 function notesSchema_(kinds) {
   var str = { type: 'string' };
-  return { type: 'object', additionalProperties: false, required: ['documents', 'pass', 'passport_expiry', 'comments', 'reports', 'current_grade', 'flags'], properties: {
+  return { type: 'object', additionalProperties: false, required: ['documents', 'pass', 'passport_expiry', 'comments', 'reports', 'current_grade', 'flags', 'english'], properties: {
+    english: { type: 'object', additionalProperties: false, required: ['outcome', 'reasons'], properties: { outcome: { type: 'string', enum: ['native', 'non_native', 'unclear'] }, reasons: { type: 'array', items: str } } }, // D121
     documents: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['file', 'kind', 'other_child'], properties: { file: str, kind: { type: 'string', enum: kinds }, other_child: { type: 'boolean' } } } },
     pass: { anyOf: [{ type: 'object', additionalProperties: false, required: ['type', 'expiry'], properties: { type: str, expiry: str } }, { type: 'null' }] },
     passport_expiry: { anyOf: [str, { type: 'null' }] }, comments: str,
@@ -1288,6 +1312,7 @@ function renderNote_(ans, info, expected, notSent, medical) {
   if (pass && info.res && normKey_(pass.type) === normKey_(info.res) && longDate_(pass.expiry)) passLine += ', expires ' + longDate_(pass.expiry);
   if (pass && info.res && normKey_(pass.type) !== normKey_(info.res)) other.push('The documents show a ' + pass.type + (longDate_(pass.expiry) ? ' (expires ' + longDate_(pass.expiry) + ')' : '') + '; AIMS says ' + info.res + '.');
   out.push('PASS HELD', passLine, '');
+  englishBlock_(ans.english, info.lang, ans.read !== false).forEach(function (x) { out.push(x); }); out.push('');
   out.push('ACADEMIC HISTORY', 'Comments: ' + (String(ans.comments || '').trim() || 'None.'), '');
   var reps = [], keys = {};
   (ans.reports || []).forEach(function (r) { var k = normKey_(r.school) + '|' + normKey_(r.title) + '|' + normKey_(r.period); if (keys[k]) return; keys[k] = 1; reps.push(r); });
@@ -1320,6 +1345,18 @@ function renderNote_(ans, info, expected, notSent, medical) {
   if (other.length) { out.push('OTHER NOTES'); other.forEach(function (x) { out.push('- ' + x); }); }
   while (out.length && out[out.length - 1] === '') out.pop();
   return out.join('\n');
+}
+
+// D121: ENGLISH LANGUAGE, before ACADEMIC HISTORY. An outcome only from the family's answers; without them, or with no Claude
+// reading, "Not judged" (with at most one reason, e.g. the schooling language the documents show)
+var EN_OUTCOME_ = { native: 'Likely native English speaker', non_native: 'Likely non-native English speaker', unclear: 'Unclear: answers point both ways' };
+var EN_NOT_JUDGED_ = 'Not judged: the application form has no language answers';
+function englishBlock_(e, lang, read) {
+  var reasons = (e && Array.isArray(e.reasons) ? e.reasons : []).map(function (r) { return String(r == null ? '' : r).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  var judged = !!(lang && read && e && EN_OUTCOME_.hasOwnProperty(e.outcome));
+  var head = judged ? EN_OUTCOME_[e.outcome] : EN_NOT_JUDGED_;
+  reasons = !read ? [] : reasons.slice(0, judged ? 3 : 1);
+  return ['ENGLISH LANGUAGE', head].concat(reasons.map(function (r) { return '- ' + r; }));
 }
 
 // ---- one run of one job ----
@@ -1372,13 +1409,14 @@ function writeNotes_(arcId, info) {
   var unc = plan.skip.filter(function (x) { return x.why === 'uncategorised'; }).length;
   if (unc) docs.notSent = (docs.notSent || []).concat([plural_(unc, 'document') + ' filed before 8 December 2026 ' + (unc === 1 ? 'wasn’t' : 'weren’t') + ' sent, because Iris can’t tell whether they are medical']);
   var name = (/^\[[^\]]+\]\s*(.*?)\s*(\((Grade \d{1,2}|K[12])\))?$/.exec(t.folder.getName()) || [])[1] || '';
-  var ans = { documents: [], pass: null, passport_expiry: null, comments: 'Iris couldn’t read any of the documents.', reports: [], current_grade: '', flags: [] };
+  var ans = { documents: [], pass: null, passport_expiry: null, comments: 'Iris couldn’t read any of the documents.', reports: [], current_grade: '', flags: [], english: null, read: false };
   if (docs.blocks.length) {
     var facts = ['The applicant: ' + (name || 'named on the documents') + '.', 'Applying to: ' + info.grade + '.',
       'Expected start date: ' + (longDate_(info.start) || 'not given') + '.', 'Today: ' + longDate_(todayIso_()) + '.',
       'Resident status in AIMS: ' + (info.res || 'not given') + '.', 'Agent: ' + (info.agent || 'none (direct application)') + '.',
       'Document kinds the school expects: ' + (expected ? expected.map(function (e) { return e.kind + ' (' + e.doc + (e.notes ? ': ' + e.notes : '') + ')'; }).join('; ') : 'not known') +
       '. Use passport, student_pass, dependant_pass or other for any other document.',
+      'Language answers from the application form: ' + (info.lang ? '\n' + info.lang : 'none.'), // D121
       'There are ' + docs.files.length + ' documents below, each after a line naming its file.'];
     var r = askClaude_(key, [{ type: 'text', text: facts.join('\n') }].concat(docs.blocks), expected);
     if (!r.answer) return r;
@@ -1580,7 +1618,7 @@ function sha256_(text) {
 // The link beside AIMS's ARC field (Other 2) posts step=notes. The first answer is one confirm page and writes nothing. Its press keeps
 // the cell's text as a cell note, puts Iris's waiting text in, and queues the same notes job Generate queues (runJob_ -> writeNotes_ ->
 // finishJob_), so the documents are read again and nothing here calls Claude. Brief proposals/aims-rewrite-notes.md.
-var REWRITE_FIELDS_ = ['appId', 'fullName', 'intake', 'aims', 'arcId', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate'];
+var REWRITE_FIELDS_ = ['appId', 'fullName', 'intake', 'aims', 'arcId', 'gender', 'nationality', 'residentStatus', 'agent', 'startDate', 'lang'];
 function seenOf_(text) { return sha256_(String(text)).slice(0, 16); } // the notes the confirm page saw
 function rewriteCode_(p) { return 'rewrite|' + p.appId + '|' + p.arcId + '|' + p.aims; }
 var closeRewrite_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close without rewriting</button>';
@@ -1605,7 +1643,7 @@ function rewrite_(p) {
       if (old.trim() && !writing && !isNoDocs_(old) && !isFail_(old)) { t.cell.setNote('Notes before the rewrite on ' + longDate_(todayIso_()) + ':\n' + old); kept = true; } // R5
       if (t.how !== 'named') t.ss.setNamedRange(NOTES_RANGE_, t.cell.isPartOfMerge() ? t.cell.getMergedRanges()[0] : t.cell); // R6: found once, named for next time
       var prev = readJson_('arc:' + arcId) || {}, it = parseIntake_(p.intake), inName = gradeInName_(t.folder.getName());
-      saveArcInfo_(arcId, p, t.folder, it ? it.label : prev.grade || (inName ? inName.label : ''), prev.cg || null); // R4: AIMS's facts now
+      saveArcInfo_(arcId, p, t.folder, it ? it.label : prev.grade || (inName ? inName.label : ''), prev.cg || null, prev.lang); // R4: AIMS's facts now; D121 answers kept unless new ones came
       if (!writing) t.cell.setValue(W_WRITING_);
       if (!hasJob) queueJob_(arcId); // a queued or running job (Liang typed over its waiting text) writes into the waiting text again
       SpreadsheetApp.flush();
