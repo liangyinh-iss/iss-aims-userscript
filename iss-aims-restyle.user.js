@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.24.0
+// @version      1.24.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -26,7 +26,7 @@
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
    Exception 5 (D119, Liang 10 Dec 2026): on a saved application, three tick boxes (School Transfer Form, EAL, Credit Recovery) rewrite the General tab's Conditions text
-     (the ticked lines, then "Payment of all applicable fees.") and tick Conditional Offer?; "No extra conditions" writes the fees line. Never saves: Liang presses Save.
+     (the ticked lines, then "Payment of all applicable fees") and tick Conditional Offer?; "No extra conditions" writes the fees line. Never saves: Liang presses Save.
      Save and Print and Print only stop with a message while Conditions is empty (the letter would print an empty numbered line).
    - D119: while AIMS's intake window (frmAppProgExt.aspx) is open, the record's Save, Submit, Approve, Reject and Apply for Programme
      wait. Closed by its Close button, AIMS's own refresh runs (never stopped by the "Leave site?" question). Closed any other way, the
@@ -3383,10 +3383,10 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   // An empty box would print an empty numbered line, so Save and Print and Print only wait for a line (or "No extra conditions").
   // Wording: Configuration Database, Keys 1 to 3 (a copy here: change both).
   const LOO_REQ = [
-    { key: 'stf', label: 'School Transfer Form', line: 'Submission of the School Transfer Form.' },
-    { key: 'eal', label: 'EAL Programme (additional fees apply)', line: 'Enrolment in the English as an Additional Language (EAL) Programme. Additional fees apply. Please refer to the attached Fee Structure for details.' },
+    { key: 'stf', label: 'School Transfer Form', line: 'Submission of the School Transfer Form' },
+    { key: 'eal', label: 'EAL Programme (additional fees apply)', line: 'Enrolment in the English as an Additional Language (EAL) Programme (additional fees apply; see the attached Fee Structure)' },
     { key: 'cr', label: 'Credit Recovery Agreement', line: 'Acceptance of the Credit Recovery Agreement' }];
-  const LOO_FEES = 'Payment of all applicable fees.';
+  const LOO_FEES = 'Payment of all applicable fees';
   const looKey = (x) => x.toLowerCase().replace(/[.\s]+$/, ''); // a line AIMS or Liang wrote with another full stop or case is still that line
   const looLines = (v) => String(v || '').split(/\r\n|\n|\r/).map(x => x.trim()).filter(Boolean);
   const looBox = () => T('txtOfferCond')();
