@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.24.0
+// @version      1.25.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2827,7 +2827,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const lines = qs.filter(x => x.n >= 1 && x.n <= 7).map(x => ({ x: x, a: answer(x.a) })).filter(y => y.a).map(y => y.x.n + '. ' + y.x.q + ': ' + y.a);
     return lines.join('\n').slice(0, LANG_MAX).trim();
   }
-  function langFor(appId) {
+  function langFor(appId) { // once per App ID per page: a failed read (AIMS signed out) stays '' until the page is reloaded
     if (!appId || !SITE || !SITE.generate) return Promise.resolve('');
     if (!langCache[appId]) langCache[appId] = (async () => {
       try {
@@ -2837,8 +2837,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         const xml = await unzipEntry(buf, 'word/document.xml'); return xml ? partFText(xml) : '';
       } catch (e) { return ''; }
     })();
-    const mine = langCache[appId]; mine.then(v => { if (!v && langCache[appId] === mine) delete langCache[appId]; }); // review: a failed read is tried again at the next press
-    return mine;
+    return langCache[appId];
   }
   const langNow = (appId) => Promise.race([langFor(appId), new Promise(r => setTimeout(() => r(''), LANG_WAIT_MS))]).then(v => v || '', () => '');
 
