@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.26.0
+// @version      1.26.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -25,6 +25,8 @@
      Exception 4 (D108, Liang 8 Dec 2026): on a host with file on, "Open" with new Folder-grid uploads reads each new row's
      Download link (same-origin GET, AIMS's own session), posts the files to DRIVE_APP_URL into the tab the click opened, and keeps
      the row IDs the web app reports filed in localStorage (ids only). It never clicks a grid link, saves or posts AIMS's form.
+   Exception 6 (D123, Liang 11 Dec 2026): on a fresh open of Application Management (referrer not that page) with "Online Application Submitted?" not ALL,
+     the script ticks ALL and presses AIMS's own Search once, so applications not submitted online are listed. Nothing is saved or sent.
    Exception 5 (D119, Liang 10 Dec 2026): on a saved application, three tick boxes (School Transfer Form, EAL, Credit Recovery) rewrite the General tab's Conditions text
      (the ticked lines, then "Payment of all applicable fees") and tick Conditional Offer?; "No extra conditions" writes the fees line. Never saves: Liang presses Save.
      Save and Print and Print only stop with a message while Conditions is empty (the letter would print an empty numbered line).
@@ -3503,6 +3505,16 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   // ---------- start ----------
   try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,.iris-sheet,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || APP_REC ? 'r1' : detectKind();
+  // D123: AIMS opens Application Management with "Online Application Submitted?" = Yes, which hides every application that was never
+  // submitted online (Yinuo, APP100006, Pending Submission). On a fresh open of the list (not after a search press: then the referrer is
+  // this page and the choice is Liang's) the script ticks ALL and presses AIMS's own Search once. Exception 6 in the header.
+  if (PAGE === 'list' && !IS_POPUP) {
+    try {
+      let refPath = ''; try { refPath = new URL(document.referrer).pathname.toLowerCase(); } catch (e) { /* no referrer */ }
+      const all = $('input[type=radio][id$="_CtrlAppSearch1_RBnLIsOnlineAppSubmit_0"]'), search = $('[id$="_CtrlAppSearch1_ImgBnSearch"]');
+      if (all && search && !all.checked && !all.disabled && refPath !== location.pathname.toLowerCase()) { all.checked = true; search.click(); }
+    } catch (err) { warnText('ISS AIMS restyle: could not set Online Application Submitted? to ALL (' + (err && err.message) + ').'); }
+  }
   // ---------- D119: Letter of Offer conditions (proposals/loo-conditions.md) ----------
   // AIMS prints each line of the General tab's Conditions box as its own numbered condition (the box is the template's «OfferCond»).
   // Three tick boxes write the chosen wording into that box; the rebuilt template no longer holds the fees line, so it is the last line here.
