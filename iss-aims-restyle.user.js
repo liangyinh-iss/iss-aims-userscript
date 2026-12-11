@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.26.1
+// @version      1.26.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2474,14 +2474,36 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const DECIDE_BACK_MS = 3000; // no page unload by then: AIMS's validators stopped the postback, so the buttons come back
   const DECIDE_LEFT_MS = 30000; // the page began to unload but is still here (Stop pressed, "Stay", an empty answer): the buttons come back
   let deciding = null;
+  // Live 11 Dec 2026 (test APP100008): Approve and Reject sit in AIMS's UpdatePanel1, so AIMS answers in place (an async postback,
+  // no page load): the status select changes, then AIMS's "Application Approved." / "Application Rejected." alert, then endRequest.
+  // So the press waits for AIMS's endRequest and reads the status there. A full page load (if AIMS ever does one) keeps the marker path.
+  const DECIDE_ASYNC_MS = 60000; // AIMS's request still running after this long: the buttons come back (its own message shows when it ends)
+  const DECIDED_MSG = { Approve: /^\s*application approved\.?\s*$/i, Reject: /^\s*application rejected\.?\s*$/i };
+  let decidedSwallow = null; // the verb whose AIMS success alert is swallowed: only during Iris's own press and 5 s after its answer
+  { const oa = window.alert;
+    window.alert = function (msg) { if (decidedSwallow && arguments.length === 1 && typeof msg === 'string' && DECIDED_MSG[decidedSwallow].test(msg)) return undefined; return oa.apply(window, arguments); }; }
+  const prmOf = () => { try { return window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager ? Sys.WebForms.PageRequestManager.getInstance() : null; } catch (e) { return null; } };
   function pressDecision(verb, find, nm, app) {
     if (deciding) return; const t = find(); if (!t || isOff(t) || guardWhy()) { forceRender(); return; }
-    const D = DECIDE[verb]; deciding = verb;
-    try { sessionStorage.setItem(DECIDE_KEY, JSON.stringify({ app: app, verb: verb, name: nm, at: Date.now() })); } catch (e) { /* no toast after the reload then */ }
+    const D = DECIDE[verb]; deciding = verb; decidedSwallow = verb;
+    try { sessionStorage.setItem(DECIDE_KEY, JSON.stringify({ app: app, verb: verb, name: nm, at: Date.now() })); } catch (e) { /* no toast after a full reload then */ }
     forceRender();
-    let leaving = false; const onLeave = () => { leaving = true; }; window.addEventListener('beforeunload', onLeave);
-    const back = () => { window.removeEventListener('beforeunload', onLeave); deciding = null; try { sessionStorage.removeItem(DECIDE_KEY); } catch (e) { /* ok */ } forceRender(); };
-    setTimeout(() => { if (!leaving) back(); else setTimeout(back, DECIDE_LEFT_MS - DECIDE_BACK_MS); }, DECIDE_BACK_MS); // set before the click, so a throw cannot leave it stuck
+    const prm = prmOf(); let leaving = false, done = false;
+    const onLeave = () => { leaving = true; };
+    const end = () => { done = true; window.removeEventListener('beforeunload', onLeave); if (prm) { try { prm.remove_endRequest(answered); } catch (e) { /* ok */ } }
+      deciding = null; try { sessionStorage.removeItem(DECIDE_KEY); } catch (e) { /* ok */ } setTimeout(() => { if (!deciding) decidedSwallow = null; }, 5000); };
+    function answered(sender, args) { // AIMS's in-place answer
+      if (done) return; end(); const err = args && args.get_error && args.get_error();
+      if (!err && D.st.test(selText(T('cboApprStatus')()))) { try { showToast(Date.now(), TOAST_MS, { t: 'Application ' + D.done, s: 'AIMS ' + D.done + ' ' + (nm || app) + '’s application at ' + hhmm(new Date()) }); } catch (e) { /* no toast */ } }
+      setTimeout(forceRender, 0);
+    }
+    const back = () => { if (done) return; end(); decidedSwallow = null; forceRender(); };
+    window.addEventListener('beforeunload', onLeave);
+    if (prm) { try { prm.add_endRequest(answered); } catch (e) { /* the timers below give the buttons back */ } }
+    // set before the click, so a throw cannot leave the buttons stuck
+    setTimeout(() => { if (done) return; let busy = false; try { busy = !!(prm && prm.get_isInAsyncPostBack()); } catch (e) { /* ok */ }
+      if (busy) setTimeout(back, DECIDE_ASYNC_MS); else if (!leaving) back(); else setTimeout(back, DECIDE_LEFT_MS - DECIDE_BACK_MS); }, DECIDE_BACK_MS);
+    armBase(); // AIMS's answer rewrites its own fields: a good answer makes them the saved values (endReq), so nothing shows as unsaved
     const oc = window.confirm;
     window.confirm = function (msg) { return arguments.length === 1 && typeof msg === 'string' && D.q.test(msg) ? true : oc.apply(window, arguments); };
     try { t.click(); } finally { window.confirm = oc; }
