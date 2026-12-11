@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.23.1
+// @version      1.24.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -2752,7 +2752,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     }
     // D110 R3: the tab opens here, in the click, already showing the Iris page; the post then loads in it (a blocked pop-up falls back to the post opening it)
     openIrisTab(name, 'Opening Generate…', tabFacts(f.fullName, f.appId), ['Read the application in AIMS', 'Look for the family’s folder in Google Drive', 'Show what Generate will make'], ['done', 'now', ''], 'Usually a few seconds. Keep this tab open.');
-    post(); forceRender();
+    forceRender();
+    langNow(f.appId).then(v => { f.lang = v; post(); }); // D121: the language answers, waited for at most 2 seconds
   }
   // The Google tab asks for the uploads when Generate is pressed there: only Apps Script's frame, only a ref this tab sent in the
   // last 15 minutes. The answer goes back to that frame alone.
@@ -2770,6 +2771,65 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       try { src.postMessage({ type: 'iris-drive-docs', ref: ref, docs: docs }, org); } catch (x) { /* the Google tab has gone */ }
     });
   }
+  // ---- D121: the application form's language answers (Part F, questions 1 to 7) for the ARC's English language guess. AIMS shows
+  // them to staff only in its "Print Application Form" Word file, so the page reads that file once per App ID in the background
+  // (same site, read only), keeps Part F questions 1 to 7 as text and never anything else (Part G holds medical history; Q8 is free
+  // text). Any failure (signed out: a login page, not a zip) gives ''. Brief proposals/arc-english-language.md.
+  const LANG_MAX = 600, LANG_WAIT_MS = 2000;
+  const langCache = {};
+  const appFormUrl = (appId) => location.origin + '/aimsweb/admin/custom/ISS/app/onlineapp/frmRptOnlineApplicationForm.aspx?strID=' + encodeURIComponent(appId);
+  async function unzipEntry(buf, want) { // the zip's central directory gives each entry's size and place; deflate or stored
+    const b = new Uint8Array(buf), dv = new DataView(buf); let e = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) return null;
+    let at = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true);
+    for (let k = 0; k < n && at + 46 <= b.length && dv.getUint32(at, true) === 0x02014b50; k++) {
+      const method = dv.getUint16(at + 10, true), size = dv.getUint32(at + 20, true), nl = dv.getUint16(at + 28, true), xl = dv.getUint16(at + 30, true), cl = dv.getUint16(at + 32, true), off = dv.getUint32(at + 42, true);
+      const name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl));
+      if (name === want) {
+        if (off + 30 > b.length || dv.getUint32(off, true) !== 0x04034b50) return null;
+        const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = b.slice(start, start + size);
+        if (method === 0) return new TextDecoder().decode(data);
+        if (method !== 8) return null;
+        return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      }
+      at += 46 + nl + xl + cl;
+    }
+    return null;
+  }
+  function partFText(xml) {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml'); if (doc.getElementsByTagName('parsererror').length) return '';
+    const paras = [...doc.getElementsByTagName('w:p')].map(p => [...p.getElementsByTagName('w:t')].map(t => t.textContent).join('').replace(/\s+/g, ' ').trim());
+    const from = paras.findIndex(t => /^Part F\b/i.test(t)); if (from < 0) return '';
+    let to = paras.findIndex((t, i) => i > from && /^Part\s/i.test(t)); if (to < 0) to = paras.length;
+    const qs = []; let cur = null;
+    paras.slice(from + 1, to).forEach(t => {
+      if (!t) return; const m = /^(\d{1,2})\.\s*(.+)$/.exec(t);
+      if (m) { cur = { n: Number(m[1]), q: m[2].replace(/\s*\*\s*$/, '').trim(), a: [] }; qs.push(cur); return; }
+      if (cur) cur.a.push(t);
+    });
+    const answer = (parts) => { // tick boxes ("☑ Yes ☐ No ☐ Not Sure") give the ticked option; none ticked is no answer
+      const a = parts.join(' ').replace(/\s+/g, ' ').trim();
+      if (!/[☐☑☒]/.test(a)) return a;
+      return a.split(/(?=[☐☑☒])/).filter(x => /^[☑☒]/.test(x)).map(x => x.slice(1).trim()).filter(Boolean).join(', ');
+    };
+    const lines = qs.filter(x => x.n >= 1 && x.n <= 7).map(x => ({ x: x, a: answer(x.a) })).filter(y => y.a).map(y => y.x.n + '. ' + y.x.q + ': ' + y.a);
+    return lines.join('\n').slice(0, LANG_MAX).trim();
+  }
+  function langFor(appId) {
+    if (!appId || !SITE || !SITE.generate) return Promise.resolve('');
+    if (!langCache[appId]) langCache[appId] = (async () => {
+      try {
+        const r = await fetch(appFormUrl(appId), { credentials: 'same-origin' }); if (!r.ok) return '';
+        const buf = await r.arrayBuffer(); const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+        if (b.length < 2 || b[0] !== 0x50 || b[1] !== 0x4b) return ''; // "PK": a zip; AIMS's login page is not
+        const xml = await unzipEntry(buf, 'word/document.xml'); return xml ? partFText(xml) : '';
+      } catch (e) { return ''; }
+    })();
+    return langCache[appId];
+  }
+  const langNow = (appId) => Promise.race([langFor(appId), new Promise(r => setTimeout(() => r(''), LANG_WAIT_MS))]).then(v => v || '', () => '');
+
   // ---- D114: "Rewrite admissions notes" beside Other 2 (the ARC link). The web app shows one confirm, then queues the same notes job
   // Generate queues, so the Drive documents are read again. The ARC id is read from Other 2 at the click; nothing in AIMS changes.
   function arcIdOf(t) {
@@ -2790,8 +2850,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const f = Object.assign({ step: 'notes', appId: appId, fullName: nameEl ? String(nameEl.value || '').trim() : '', intake: txt(T('lblIntakeID')()), aims: location.hostname, arcId: arcId }, arcFacts());
     const name = 'iris-notes-' + newRef();
     openIrisTab(name, 'Opening the notes rewrite…', tabFacts(f.fullName, appId), ['Read the application in AIMS', 'Check the ARC and the documents in Google Drive'], ['done', 'now'], 'Usually a few seconds. Keep this tab open.');
-    const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
-    document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+    langNow(appId).then(v => { // D121: the language answers, waited for at most 2 seconds
+      f.lang = v;
+      const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+      document.body.append(form); form.submit(); setTimeout(() => form.remove(), 0);
+    });
   }
   // Q2 (Liang, 8 Dec 2026): Iris pastes, Liang saves. Fills Other 1 from the clipboard only when it holds one drive.google.com address.
   function pasteLink() {
@@ -3161,6 +3224,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function decorateApp(m) {
     document.body.classList.add('iris-apprec');
     arcNotesLink(m); // D114
+    if (!m.isNew) langFor(val(A('txtAppID')())); // D121: read the language answers once per App ID, before any press
     const host = $('td.legacy-grid-mobile-host'); const up = UP(); if (up) up.classList.add('iris-ar-up');
     HIDE_IDS.forEach(s => $$('[id$="_CtrlAppACA1_' + s + '"]').forEach(b => b.classList.add('iris-c-hide')));
     $$('[id$="_CtrlAppACA1_BnAppProg"],[id$="_CtrlAppACA1_PnAppProg"]').forEach(b => b.classList.toggle('iris-c-hide', !!m.hasProg));
