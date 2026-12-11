@@ -2788,7 +2788,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       const name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + nl));
       if (name === want) {
         if (off + 30 > b.length || dv.getUint32(off, true) !== 0x04034b50) return null;
-        const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = b.slice(start, start + size);
+        const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+        if (start + size > b.length || dv.getUint32(at + 24, true) > 5242880) return null; // review: within the file, document.xml at most 5 MB
+        const data = b.slice(start, start + size);
         if (method === 0) return new TextDecoder().decode(data);
         if (method !== 8) return null;
         return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
@@ -2801,11 +2803,16 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const doc = new DOMParser().parseFromString(xml, 'application/xml'); if (doc.getElementsByTagName('parsererror').length) return '';
     const paras = [...doc.getElementsByTagName('w:p')].map(p => [...p.getElementsByTagName('w:t')].map(t => t.textContent).join('').replace(/\s+/g, ' ').trim());
     const from = paras.findIndex(t => /^Part F\b/i.test(t)); if (from < 0) return '';
-    let to = paras.findIndex((t, i) => i > from && /^Part\s/i.test(t)); if (to < 0) to = paras.length;
-    const qs = []; let cur = null;
+    let to = paras.findIndex((t, i) => i > from && /^Part\s*[A-Z]\b|Medical/i.test(t)); if (to < 0) to = paras.length;
+    // review blocker: collection stops at question 8 (free text, which may itself hold numbered lines) or at any number not above
+    // the last one, so nothing after question 7 is ever read
+    const qs = []; let cur = null, last = 0, stop = false;
     paras.slice(from + 1, to).forEach(t => {
-      if (!t) return; const m = /^(\d{1,2})\.\s*(.+)$/.exec(t);
-      if (m) { cur = { n: Number(m[1]), q: m[2].replace(/\s*\*\s*$/, '').trim(), a: [] }; qs.push(cur); return; }
+      if (stop || !t) return; const m = /^(\d{1,2})\.\s*(.+)$/.exec(t);
+      if (m) {
+        const n = Number(m[1]); if (n >= 8 || n <= last) { stop = true; return; }
+        last = n; cur = { n: n, q: m[2].replace(/\s*\*\s*$/, '').trim(), a: [] }; qs.push(cur); return;
+      }
       if (cur) cur.a.push(t);
     });
     const answer = (parts) => { // tick boxes ("☑ Yes ☐ No ☐ Not Sure") give the ticked option; none ticked is no answer
@@ -2826,7 +2833,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
         const xml = await unzipEntry(buf, 'word/document.xml'); return xml ? partFText(xml) : '';
       } catch (e) { return ''; }
     })();
-    return langCache[appId];
+    const mine = langCache[appId]; mine.then(v => { if (!v && langCache[appId] === mine) delete langCache[appId]; }); // review: a failed read is tried again at the next press
+    return mine;
   }
   const langNow = (appId) => Promise.race([langFor(appId), new Promise(r => setTimeout(() => r(''), LANG_WAIT_MS))]).then(v => v || '', () => '');
 
