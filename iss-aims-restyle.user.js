@@ -3267,7 +3267,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function ciStore() { try { const o = JSON.parse(localStorage.getItem(CI_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   function contractState(app) { const o = ciStore(); const r = app && Object.prototype.hasOwnProperty.call(o, app) ? o[app] : null; return r && /^\d{6,10}$/.test(String(r.sid || '')) ? r : null; }
   function contractBlock(m) {
-    const r = m.ci; const why = ciUi.busy ? 'Reading the family from AIMS…' : (m.dirty ? 'Save your changes first' : oth3() && !String(m.reb || '').trim() ? 'Choose the rebates first' : null); // D131: without the field (AIMS changed it) the press still works and the e-mail says None
+    const r = m.ci; const why = ciUi.busy ? 'Reading the family from AIMS…' : (m.dirty ? 'Save your changes first' : oth3() && !oth3().disabled && !oth3().readOnly && !String(m.reb || '').trim() ? 'Choose the rebates first' : null); // D131: without the field (AIMS changed it) the press still works and the e-mail says None
     const status = r ? 'Requested ' + new Date(r.t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · Student ID ' + r.sid + (r.state === 'already' ? ' (already in the Sheet)' : '')
       : 'Adds the student to the enrolment Sheet with a new Student ID and drafts the e-mail to Finance and the Registrar. Nothing is sent.';
     return h('section', { class: 'iris-ci', 'aria-label': 'Contract and invoice' }, h('h3', {}, 'Contract and invoice'),
@@ -3305,7 +3305,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const r = { cat: '', comps: {}, fam: '', ref: '', refName: '', refSid: '', what: '', who: '', kept: [] };
     String(text || '').split(';').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(part => {
       let mm; const ci = part.indexOf(':'); const head = ci > 0 ? part.slice(0, ci).trim() : part;
-      if (!r.cat && REB_TPL[head]) { const c = ci > 0 ? rebComps(part.slice(ci + 1).trim()) : Object.assign({}, REB_TPL[head]); if (c) { r.cat = head; r.comps = c; return; } }
+      if (!r.cat && Object.prototype.hasOwnProperty.call(REB_TPL, head)) { const c = ci > 0 ? rebComps(part.slice(ci + 1).trim()) : Object.assign({}, REB_TPL[head]); if (c) { r.cat = head; r.comps = c; return; } }
       if (!r.fam && (mm = /^Family Fee: (2nd child|3rd child onwards)$/i.exec(part))) { r.fam = mm[1].toLowerCase(); return; }
       if (!r.ref && (mm = /^Refer a Friend: (.+?)(?: \((\d{4,10})\))?$/i.exec(part))) { r.ref = 'Refer a Friend'; r.refName = mm[1]; r.refSid = mm[2] || ''; return; }
       if (!r.ref && (mm = /^(Alumni Referral|ISS Community Referral): (.+)$/i.exec(part))) { r.ref = REB_REFS.find(x => x[0].toLowerCase() === mm[1].toLowerCase())[0]; r.refName = mm[2]; return; }
@@ -3341,6 +3341,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function rebatesRow(m) {
     const t = String(m.reb || '').trim(); const f = oth3(); const locked = !f || f.disabled || f.readOnly;
     if (!f) return h('p', { class: 'iris-ci-reb iris-muted' }, 'Rebates: Iris can’t find AIMS’s Other 3 field, so the e-mail will say None.');
+    if (locked) return h('p', { class: 'iris-ci-reb' }, h('span', { class: 'iris-ci-reb-l' }, 'Rebates: '), t ? rebSummary(t) : 'none', h('span', { class: 'iris-muted' }, ' (AIMS has locked this field)'));
     return h('p', { class: 'iris-ci-reb' }, h('span', { class: 'iris-ci-reb-l' }, 'Rebates: '), t ? rebSummary(t) : h('span', { class: 'iris-muted' }, 'not chosen yet'),
       locked ? null : h('button', { type: 'button', class: 'iris-link iris-ci-reb-btn', 'aria-haspopup': 'dialog', onclick: () => openRebates(m) }, t ? 'Change' : 'Choose rebates'));
   }
@@ -3378,7 +3379,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       const r = { cat: pick('iris-reb-cat'), comps: comps, fam: pick('iris-reb-fam'), ref: pick('iris-reb-ref'), refName: '', refSid: '', what: '', who: '', kept: cur.kept };
       if (r.ref) { r.refName = rebClean(refName.querySelector('input').value); if (r.ref === 'Refer a Friend') r.refSid = rebClean(refSid.querySelector('input').value).replace(/\D/g, ''); }
       if (oth.checked) { r.what = rebClean(what.querySelector('input').value); r.who = rebClean(who.querySelector('input').value); }
-      const bad = !r.cat ? 'Choose a template (or No table category).' : r.ref && !r.refName ? 'Add the referrer’s name.' : oth.checked && (!r.what || !r.who) ? 'Add what the other rebate is and who approved it.' : '';
+      const bad = !r.cat ? 'Choose a template (or No table category).' : r.ref && !r.refName ? 'Add the referrer’s name.' : r.refSid && !/^\d{4,10}$/.test(r.refSid) ? 'The referrer’s Student ID needs 4 to 10 digits, or leave it empty.' : oth.checked && (!r.what || !r.who) ? 'Add what the other rebate is and who approved it.' : '';
       if (bad) { err.textContent = bad; err.hidden = false; return; }
       const fNow = oth3(); if (!fNow || fNow.disabled || fNow.readOnly) { d.close(); d.remove(); return; }
       const wasDirty = isDirty();
