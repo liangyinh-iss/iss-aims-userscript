@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.28.0
+// @version      1.29.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -42,6 +42,10 @@
      Exception 5 (D120, Liang 10 Dec 2026): on a host with toddle on (the test site only), the enrolment record's "Send to Toddle" posts
      that enrolment's IDs, name, date of birth, gender, nationality, intake, start date, Parent/Guardian and e-mail to DRIVE_APP_URL in a
      new tab, on Liang's click only. The web app shows what it will send and sends nothing before its own press. AIMS is not changed.
+     Exception 6 (D128, Liang 14 Dec 2026): on a host with contract on (both sites since Liang's card, 14 Dec 2026), an Approved application's
+     "Request Contract & Invoice" reads the applicant profile's family list (a same-origin GET) and posts the application's facts and
+     that list to DRIVE_APP_URL in a new tab, on Liang's click only. The web app shows the Student ID it will use and writes the
+     enrolment Sheet row and a Gmail draft (never sent) only on its own press. AIMS is not changed.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -54,7 +58,7 @@
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
   // D119: loo: true shows the Letter of Offer condition tick boxes and the empty-Conditions guard; off where the template still holds the fees line (it would print twice); live was switched on 11 Dec 2026 with the live template upload.
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true, loo: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false, loo: true } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026); D119: loo (Letter of Offer conditions) on both once the rebuilt live LOO template was uploaded (11 Dec 2026)
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true, loo: true, contract: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false, loo: true, contract: true } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026); D119: loo (Letter of Offer conditions) on both once the rebuilt live LOO template was uploaded (11 Dec 2026); D128: contract (Request Contract & Invoice) on both, live writing the real Sheet (Liang's card, 14 Dec 2026)
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;
@@ -1884,6 +1888,10 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-ef-s{font:500 12px/16px var(--iss-font);color:var(--text-muted)}
 .iris-ef-more{font:600 13px/18px var(--iss-font);color:var(--iss-navy);text-decoration:underline}
 .iris-rp-foot{flex:none;padding:12px 20px 16px;border-top:1px solid var(--border-subtle)}
+.iris-ci{flex:none;padding:12px 20px 14px;border-top:1px solid var(--border-subtle)}
+.iris-ci h3{margin:0 0 2px;font:700 14px/20px var(--iss-font);color:var(--iss-navy)}
+.iris-ci .iris-btn{margin:8px 0 0}
+.iris-ci .iris-link{margin-left:0;padding-left:0}
 .iris-rp-foot .iris-unsaved{margin:0 0 10px}
 .iris-rp .iris-btn{height:40px}
 .iris-neu{background:#fff;color:var(--iss-navy);border-color:var(--field-border,#8a7d84)}
@@ -2423,7 +2431,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       off: PROXIED.map(f => { const t = f(); return !t ? 'x' : (isOff(t) ? '1' : '0'); }).join(''),
       hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note, driveStat: driveUi.stat && driveUi.stat.app === val(need['App ID']) ? driveUi.stat.kind : '',
       fileNote: driveUi.fileNote && driveUi.fileNote.app === val(need['App ID']) ? driveUi.fileNote.text : '',
-      aimsMsg: (() => { const e = A('lblMsg')(); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; })() }; // AIMS's red message line sits in its action table, which is hidden
+      aimsMsg: (() => { const e = A('lblMsg')(); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; })(),
+      ci: SITE.contract ? contractState(val(need['App ID'])) : null, ciNote: ciUi.note && ciUi.note.app === val(need['App ID']) ? ciUi.note.text : '' }; // AIMS's red message line sits in its action table, which is hidden
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
@@ -3197,6 +3206,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     forceRender();
   }
   if (SITE.toddle && /frmenrolaca\.aspx$/.test(PATHNAME)) window.addEventListener('message', onToddle); // D120
+  if (SITE.contract && APP_REC) window.addEventListener('message', onContract); // D128
   if (APP_REC && SITE.generate) { // D104: with Generate off nothing listens for links, so nothing is filled or saved
     window.addEventListener('message', onDriveLinks);
     if (FILING) window.addEventListener('message', onFiled); // D108
@@ -3238,6 +3248,83 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('div', { class: 'iris-pf-nav' }, h('h3', { class: 'iris-pf-h3' }, 'On this page'),
         h('div', { class: 'iris-pf-list' }, toc), h('button', { type: 'button', class: 'iris-link iris-pf-go', onclick: () => { const t = $('.iris-rp-h'); if (t) t.focus(); } }, 'Go to ' + stepLab), footEl(m)));
   }
+  // ---- D128: Request Contract & Invoice (proposals/aims-contract-invoice.md). An Approved application only. The web app reads the
+  // enrolment Sheet, shows the Student ID it will take and writes the row and a Gmail draft on its own press; this tab keeps only what it
+  // heard back (Student ID, row, day, the draft's Gmail address) per App ID in localStorage, so the panel can say Requested.
+  const CI_KEY = 'iris-contract';
+  const ciUi = { refs: {}, note: null, busy: false };
+  const DRAFT_LINK = /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/;
+  const CI_REF_MS = 2 * 3600000; // the confirm page may sit open a while before Liang presses
+  function ciStore() { try { const o = JSON.parse(localStorage.getItem(CI_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function contractState(app) { const o = ciStore(); const r = app && Object.prototype.hasOwnProperty.call(o, app) ? o[app] : null; return r && /^\d{6,10}$/.test(String(r.sid || '')) ? r : null; }
+  function contractBlock(m) {
+    const r = m.ci; const why = ciUi.busy ? 'Reading the family from AIMS…' : (m.dirty ? 'Save your changes first' : null);
+    const status = r ? 'Requested ' + new Date(r.t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · Student ID ' + r.sid + (r.state === 'already' ? ' (already in the Sheet)' : '')
+      : 'Adds the student to the enrolment Sheet with a new Student ID and drafts the e-mail to Finance and the Registrar. Nothing is sent.';
+    return h('section', { class: 'iris-ci', 'aria-label': 'Contract and invoice' }, h('h3', {}, 'Contract and invoice'),
+      h('p', { class: r ? '' : 'iris-muted', role: 'status' }, status),
+      m.ciNote ? h('p', { class: 'iris-unsaved' }, m.ciNote) : null,
+      r && r.draft && DRAFT_LINK.test(r.draft) ? h('a', { class: 'iris-link', href: r.draft, target: '_blank', rel: 'noopener' }, 'Open the draft in Gmail') : null,
+      h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: why ? true : null, title: why, 'aria-busy': ciUi.busy ? 'true' : null, onclick: requestContract }, 'Request Contract & Invoice'));
+  }
+  // The family list on the applicant profile (Applicant ID page), read by header name. Signed out or changed markup: an empty list and why.
+  async function readFamily(urid) {
+    const res = await fetch('/AIMSWEB/admin/userdatabase/applicantV12/frmApplicantProfile.aspx?strID=' + encodeURIComponent(urid), { credentials: 'same-origin' });
+    if (!res.ok) return { rows: [], why: 'http' };
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const tbl = doc.querySelector('table[id$="GVResultUserFamLnk_DXMainTable"]');
+    if (!tbl) return { rows: [], why: doc.querySelector('input[type=password]') ? 'signedout' : 'nogrid' };
+    const hdr = doc.querySelector('tr[id*="GVResultUserFamLnk_DXHeadersRow"]'); const cols = []; // live: the header row sits outside the main table; its cell positions match the data rows
+    if (hdr) Array.from(hdr.cells).forEach((c, i) => { cols[i] = htxt(c); });
+    const at = (re) => cols.findIndex(t => re.test(t || ''));
+    const ix = { name: at(/^Full Name$/i), rel: at(/^Relationship$/i), mobile: at(/^Mobile$/i), tel: at(/^Tel\s*\(H\)$/i), email: at(/^E-?Mail$/i), email2: at(/^E-?Mail\s*2$/i), guar: at(/^Guar+antor\??$/i) };
+    const rows = Array.from(tbl.querySelectorAll('tr[id*="DXDataRow"]')).map(tr => {
+      const g = (k) => ix[k] >= 0 && tr.cells[ix[k]] ? htxt(tr.cells[ix[k]]) : '';
+      const u = Array.from(tr.cells).map(c => htxt(c)).find(t => /^URID\d+$/i.test(t)) || '';
+      return { name: g('name'), rel: g('rel'), mobile: g('mobile'), tel: g('tel'), email: g('email'), email2: g('email2'), urid: u, guar: g('guar') };
+    }).filter(x => x.name).slice(0, 8);
+    return { rows: rows, why: rows.length ? '' : 'empty' };
+  }
+  function requestContract() {
+    if (!SITE.contract || ciUi.busy) return;
+    const app = val(A('txtAppID')()); const urid = val(A('txtURID')()); const nameEl = A('txtFullname')(); const fullName = nameEl ? String(nameEl.value || '').trim() : '';
+    if (!app) return;
+    const ref = newRef(); const name = 'iris-contract-' + ref.slice(0, 12);
+    const labels = ['Read the application and the family in AIMS', 'Check the Sheet for this AIMS ID', 'Show the Student ID and the e-mail'];
+    const tab = openIrisTab(name, 'Opening Request Contract & Invoice…', tabFacts(fullName, app), labels, ['now', '', ''], 'Usually a few seconds. Keep this tab open.', 'Contract and invoice');
+    if (!tab) { ciUi.note = { app: app, text: 'Chrome blocked the new tab. Allow pop-ups for AIMS, then press again.' }; forceRender(); return; }
+    const pid = A('cboPURID')(); const sel = pid && pid.selectedIndex >= 0 ? pid.options[pid.selectedIndex] : null;
+    const f = Object.assign({ step: 'contract', aims: location.hostname, appId: app, urid: urid, fullName: fullName, intake: txt(T('lblIntakeID')()),
+      dob: isoDate(real(val(A('ASPxDateEdDOB_I')()))), approval: selText(T('cboApprStatus')()), conditions: val(T('txtOfferCond')()), template: selText(T('cboConfLetterDocTemplate')()),
+      sponsor: picked(A('cboIsSponsor')()), media: picked(A('cboMktgMedia')()), aimsSid: val(A('txtStudID')()),
+      parentUrid: sel && /^URID\d+$/i.test(sel.value || '') ? sel.value : '', parentName: picked(pid), priEmail: val(A('txtPriEMail')()), priTel: val(A('txtPriTel')()), address: val(A('txtPriMAddr')()) }, arcFacts());
+    ciUi.busy = true; ciUi.note = null; forceRender();
+    const post = (fam) => {
+      ciUi.busy = false;
+      if (tab.closed) { ciUi.note = { app: app, text: 'The Google tab was closed, so nothing was sent. Press again.' }; forceRender(); return; }
+      Object.keys(ciUi.refs).forEach(k => { if (Date.now() - ciUi.refs[k].t > CI_REF_MS) delete ciUi.refs[k]; });
+      ciUi.refs[ref] = { app: app, t: Date.now() };
+      f.family = JSON.stringify(fam.rows); f.ref = ref;
+      if (fam.why === 'signedout') ciUi.note = { app: app, text: 'AIMS signed you out while reading the family, so the e-mail lists only the Parent/ Guardian.' };
+      paintIrisTab(tab, ['done', 'now', '']);
+      const form = h('form', { method: 'post', action: DRIVE_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true, class: 'iris-drive-post' }, Object.keys(f).map(k => h('input', { type: 'hidden', name: k, value: f[k] })));
+      document.body.append(form); form.submit(); form.remove();
+      forceRender();
+    };
+    (urid ? readFamily(urid) : Promise.resolve({ rows: [], why: 'nourid' })).then(post, () => post({ rows: [], why: 'error' }));
+  }
+  // The web app's answer: only Apps Script's frame, a ref this tab sent in the last 2 hours (used once, or twice after "already"), for the application it was sent for.
+  function onContract(e) {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iris-contract' || !WEBAPP_ORIGIN.test(e.origin || '')) return;
+    const ref = typeof d.ref === 'string' ? d.ref : ''; if (!ref || !Object.prototype.hasOwnProperty.call(ciUi.refs, ref)) return;
+    const sent = ciUi.refs[ref]; if (d.state !== 'already') delete ciUi.refs[ref]; // after "Already in the Sheet" the same tab may draft again and answer once more
+    if (Date.now() - sent.t > CI_REF_MS || d.appId !== sent.app || (d.state !== 'done' && d.state !== 'already') || !/^\d{6,10}$/.test(String(d.sid || ''))) return;
+    const o = ciStore(); const old = o[sent.app] || {};
+    o[sent.app] = { sid: String(d.sid), row: Number(d.row) > 0 ? Number(d.row) : 0, t: d.state === 'already' && old.t ? old.t : Date.now(), state: d.state,
+      draft: typeof d.draft === 'string' && DRAFT_LINK.test(d.draft) ? d.draft : (old.draft || '') };
+    try { localStorage.setItem(CI_KEY, JSON.stringify(o)); } catch (x) { /* full or blocked: the block stays Not requested */ }
+    forceRender();
+  }
   function stageEl(m, step, cur) {
     const idx = PATH.findIndex(p => p.id === step); const lab = PATH[idx].label; const acts = stepActions(m, step, cur);
     const list = (step === 'decide' || step === 'received') ? m._emptyList : []; const CAP = 6;
@@ -3257,6 +3344,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       if (list.length > CAP) ul.append(h('li', {}, h('button', { type: 'button', class: 'iris-ef iris-ef-more', onclick: () => jumpToCtl(list[CAP].ctl) }, 'and ' + (list.length - CAP) + ' more')));
       kids.push(ul);
     }
+    if (SITE.contract && !m.isNew && /^approved$/i.test(m.appr)) kids.push(contractBlock(m));
     const foot = h('div', { class: 'iris-rp-foot' });
     if (m.dirty) foot.append(h('p', { class: 'iris-unsaved', role: 'status' }, UNSAVED_NOTE));
     if (acts.length) foot.append(h('div', { class: 'iris-rp-acts' }, acts.map(x => actBtn(x, m, true))));
