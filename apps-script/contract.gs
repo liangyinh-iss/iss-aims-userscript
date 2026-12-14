@@ -212,46 +212,47 @@ var SIGNATURE_ = '<table cellpadding="0" cellspacing="0" border="0" style="font-
   '<tr><td style="font-size:13px;font-weight:700;font-style:italic;color:#8c1c40">Educating to Make a Difference</td></tr></table></td></tr></table>';
 var SIGNER_EMAIL_ = 'liangyinh@iss.edu.sg';
 // c: { p, sid, grade, pass, term, conds, signer, parents, billPT, billEAL, test, user }
+// D128 revision A (Liang, 14 Dec 2026: "what is student info, what is contractual info, and what is billable info"): one short ask, then
+// three sections in ONE pattern (heading + grey label/value panel): Student, Contract, Billing. Each fact appears once; lists sit inside
+// the panel as one line per item, the same in every section.
 function contractMail_(c) {
   var p = c.p, g = c.grade, sd = p.startDate ? parseDob_(p.startDate, 2000) : null;
   var subject = 'Student Contract and Invoice - ' + p.fullName + ' (' + g.words + ')';
-  var when = (sd ? 'will start school on ' + sd.text : 'will start school on a date not yet in AIMS') +
-    ' for the Academic Year ' + g.ay + (c.term ? ', ' + (c.term.sem === 1 ? '1st' : '2nd') + ' Semester, Term ' + c.term.term : '') + '.';
+  var a = function (href, text) { return '<a href="' + esc_(href) + '" style="color:' + M_.accent + '">' + esc_(text) + '</a>'; };
+  var lines = function (arr) { return arr.length ? arr.join('<br>') : '<span style="color:' + M_.muted + '">None</span>'; };
+  var termTxt = 'Academic Year ' + g.ay + (c.term ? ', ' + (c.term.sem === 1 ? '1st' : '2nd') + ' Semester, Term ' + c.term.term : '');
+  var start = sd ? sd.text + '<br><span style="color:' + M_.muted + '">' + esc_(termTxt) + '</span>' : 'Not in AIMS<br><span style="color:' + M_.muted + '">' + esc_(termTxt) + '</span>';
   var bill = ['Enrolment Fee'];
   if (c.billEAL) bill.push('EAL Fee');
   if (c.billPT) bill.push('Placement Test Fee (to be credited to the next school fees invoice)');
-  var sendTo = c.signer && c.signer.email ? [esc_(c.signer.rel || 'Parent/ Guardian') + ': ' + esc_(c.signer.name) + ', <a href="mailto:' + esc_(c.signer.email) + '" style="color:' + M_.accent + '">' + esc_(c.signer.email) + '</a> (signer)'] :
-    ['<b>No e-mail in AIMS for the Parent/ Guardian.</b> Add it before sending.'];
-  var contact = function (r) {
-    var bits = [esc_(r.name) + (r.rel ? ' (' + esc_(r.rel) + (c.signer && c.signer.name === r.name ? ', signer' : '') + ')' : (c.signer && c.signer.name === r.name ? ' (signer)' : ''))];
+  var sg = c.signer;
+  var person = function (r, withRel) {
+    var bits = [esc_(r.name) + (withRel && r.rel ? ' (' + esc_(r.rel) + ')' : '')];
     if (r.mobile || r.tel) bits.push(esc_(r.mobile || r.tel));
-    [r.email, r.email2].filter(Boolean).forEach(function (e) { bits.push('<a href="mailto:' + esc_(e) + '" style="color:' + M_.accent + '">' + esc_(e) + '</a>'); });
+    [r.email, r.email2].filter(Boolean).forEach(function (e) { bits.push(a('mailto:' + e, e)); });
     return bits.join('<br>');
   };
-  var people = c.parents.length ? c.parents : (c.signer ? [c.signer] : []);
-  var rows = [['Name as per passport', esc_(p.fullName), true], ['Grade', esc_(g.words)], ['Student ID', esc_(c.sid), true],
-    ['AIMS ID', '<a href="' + esc_(aimsUrl_(p)) + '" style="color:' + M_.accent + '">' + esc_(p.appId) + '</a>'],
-    ['Parents', people.length ? people.map(contact).join('<br><br>') : 'None in AIMS']];
-  rows.push(['Billing address', p.address ? esc_(p.address).replace(/\n/g, '<br>') : 'Not in AIMS']);
+  var others = (c.parents.length ? c.parents : []).filter(function (r) { return !sg || r.name !== sg.name; });
+  var signerCell = sg ? person(sg, true) + (sg.email ? '' : '<br><b>No e-mail in AIMS.</b> Add it before sending.') : '<b>No Parent/ Guardian in AIMS.</b> Add one before sending.';
+  var sections = [
+    ['Student', [['Name as per passport', esc_(p.fullName), true], ['Student ID', esc_(c.sid), true], ['AIMS ID', a(aimsUrl_(p), p.appId)], ['Grade', esc_(g.words)],
+      ['Start date', start], ['Pass', c.pass.text ? esc_(c.pass.text) : 'Not stated in AIMS']]],
+    ['Contract', [['Signed by (signer)', signerCell], ['Other parents', lines(others.map(function (r) { return person(r, true); }))], ['Offer conditions', lines(c.conds.map(esc_))]]],
+    ['Billing', [['To bill', lines(bill.map(esc_))], ['Send invoices to', sg && sg.email ? esc_(sg.name) + ' (signer)<br>' + a('mailto:' + sg.email, sg.email) : 'The signer, once AIMS has an e-mail'],
+      ['Billing address', p.address ? esc_(p.address).replace(/\n/g, '<br>') : 'Not in AIMS']]]
+  ];
   var html = '<div lang="en-GB" style="background-color:#f3f4f6;padding:20px 8px"><table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;margin:0 auto"><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:12px;padding:24px 28px">' +
     '<p style="margin:0 0 6px 0;font-family:' + M_.font + ';font-size:14px;line-height:20px;font-weight:600;color:' + M_.accent + '">Student Contract and Invoice</p>' +
-    '<h1 style="margin:0 0 16px 0;font-family:' + M_.font + ';font-size:24px;line-height:30px;font-weight:700;color:' + M_.ink + '">' + esc_(p.fullName) + ', ' + esc_(g.words) + '</h1>' +
-    mP_('Dear Team,') +
-    mP_('Please prepare the student contract and invoices for ' + esc_(p.fullName) + '. Student is ' + (c.pass.line || 'of resident status not stated in AIMS') + ' and ' + esc_(when)) +
-    mKv_([['Student ID', esc_(c.sid), true], ['Student', esc_(p.fullName)], ['Grade', esc_(g.words)], ['AIMS ID', '<a href="' + esc_(aimsUrl_(p)) + '" style="color:' + M_.accent + '">' + esc_(p.appId) + '</a>'],
-      ['Start date', sd ? esc_(sd.text) : 'Not in AIMS']]) +
-    mH2_('To bill') + mP_('Please bill the following:') + mList_(bill.map(esc_)) +
-    (c.conds.length ? mH2_('Offer conditions') + mList_(c.conds.map(esc_)) : '') +
-    mH2_('Send to') + mP_('Kindly send the contract and invoices to:') + mList_(sendTo) +
-    mH2_('Student and family details') + mKv_(rows) +
+    '<h1 style="margin:0 0 16px 0;font-family:' + M_.font + ';font-size:24px;line-height:30px;font-weight:700;color:' + M_.ink + '">' + esc_(p.fullName) + '</h1>' +
+    mP_('Dear Team,') + mP_('Please prepare the student contract and invoices for ' + esc_(p.fullName) + '. The details from AIMS are below.') +
+    sections.map(function (sec) { return mH2_(sec[0]) + mKv_(sec[1]); }).join('') +
     '<p style="margin:20px 0 12px 0;font-family:' + M_.font + ';font-size:15px;line-height:23px;color:' + M_.ink + '">Please let me know if you have any questions.</p>' +
     mP_('Best regards,') + (c.user === SIGNER_EMAIL_ ? SIGNATURE_ : '') +
     '</td></tr></table></div>';
-  var text = 'Dear Team,\n\nPlease prepare the student contract and invoices for ' + p.fullName + '. Student is ' + (c.pass.text ? (/^Singapore/.test(c.pass.text) ? 'a ' : 'on ') + c.pass.text : 'of resident status not stated in AIMS') + ' and ' + when +
-    '\n\nStudent ID: ' + c.sid + '\nStudent: ' + p.fullName + '\nGrade: ' + g.words + '\nAIMS ID: ' + p.appId +
-    '\n\nTo bill:\n- ' + bill.join('\n- ') + (c.conds.length ? '\n\nOffer conditions:\n- ' + c.conds.join('\n- ') : '') +
-    '\n\nSend to:\n- ' + (c.signer && c.signer.email ? (c.signer.rel || 'Parent/ Guardian') + ': ' + c.signer.name + ', ' + c.signer.email + ' (signer)' : 'No e-mail in AIMS for the Parent/ Guardian') +
-    '\n\nBilling address: ' + (p.address ? p.address.replace(/\n/g, ', ') : 'Not in AIMS') + '\n\nPlease let me know if you have any questions.\n\nBest regards,';
+  var plain = function (v) { return String(v).replace(/<br>/g, '; ').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"); };
+  var text = 'Dear Team,\n\nPlease prepare the student contract and invoices for ' + p.fullName + '. The details from AIMS are below.\n' +
+    sections.map(function (sec) { return '\n' + sec[0].toUpperCase() + '\n' + sec[1].map(function (r) { return r[0] + ': ' + plain(r[1]); }).join('\n'); }).join('\n') +
+    '\n\nPlease let me know if you have any questions.\n\nBest regards,';
   return { subject: (c.test ? '[TEST] ' : '') + subject, html: html, text: text, to: c.test ? c.user : CONTRACT_TO.join(','), cc: c.test ? '' : CONTRACT_CC.join(',') };
 }
 // What the press will write and draft, worked out from the page's facts and the Sheet as read now
