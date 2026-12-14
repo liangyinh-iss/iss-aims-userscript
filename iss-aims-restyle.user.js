@@ -42,7 +42,7 @@
      Exception 5 (D120, Liang 10 Dec 2026): on a host with toddle on (the test site only), the enrolment record's "Send to Toddle" posts
      that enrolment's IDs, name, date of birth, gender, nationality, intake, start date, Parent/Guardian and e-mail to DRIVE_APP_URL in a
      new tab, on Liang's click only. The web app shows what it will send and sends nothing before its own press. AIMS is not changed.
-     Exception 6 (D128, Liang 14 Dec 2026): on a host with contract on (the test site until Liang's card), an Approved application's
+     Exception 6 (D128, Liang 14 Dec 2026): on a host with contract on (both sites since Liang's card, 14 Dec 2026), an Approved application's
      "Request Contract & Invoice" reads the applicant profile's family list (a same-origin GET) and posts the application's facts and
      that list to DRIVE_APP_URL in a new tab, on Liang's click only. The web app shows the Student ID it will use and writes the
      enrolment Sheet row and a Gmail draft (never sent) only on its own press. AIMS is not changed.
@@ -58,7 +58,7 @@
   // tools/promote.js reads the live host from the entry whose site is 'live'. Any other host: the script does nothing.
   // D119: loo: true shows the Letter of Offer condition tick boxes and the empty-Conditions guard; off where the template still holds the fees line (it would print twice); live was switched on 11 Dec 2026 with the live template upload.
   // D108: file: false keeps Open a plain link on that host (no AIMS document is read or sent); absent means on wherever Generate is on.
-  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true, loo: true, contract: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false, loo: true, contract: false } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026); D119: loo (Letter of Offer conditions) on both once the rebuilt live LOO template was uploaded (11 Dec 2026); D128: contract (Request Contract & Invoice) on the test site until Liang's card
+  const HOSTS = { 'isstest.aimsapp.com': { site: 'test', generate: true, file: true, toddle: true, loo: true, contract: true }, 'iss.aimsapp.com': { site: 'live', generate: true, file: true, toddle: false, loo: true, contract: true } }; // D111: filing on live, Liang 9 Dec 2026; D120: Send to Toddle on the test site only (Liang, 10 Dec 2026); D119: loo (Letter of Offer conditions) on both once the rebuilt live LOO template was uploaded (11 Dec 2026); D128: contract (Request Contract & Invoice) on both, live writing the real Sheet (Liang's card, 14 Dec 2026)
   // D108 size limit for one Open's post (R8), from the 8 Dec 2026 sandbox measurement: the web app took a 48 MB form post and refused
   // 52 MB; files travel as base64 in a urlencoded form (about 1.42 bytes per file byte), so 20 MB of files is about 28 MB on the wire.
   const FILE_POST_LIMIT = 20971520;

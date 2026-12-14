@@ -15,13 +15,13 @@
  *   3. adds the row (AIMS ID as a link to the application, Student ID, name, grade, gender, nationality, pass, start date, "Requested",
  *      offer conditions) and reads it back;
  *   4. makes one Gmail draft to Finance and the Registrar in the signed-in user's mailbox. Never sends.
- * The test site writes only to a copy of the Sheet and drafts only to the signed-in user (CONTRACT_SITES). Live is added on Liang's card.
+ * The test site writes only to a copy of the Sheet and drafts only to the signed-in user (CONTRACT_SITES). Live writes the real Sheet (Liang's card, 14 Dec 2026).
  * Logs carry the App ID and an outcome only, never a name, e-mail or Sheet value.
  */
 var CONTRACT_SITES = {
-  'isstest.aimsapp.com': { sheet: '1jnidUFm2RzGagOZ7N3CY3k2G28Dqvh15dMbUf4dg-XY', test: true, label: 'the test copy of New Student Enrollment' }
-  // Live AIMS is added with Liang's card (D128):
-  // 'iss.aimsapp.com': { sheet: '1g6OUEia7W6B2SCIk3zdzYBaIY3OjIAbFDZsvtefko1k', test: false, label: 'New Student Enrollment' }
+  'isstest.aimsapp.com': { sheet: '1jnidUFm2RzGagOZ7N3CY3k2G28Dqvh15dMbUf4dg-XY', test: true, label: 'the test copy of New Student Enrollment' },
+  // Live AIMS: the real Sheet and drafts to Finance and the Registrar, on Liang's card (D128, 14 Dec 2026)
+  'iss.aimsapp.com': { sheet: '1g6OUEia7W6B2SCIk3zdzYBaIY3OjIAbFDZsvtefko1k', test: false, label: 'New Student Enrollment' }
 };
 var CONTRACT_TAB = 'New Student Enrollment';
 var CONTRACT_TO = ['yapphekling@iss.edu.sg', 'registrar@iss.edu.sg'];
