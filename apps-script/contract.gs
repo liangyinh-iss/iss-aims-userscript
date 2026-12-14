@@ -195,7 +195,7 @@ var M_ = { font: "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", ink: '#1
 function mKv_(rows) {
   return '<table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="' + M_.panel + '" style="background-color:' + M_.panel + ';border-radius:8px;font-family:' + M_.font + ';font-size:15px;line-height:22px">' +
     rows.map(function (r, i) { var pt = i ? 6 : 14, pb = i === rows.length - 1 ? 14 : 6;
-      return '<tr><td width="150" style="padding:' + pt + 'px 0 ' + pb + 'px 16px;color:' + M_.muted + ';vertical-align:top">' + esc_(r[0]) + '</td><td style="padding:' + pt + 'px 16px ' + pb + 'px 0;color:' + M_.ink + (r[2] ? ';font-weight:600' : '') + '">' + r[1] + '</td></tr>'; }).join('') + '</table>';
+      return '<tr><td width="176" style="width:176px;padding:' + pt + 'px 20px ' + pb + 'px 16px;color:' + M_.muted + ';vertical-align:top">' + esc_(r[0]) + '</td><td style="padding:' + pt + 'px 16px ' + pb + 'px 0;color:' + M_.ink + (r[2] ? ';font-weight:600' : '') + '">' + r[1] + '</td></tr>'; }).join('') + '</table>';
 }
 function mH2_(t) { return '<h2 style="margin:24px 0 8px 0;font-family:' + M_.font + ';font-size:18px;line-height:24px;font-weight:700;color:' + M_.accent + '">' + esc_(t) + '</h2>'; }
 function mP_(html) { return '<p style="margin:0 0 12px 0;font-family:' + M_.font + ';font-size:15px;line-height:23px;color:' + M_.ink + '">' + html + '</p>'; }
