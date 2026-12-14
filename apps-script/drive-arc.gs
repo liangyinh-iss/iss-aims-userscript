@@ -21,7 +21,7 @@
  * are missing (a name matches after trimming, ignoring case, ’ read as '); nothing in the folder is moved or renamed.
  *
  * D107/D108: step=file. Open on the AIMS application page posts the new Folder-tab uploads (base64, one form); each real file is
- * copied into the case folder's subfolder for its AIMS category (CATEGORY_SUB), named as in AIMS, with "AIMS row <row ID>" in its
+ * copied into the case folder's subfolder for its AIMS category (CATEGORY_SUB; D129: some one level deeper, CATEGORY_INNER), named as in AIMS, with "AIMS row <row ID>" in its
  * description so a row is never filed twice (a non-binned file anywhere under the case folder). Nothing is replaced, moved or deleted.
  * All filed and nothing else to report: the page says so, answers the AIMS tab with the row IDs and goes to the folder; otherwise it
  * shows what was filed, what was already there and what was not filed and why.
@@ -56,12 +56,14 @@ var SUBFOLDERS = ["1. Student's Document", "2. Parents' Document", '3. Academic 
 // D107: which subfolder each AIMS Application Folder category goes in (proposals/aims-drive-subfolders.md); any other category: 4. Others
 var CATEGORY_SUB = {
   'Birth Certificate': 0, 'Passport': 0, 'Photograph': 0, 'NRIC/ Re-Entry Permit (Permanent Resident only) / FIN card': 0, 'Immunisation Record': 0, 'Medical Report': 0,
-  'Relevant medical, psychoeducation, developmental or special education evaluation reports': 0,
+  'Relevant medical, psychoeducation, developmental or special education evaluation reports': 3, // D129: into 4. Others / Psych Reports
   "Father's NRIC/ Re-Entry Permit (Permanent Resident only) / FIN card": 1, "Father's Passport": 1, "Father's Photograph": 1,
   "Mother's NRIC/ Re-Entry Permit (Permanent Resident only) / FIN card": 1, "Mother's Passport": 1, "Mother's Photograph": 1, 'Parent Letter of Consent': 1,
   "Parents' Marriage Certificate / Divorce Certificate & Official Custody Papers": 1,
   'Academic Progress Report': 2, 'Transfer Certificate': 3, 'Others': 3
 };
+// D129 (Liang, 14 Dec 2026): categories filed one folder deeper, inside their subfolder; the folder is made the first time it's needed
+var CATEGORY_INNER = { 'Relevant medical, psychoeducation, developmental or special education evaluation reports': 'Psych Reports' };
 var SANDBOX_ID = '1UAqAD41Nsz9JB_kLiIZPdfcNXi-PLML3'; // Admissions shared drive > Iris test – 1. Applications (D104, made 8 Dec 2026)
 // D104: the AIMS sites this web app serves, by host, and the Drive root each may write in. The links go back only to https://<host>.
 // Live AIMS is added here with its address: '<live host>': { root: APPLICATIONS_ID, label: '2. Admissions Ops' } (the real root's name in Drive).
@@ -911,6 +913,8 @@ var TYPES_ = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', pn
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', txt: 'text/plain' };
 var CATEGORY_KEYS_ = (function () { var o = {}; Object.keys(CATEGORY_SUB).forEach(function (k) { o[subKey_(k)] = CATEGORY_SUB[k]; }); return o; })();
+var CATEGORY_INNER_KEYS_ = (function () { var o = {}; Object.keys(CATEGORY_INNER).forEach(function (k) { o[subKey_(k)] = CATEGORY_INNER[k]; }); return o; })();
+function innerOf_(category) { var k = subKey_(category); return CATEGORY_INNER_KEYS_.hasOwnProperty(k) ? CATEGORY_INNER_KEYS_[k] : ''; }
 function subIndexOf_(category) { var k = subKey_(category); return CATEGORY_KEYS_.hasOwnProperty(k) ? CATEGORY_KEYS_[k] : -1; }
 function typeOf_(d) {
   if (d.type && !/octet-stream|^text\/html/i.test(d.type)) return d.type.split(';')[0].trim();
@@ -1035,7 +1039,8 @@ function fileDocs_(p, folder, filed, already, fresh, subsMade) {
       var bytes = Utilities.base64Decode(d.data || '');
       if (bytes.length !== d.size) { d.state = 'unreadable'; return; } // cut short on the way: not filed
       var idx = subIndexOf_(d.category); var subName = SUBFOLDERS[idx < 0 ? 3 : idx];
-      var sub = subFolder_(folder, subName, p.appId, subsMade);
+      var sub = subFolder_(folder, subName, p.appId, subsMade), inner = innerOf_(d.category);
+      if (inner) { var n0 = subsMade.length; sub = subFolder_(sub, inner, p.appId, subsMade); if (subsMade.length > n0) subsMade[n0] = subName + ' / ' + inner; subName += ' / ' + inner; }
       var name = (d.name || ('AIMS document ' + d.row)).slice(0, 250);
       var file = sub.createFile(Utilities.newBlob(bytes, typeOf_(d), name));
       try { file.setDescription(filedDesc_(d)); } catch (err) { try { file.setTrashed(true); } catch (e2) { /* left without a row ID */ } throw err; }
