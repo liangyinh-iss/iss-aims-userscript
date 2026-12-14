@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.27.0
+// @version      1.28.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -10,7 +10,6 @@
 // @match        https://isstest.aimsapp.com/AIMSWEB/*
 // @grant        none
 // @run-at       document-start
-// @noframes
 // ==/UserScript==
 /* Google Drive is a trademark of Google LLC.
    Rules (D84, proposals/aims-userscript.md):
@@ -36,7 +35,7 @@
    - D124 (Liang 13 Dec 2026): presses that wait on AIMS show a pressed state, a top bar after 0.4 s, a skeleton or veil for page changes and a
      wait notice past 10 s. A second press of the same control while its request is open is dropped (it made duplicates); a field's own
      AutoPostBack no longer raises the record's "Leave site?" question (the edits stay marked unsaved). Nothing else AIMS sends changes.
-   - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
+   - D117: AIMS's own "Record Saved!" alert shows as a toast (bottom right, 60 s, close cross; D125: also from AIMS's same-origin pop-up frames such as the Folder's New dialog, so this script now runs in frames and does only that there); every other alert, confirm and prompt is AIMS's own.
    - D122 (Liang 11 Dec 2026): Approve and Reject ask once in Iris's dialog; that press alone answers AIMS's own "Confirm to Approve/Reject
      Application?" yes (exact text, for that click only). The script starts at document-start only to swallow AIMS's printed
      "Application Approved." after such a press; the toast comes from the reloaded Approval Status. Everything else waits for the page.
@@ -62,6 +61,13 @@
   const FILE_POST_MAX_FILES = 40;
   const SITE = Object.prototype.hasOwnProperty.call(HOSTS, location.hostname) ? HOSTS[location.hostname] : null;
   if (!SITE || !/^\/aimsweb\//i.test(location.pathname)) return;
+  // D125: AIMS's pop-up dialogs (the Folder's New, for one) are same-origin frames. In a frame this script does one thing: AIMS's
+  // "Record Saved!" alert asks the top window's toast (D117) to show instead; anything else, or a top window that is another origin or
+  // does not run this script, leaves the browser's own alert. No restyle, no observers, no storage in a frame.
+  if (window.top !== window.self) {
+    try { const fa = window.alert; window.alert = function (msg) { if (arguments.length === 1 && typeof msg === 'string' && /^\s*record saved[!.]?\s*$/i.test(msg)) { try { const t = window.top.__issSavedToast; if (typeof t === 'function') { t(); return undefined; } } catch (e) { /* another origin: AIMS's own pop-up */ } } return fa.apply(window, arguments); }; } catch (e) { /* ok */ }
+    return;
+  }
   // already running on this page (at document-start the <html> element may not exist yet, so the window holds the flag too)
   if (window.__issRestyle || (document.documentElement && document.documentElement.hasAttribute('data-iss-restyle'))) return;
   window.__issRestyle = true;
@@ -312,23 +318,27 @@
   const isSavedMsg = (m) => typeof m === 'string' && SAVED_MSG.test(m);
   const TOAST_MS = 60000, TOAST_KEY = 'iris-saved-toast', TOAST_CARRY_MS = 10000;
   const toast = { el: null, left: 0, since: 0, timer: null, held: false, shownAt: 0, back: null };
-  const TOAST_CSS = '#iris-toast{position:fixed;right:16px;top:16px;z-index:2000;box-sizing:border-box;width:min(360px,calc(100vw - 32px));display:flex;gap:12px;align-items:flex-start;padding:14px 12px 14px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:12px;box-shadow:0 8px 28px rgba(35,55,70,.18);font-family:var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746);animation:iris-toast-in .18s ease-out}'
+  const TOAST_CSS = '#iris-toast{position:fixed;right:16px;bottom:16px;z-index:2000;box-sizing:border-box;width:min(360px,calc(100vw - 32px));display:flex;gap:12px;align-items:flex-start;padding:14px 12px 14px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:12px;box-shadow:0 8px 28px rgba(35,55,70,.18);font-family:var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746);animation:iris-toast-in .18s ease-out}'
     + '#iris-toast .iris-toast-tick{flex:none;width:22px;height:22px;border-radius:50%;background:#1f7a4d;color:#fff;font:700 13px/22px var(--iss-font,"Montserrat",sans-serif);text-align:center}'
     + '#iris-toast .iris-toast-body{flex:1;min-width:0}#iris-toast .iris-toast-t{margin:0;font:600 14px/22px var(--iss-font,"Montserrat",sans-serif)}#iris-toast .iris-toast-s{margin:2px 0 0;font:400 13px/18px var(--iss-font,"Montserrat",sans-serif);color:var(--text-muted,#6b6b6b)}'
     + '#iris-toast .iris-toast-x{flex:none;width:28px;height:28px;margin:-3px 0 0;padding:0;border:0;border-radius:6px;background:transparent;color:#5b5258;font:400 20px/28px system-ui,sans-serif;cursor:pointer}#iris-toast .iris-toast-x:hover{background:var(--tint-navy,#eef1f2)}#iris-toast .iris-toast-x:focus-visible{outline:2px solid var(--iss-navy,#233746);outline-offset:1px}'
-    + '@keyframes iris-toast-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){#iris-toast{animation:none}}@media print{#iris-toast{display:none!important}}';
-  // under any frozen band at the top: the maroon top bar and, on an application record, the stage track (it follows the track as the page scrolls)
+    + '@keyframes iris-toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){#iris-toast{animation:none}}@media print{#iris-toast{display:none!important}}';
+  // bottom right (D125): 16 px from the corner; in the narrow layout 12 px above the bottom bar; the Conditions note sits above the toast
   function placeToast() {
-    const el = toast.el; if (!el) return; let top = 0;
-    ['#iris-topbar', '.iris-trk'].forEach(s => { const b = document.querySelector(s); if (b && b.offsetHeight > 0 && getComputedStyle(b).display !== 'none') { const r = b.getBoundingClientRect(); if (r.bottom > top && r.top < window.innerHeight / 2) top = r.bottom; } });
-    el.style.top = Math.round(top + (top ? 12 : 16)) + 'px';
+    let b = 16; const bar = document.querySelector('.iris-bar');
+    if (bar && bar.offsetHeight > 0 && getComputedStyle(bar).position === 'fixed') b = bar.offsetHeight + 12;
+    const t = document.getElementById('iris-toast'), n = document.getElementById('iris-loo-note');
+    if (t) t.style.bottom = b + 'px';
+    if (n) n.style.bottom = (b + (t ? t.offsetHeight + 8 : 0)) + 'px';
   }
   function closeToast() {
     if (toast.timer) clearTimeout(toast.timer); toast.timer = null;
     const hadFocus = !!toast.el && toast.el.contains(document.activeElement);
+    if (toast.poll) clearInterval(toast.poll); toast.poll = null;
     if (toast.el) toast.el.remove(); toast.el = null; toast.held = false;
     if (hadFocus && toast.back && toast.back.isConnected) { try { toast.back.focus({ preventScroll: true }); } catch (e) { /* ok */ } } toast.back = null;
     try { sessionStorage.removeItem(TOAST_KEY); } catch (e) { /* ok */ }
+    placeToast();
   }
   const runToast = () => { if (toast.timer) clearTimeout(toast.timer); toast.since = Date.now(); toast.timer = setTimeout(closeToast, Math.max(0, toast.left)); };
   const holdToast = () => { if (toast.held || !toast.el) return; toast.held = true; if (toast.timer) clearTimeout(toast.timer); toast.timer = null; toast.left -= Date.now() - toast.since; };
@@ -348,11 +358,13 @@
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeToast(); } });
     toast.el = el; toast.held = false; toast.left = left; toast.shownAt = at;
     document.body.append(el); placeToast(); runToast();
+    if (toast.poll) clearInterval(toast.poll); toast.poll = setInterval(placeToast, 400); // the narrow bottom bar is built or resized after a toast that survived a reload
     try { sessionStorage.setItem(TOAST_KEY, JSON.stringify(msg ? { at: at, t: t, s: s } : { at: at })); } catch (e) { /* the toast just won't survive a reload */ }
     if (IS_POPUP && window.opener) { try { if (window.opener.location.origin === location.origin) window.opener.sessionStorage.setItem(TOAST_KEY, JSON.stringify({ at: at })); } catch (e) { /* opener gone or elsewhere */ } }
   }
   const savedToast = () => showToast(Date.now(), TOAST_MS);
-  window.addEventListener('scroll', placeToast, { passive: true }); window.addEventListener('resize', placeToast);
+  window.__issSavedToast = () => { savedToast(); }; // D125: a same-origin frame (the Folder's New dialog) asks for the toast here
+  window.addEventListener('scroll', placeToast, { passive: true }); window.addEventListener('resize', () => { placeToast(); [120, 400, 1000].forEach(ms => setTimeout(placeToast, ms)); }); // the narrow layout switches a moment after the resize
   // the hook: AIMS calls window.alert, found at call time, so later wrappers (D103's automatic save, runAims) sit on top of this one
   { const nativeAlert = window.alert;
     window.alert = function (msg) { if (arguments.length === 1 && isSavedMsg(msg)) { try { savedToast(); return undefined; } catch (e) { /* the toast failed: AIMS's own pop-up instead */ } } return nativeAlert.apply(window, arguments); }; }
@@ -3733,7 +3745,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   if (PAGE === 'app' && SITE.loo === true) {
     const LOO_CSS = '.iris-loo{margin:6px 0 8px;padding:0;border:0;min-width:0}.iris-loo legend{padding:0;font:600 13px/20px var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--text-muted,#6b6b6b)}'
       + '.iris-loo label{display:flex;gap:8px;align-items:center;margin:2px 0;font:400 14px/22px var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);cursor:pointer}.iris-loo input{width:16px;height:16px;margin:0}'
-      + '#iris-loo-note{position:fixed;right:16px;top:16px;z-index:2000;box-sizing:border-box;width:min(520px,calc(100vw - 32px));display:flex;gap:12px;align-items:center;padding:12px 12px 12px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:12px;box-shadow:0 8px 28px rgba(35,55,70,.18);font-family:var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746)}'
+      + '#iris-loo-note{position:fixed;right:16px;bottom:16px;z-index:2000;box-sizing:border-box;width:min(520px,calc(100vw - 32px));display:flex;gap:12px;align-items:center;padding:12px 12px 12px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:12px;box-shadow:0 8px 28px rgba(35,55,70,.18);font-family:var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746)}'
       + '#iris-loo-note p{flex:1;min-width:0;margin:0;font:600 13px/20px var(--iss-font,"Montserrat",sans-serif)}#iris-loo-note .iris-btn{flex:none}'
       + '#iris-loo-note .iris-loo-x{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#5b5258;font:400 20px/28px system-ui,sans-serif;cursor:pointer}#iris-loo-note .iris-loo-x:hover{background:var(--tint-navy,#eef1f2)}@media print{#iris-loo-note{display:none!important}}';
     (document.head || document.documentElement).append(h('style', { id: 'iris-loo-css' }, LOO_CSS));
@@ -3773,6 +3785,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
       document.body.append(h('div', { id: 'iris-loo-note', role: 'status' },
         h('p', {}, unsaved ? 'The conditions are not saved yet. Press Save, then print.' : 'Conditions is empty, so the letter would print an empty line.'), noExtra,
         h('button', { type: 'button', class: 'iris-loo-x', 'aria-label': 'Close', title: 'Close', onclick: closeNote }, '×')));
+      placeToast();
     };
     // the guard: any click on AIMS's Save and Print or print image (Liang's, a script's, the step card's) stops while Conditions is empty
     document.addEventListener('click', (e) => {

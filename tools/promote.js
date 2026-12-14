@@ -42,18 +42,18 @@ if (git('status', '--porcelain')) fail('the working tree has uncommitted changes
 const livePath = path.join(ROOT, LIVE);
 const cur = fs.existsSync(livePath) ? verOf(split(fs.readFileSync(livePath, 'utf8'), LIVE).head) : null;
 
-let body, ver, source, runAt;
+let body, ver, source, runAt, noframes;
 if (opt['from-tag']) {
   const tag = opt['from-tag'];
   if (!/^live-v\d+\.\d+\.\d+$/.test(tag)) fail('--from-tag must name a live-vX.Y.Z tag');
   let old; try { old = git('show', tag + ':' + LIVE) + '\n'; } catch (e) { fail('tag ' + tag + ' has no ' + LIVE); }
-  const o = split(old, tag); body = o.body; runAt = runAtOf(o.head);
+  const o = split(old, tag); body = o.body; runAt = runAtOf(o.head); noframes = /^\/\/ @noframes\s*$/m.test(o.head);
   if (!cur) fail('there is no live release to roll back from');
   ver = [cur[0], cur[1], cur[2] + 1]; source = 'rollback to ' + tag;
 } else {
   const beta = split(fs.readFileSync(path.join(ROOT, BETA), 'utf8'), BETA);
   ver = verOf(beta.head); if (!ver) fail(BETA + ' has no @version x.y.z');
-  body = beta.body; runAt = runAtOf(beta.head); source = 'beta ' + ver.join('.') + ' at ' + git('rev-parse', '--short', 'HEAD');
+  body = beta.body; runAt = runAtOf(beta.head); noframes = /^\/\/ @noframes\s*$/m.test(beta.head); source = 'beta ' + ver.join('.') + ' at ' + git('rev-parse', '--short', 'HEAD');
 }
 // the live host: the one HOSTS entry in the body whose site is 'live'
 const hosts = /const HOSTS = \{([\s\S]*?)\};/.exec(body);
@@ -81,7 +81,7 @@ const head = [
   '// @match        https://' + host + '/AIMSWEB/*',
   '// @grant        none',
   '// @run-at       ' + runAt,
-  '// @noframes',
+  ...(noframes ? ['// @noframes'] : []),
   '// ==/UserScript==', ''].join('\n');
 const out = head + body;
 const line = '- ' + TAG + ', ' + today + ': checked on test ' + opt.checked + ', web app version ' + opt.webapp + ', ' + source + '.';
