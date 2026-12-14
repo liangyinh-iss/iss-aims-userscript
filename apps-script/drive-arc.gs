@@ -73,6 +73,7 @@ function siteOf_(host) { return Object.prototype.hasOwnProperty.call(SITES, host
 
 // ============================== entry points ==============================
 function doPost(e) {
+  if (e && e.parameter && e.parameter.step === 'contract') return contract_(e); // D128: Request Contract & Invoice, in contract.gs
   if (e && e.parameter && e.parameter.step === 'toddle') return toddle_(e); // D120: Send to Toddle, in toddle.gs (its own checks and pages)
   var p = readParams_(e);
   try {

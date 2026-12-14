@@ -1,0 +1,437 @@
+/**
+ * ISS Admissions: Request Contract & Invoice from an AIMS application (decision D128; brief proposals/aims-contract-invoice.md).
+ *
+ * A third file in the "Iris AIMS" Apps Script project, beside drive-arc.gs and toddle.gs. It uses drive-arc.gs's page_, para_, esc_,
+ * item_, items_, tokenFor_, tokenOk_, lockOr_, execUrl_, props_, parseIntake_, parseDob_, eligibleGrade_, longDate_, step_, stepList_,
+ * steps_ and MONTHS_LONG. drive-arc.gs's doPost sends step=contract here.
+ *
+ * The AIMS userscript's "Request Contract & Invoice" (an Approved application) posts what AIMS shows: App ID, name, intake, start
+ * date, gender, nationality, resident status, agent, sponsorship, conditions, Letter of Offer template, AIMS's own Student ID, the
+ * Parent/ Guardian picked on the application and the family rows of the applicant profile. The first answer only reads the Sheet and
+ * shows what will happen, with the Student ID it will get. The press, under one script lock and after reading the Sheet again:
+ *   1. stops if the App ID is already in the AIMS ID column (nothing written, no ID used);
+ *   2. takes the next ID from the grade's named range (idGroup_1 K1 to G5, idGroup_2 G6 to G8, idGroup_3 G9 to G12): "x26711" with
+ *      source 1 gives 126711, and the range becomes "x26712" (the range moves first, so a failure later skips a number, never repeats one);
+ *   3. adds the row (AIMS ID as a link to the application, Student ID, name, grade, gender, nationality, pass, start date, "Requested",
+ *      offer conditions) and reads it back;
+ *   4. makes one Gmail draft to Finance and the Registrar in the signed-in user's mailbox. Never sends.
+ * The test site writes only to a copy of the Sheet and drafts only to the signed-in user (CONTRACT_SITES). Live is added on Liang's card.
+ * Logs carry the App ID and an outcome only, never a name, e-mail or Sheet value.
+ */
+var CONTRACT_SITES = {
+  'isstest.aimsapp.com': { sheet: '1jnidUFm2RzGagOZ7N3CY3k2G28Dqvh15dMbUf4dg-XY', test: true, label: 'the test copy of New Student Enrollment' }
+  // Live AIMS is added with Liang's card (D128):
+  // 'iss.aimsapp.com': { sheet: '1g6OUEia7W6B2SCIk3zdzYBaIY3OjIAbFDZsvtefko1k', test: false, label: 'New Student Enrollment' }
+};
+var CONTRACT_TAB = 'New Student Enrollment';
+var CONTRACT_TO = ['yapphekling@iss.edu.sg', 'registrar@iss.edu.sg'];
+var CONTRACT_CC = ['meiso@iss.edu.sg', 'admissions@iss.edu.sg'];
+var ID_GROUPS = [{ name: 'idGroup_1', from: -1, to: 5, label: 'K1 to Grade 5' }, { name: 'idGroup_2', from: 6, to: 8, label: 'Grades 6 to 8' }, { name: 'idGroup_3', from: 9, to: 12, label: 'Grades 9 to 12' }];
+var CONTRACT_COLS = { source: 'Application Source', aims: 'AIMS ID', sid: 'Student ID', name: 'Student Name', grade: 'Grade', gender: 'Gender', nation: 'Nationality',
+  pass: 'Pass Type', start: 'Commencement Date', contract: 'Contract', conds: 'Offer conditions' };
+// ISS terms (iss.edu.sg "Major Dates for 2026 2027"). A start date in a holiday belongs to the next term. Add each new year here.
+var TERMS_ = [
+  { ay: 2026, t: [['2026-08-03', '2026-10-01'], ['2026-10-12', '2026-12-11'], ['2027-01-07', '2027-03-19'], ['2027-04-05', '2027-06-10']] }
+];
+var FEES_LINE_RE_ = /^payment of all applicable fees\.?$/i;
+var CONTRACT_BRAND_ = 'Contract and invoice';
+
+function contractSite_(host) { return Object.prototype.hasOwnProperty.call(CONTRACT_SITES, host) ? CONTRACT_SITES[host] : null; }
+
+// ============================== the request ==============================
+function contractParams_(e) {
+  var q = (e && e.parameter) || {};
+  var s = function (k, max) { return q[k] == null ? '' : String(q[k]).replace(/\s+/g, ' ').trim().slice(0, max || 120); };
+  var lines = function (k, max) { return q[k] == null ? '' : String(q[k]).replace(/\r\n?/g, '\n').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n').slice(0, max || 600); };
+  var iso = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && parseDob_(v, 1900) ? v : ''; };
+  var mail = function (v) { v = String(v || '').trim().toLowerCase(); return /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(v) ? v : ''; };
+  var host = s('aims');
+  var fam = []; try { var raw = JSON.parse(String(q.family || '[]')); if (Array.isArray(raw)) fam = raw.slice(0, 8); } catch (x) { fam = []; }
+  fam = fam.filter(function (r) { return r && typeof r === 'object'; }).map(function (r) {
+    var t = function (v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 80); };
+    return { name: t(r.name), rel: t(r.rel, 40), mobile: t(r.mobile, 40), tel: t(r.tel, 40), email: mail(r.email), email2: mail(r.email2), urid: /^URID\d{3,12}$/i.test(t(r.urid)) ? t(r.urid).toUpperCase() : '', guar: /^y/i.test(t(r.guar, 5)) };
+  }).filter(function (r) { return r.name; });
+  var src = s('source', 2);
+  return {
+    step: 'contract', host: host, aims: contractSite_(host) ? host : '', site: contractSite_(host),
+    appId: /^APP\d{3,12}$/i.test(s('appId')) ? s('appId').toUpperCase() : '',
+    urid: /^URID\d{3,12}$/i.test(s('urid')) ? s('urid').toUpperCase() : '',
+    fullName: s('fullName'), intake: s('intake').toUpperCase(), startDate: iso(s('startDate')), dob: iso(s('dob')),
+    gender: s('gender', 20), nationality: s('nationality', 80), residentStatus: s('residentStatus', 60), agent: s('agent', 80),
+    sponsor: s('sponsor', 40), media: s('media', 60), approval: s('approval', 40), conditions: lines('conditions', 1000), template: s('template', 120),
+    aimsSid: /^\d{4,10}$/.test(s('aimsSid')) ? s('aimsSid') : '', parentUrid: /^URID\d{3,12}$/i.test(s('parentUrid')) ? s('parentUrid').toUpperCase() : '',
+    parentName: s('parentName', 80), priEmail: mail(s('priEmail', 200)), priTel: s('priTel', 40), address: lines('address', 300), family: fam, familyRaw: JSON.stringify(fam),
+    source: /^[1-9]$/.test(src) ? Number(src) : 0, mail: s('mail', 2) === '1', nameOk: s('nameok', 2) === '1',
+    token: s('token', 80), ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref', 80)) ? s('ref', 80) : ''
+  };
+}
+function contractCode_(p) { return 'contract|' + p.appId + '|' + p.aims; }
+function mailCode_(p) { return 'contractmail|' + p.appId + '|' + p.aims; }
+function clog_(p, what, err) { console.log('contract ' + (p.appId || '-') + ' ' + what + (err ? ' (' + (err.kind || err.name || 'Error') + ')' : '')); }
+function contractErr_(kind) { var e = new Error('contract ' + kind); e.kind = kind; return e; }
+
+// ============================== facts from AIMS, in the Sheet's words ==============================
+// Grade: from the intake only (one grade feeds the Sheet, the subject and the e-mail). K1 = -1, K2 = 0.
+function contractGrade_(intake) {
+  var it = parseIntake_(intake); if (!it) return null;
+  var n = it.grade != null ? it.grade : (it.label === 'K1' ? -1 : 0);
+  return { n: n, cell: n > 0 ? 'G' + n : it.label, words: n > 0 ? 'Grade ' + n : it.label, ay: it.start + '-' + String(it.start + 1).slice(2), ayStart: it.start };
+}
+function groupFor_(n) { for (var i = 0; i < ID_GROUPS.length; i++) if (n >= ID_GROUPS[i].from && n <= ID_GROUPS[i].to) return ID_GROUPS[i]; return null; }
+function genderCell_(g) { g = String(g || '').toLowerCase(); return /^m(ale)?$/.test(g) ? 'M' : (/^f(emale)?$/.test(g) ? 'F' : ''); }
+var titleCase_ = function (s) { return String(s || '').toLowerCase().replace(/(^|[\s\-(’'])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
+// AIMS's Nationality list holds country names in capitals; the Sheet holds nationalities ("Japanese").
+var DEMONYMS_ = {
+  'AFGHANISTAN': 'Afghan', 'ARGENTINA': 'Argentinian', 'AUSTRALIA': 'Australian', 'AUSTRIA': 'Austrian', 'BANGLADESH': 'Bangladeshi', 'BELGIUM': 'Belgian',
+  'BRAZIL': 'Brazilian', 'BRUNEI DARUSSALAM': 'Bruneian', 'BRUNEI': 'Bruneian', 'CAMBODIA': 'Cambodian', 'CANADA': 'Canadian', 'CHILE': 'Chilean', 'CHINA': 'Chinese',
+  'COLOMBIA': 'Colombian', 'CZECH REPUBLIC': 'Czech', 'DENMARK': 'Danish', 'EGYPT': 'Egyptian', 'FINLAND': 'Finnish', 'FRANCE': 'French', 'GERMANY': 'German',
+  'GREECE': 'Greek', 'HONG KONG': 'Hong Konger', 'HUNGARY': 'Hungarian', 'INDIA': 'Indian', 'INDONESIA': 'Indonesian', 'IRAN': 'Iranian', 'IRELAND': 'Irish',
+  'ISRAEL': 'Israeli', 'ITALY': 'Italian', 'JAPAN': 'Japanese', 'KAZAKHSTAN': 'Kazakh', 'KENYA': 'Kenyan', 'LAOS': 'Lao', 'MACAU': 'Macanese', 'MALAYSIA': 'Malaysian',
+  'MEXICO': 'Mexican', 'MONGOLIA': 'Mongolian', 'MYANMAR': 'Myanmar', 'NEPAL': 'Nepalese', 'NETHERLANDS': 'Dutch', 'NEW ZEALAND': 'New Zealander', 'NIGERIA': 'Nigerian',
+  'NORWAY': 'Norwegian', 'PAKISTAN': 'Pakistani', 'PHILIPPINES': 'Filipino', 'POLAND': 'Polish', 'PORTUGAL': 'Portuguese', 'QATAR': 'Qatari', 'RUSSIA': 'Russian',
+  'RUSSIAN FEDERATION': 'Russian', 'SAUDI ARABIA': 'Saudi', 'SINGAPORE': 'Singaporean', 'SOUTH AFRICA': 'South African', 'SPAIN': 'Spanish', 'SRI LANKA': 'Sri Lankan',
+  'SWEDEN': 'Swedish', 'SWITZERLAND': 'Swiss', 'TAIWAN': 'Taiwanese', 'THAILAND': 'Thai', 'TURKEY': 'Turkish', 'UKRAINE': 'Ukrainian', 'UNITED ARAB EMIRATES': 'Emirati',
+  'UNITED STATES OF AMERICA': 'American', 'VIETNAM': 'Vietnamese', 'VIET NAM': 'Vietnamese', 'REPUBLIC OF KOREA': 'South Korean', 'KOREA': 'South Korean'
+};
+function nationalityCell_(country) {
+  var c = String(country || '').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim().toUpperCase(); if (!c || c === 'NA') return '';
+  if (/^UNITED KINGDOM/.test(c)) return 'British';
+  if (/DEMOCRATIC PEOPLE'S REPUBLIC OF KOREA/.test(c)) return 'North Korean';
+  return DEMONYMS_.hasOwnProperty(c) ? DEMONYMS_[c] : titleCase_(c);
+}
+// Resident Status -> the Sheet's Pass Type and the e-mail's sentence
+function passOf_(rs) {
+  var r = String(rs || '').replace(/[‘’]/g, "'").toUpperCase().trim();
+  if (/^STUDENT'?S PASS/.test(r)) return { cell: 'STP', line: 'on <b>Student Pass</b>', text: 'Student Pass' };
+  if (/^DEPENDENT'?S PASS|^DEPENDANT'?S PASS/.test(r)) return { cell: 'DP', line: 'on <b>Dependant Pass</b>', text: 'Dependant Pass' };
+  if (/^DIPLOMATIC/.test(r)) return { cell: 'Dip Pass', line: 'on <b>Diplomatic Pass</b>', text: 'Diplomatic Pass' };
+  if (/^SINGAPORE PR/.test(r)) return { cell: 'Singapore PR', line: 'a <b>Singapore PR</b>', text: 'Singapore PR' };
+  if (/^SINGAPOREAN/.test(r)) return { cell: 'Singapore Citizen', line: 'a <b>Singapore Citizen</b>', text: 'Singapore Citizen' };
+  if (/^LONG TERM VISIT/.test(r)) return { cell: 'LTVP', line: 'on <b>Long Term Visit Pass</b>', text: 'Long Term Visit Pass' };
+  if (!r || r === 'NA' || r === 'OTHERS') return { cell: '', line: '', text: '' };
+  var t = titleCase_(r); return { cell: t, line: 'on <b>' + esc_(t) + '</b>', text: t };
+}
+function termOf_(iso) {
+  for (var i = 0; i < TERMS_.length; i++) {
+    var t = TERMS_[i].t; if (iso < TERMS_[i].ay + '-07-01' || iso > t[3][1]) continue; // a July start belongs to Term 1
+    for (var k = 0; k < 4; k++) if (iso <= t[k][1]) return { ay: TERMS_[i].ay, term: k + 1, sem: k < 2 ? 1 : 2 };
+  }
+  return null;
+}
+function conditionsOf_(text) { return String(text || '').split('\n').map(function (l) { return l.replace(/^\s*\d+[.)]\s*/, '').trim(); }).filter(function (l) { return l && !FEES_LINE_RE_.test(l); }); }
+// Application source: the Sheet's own list ("1 = Direct (e.g., email)"), preset from AIMS: an agent -> Agent, Company-Sponsored -> Corporate
+function presetSource_(p, list) {
+  var find = function (re) { for (var i = 0; i < list.length; i++) if (re.test(list[i].label)) return list[i].n; return 0; };
+  if (p.agent || /recruitment agent/i.test(p.media)) return find(/agent/i) || 2;
+  if (/company/i.test(p.sponsor)) return find(/corporate|company/i) || 4;
+  return find(/direct/i) || 1;
+}
+function sourceLabel_(list, n) { for (var i = 0; i < list.length; i++) if (list[i].n === n) return list[i].label; return ''; }
+function sourceCell_(p, list, n) {
+  var lab = sourceLabel_(list, n);
+  if (/agent/i.test(lab)) return p.agent && !/name not shown/i.test(p.agent) ? p.agent : 'Agent';
+  if (/direct/i.test(lab)) return 'none';
+  return lab.replace(/\s*\(.*\)\s*$/, '');
+}
+function signerOf_(p) {
+  var f = p.family, i;
+  if (p.parentUrid) for (i = 0; i < f.length; i++) if (f[i].urid === p.parentUrid) return f[i];
+  if (p.parentName) for (i = 0; i < f.length; i++) if (f[i].name.toLowerCase() === p.parentName.toLowerCase()) return f[i];
+  return p.parentName ? { name: p.parentName, rel: 'Parent/ Guardian', email: p.priEmail, mobile: p.priTel, urid: p.parentUrid } : null;
+}
+var PARENT_REL_RE_ = /mother|father|parent|guardian|step|grand|aunt|uncle|relative/i;
+function parentsOf_(p) { return p.family.filter(function (r) { return !r.rel || PARENT_REL_RE_.test(r.rel); }); }
+
+// ============================== the Sheet ==============================
+function openSheet_(site) {
+  var ss = SpreadsheetApp.openById(site.sheet);
+  var sh = ss.getSheetByName(CONTRACT_TAB);
+  if (!sh) { var r = ss.getRangeByName('idGroup_1'); sh = r ? r.getSheet() : null; }
+  if (!sh) throw contractErr_('notab');
+  return { ss: ss, sh: sh };
+}
+// Everything the page and the press need, read fresh each time
+function sheetState_(site, p) {
+  var o = openSheet_(site), sh = o.sh, ss = o.ss;
+  var lastRow = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 17);
+  var top = sh.getRange(1, 1, Math.min(lastRow, 60) || 1, lastCol).getDisplayValues(), hdr = -1, cols = {};
+  for (var r = 0; r < top.length && hdr < 0; r++) {
+    var row = top[r].map(function (v) { return String(v).trim(); });
+    if (row.indexOf(CONTRACT_COLS.aims) >= 0 && row.indexOf(CONTRACT_COLS.sid) >= 0) { hdr = r + 1; Object.keys(CONTRACT_COLS).forEach(function (k) { cols[k] = row.indexOf(CONTRACT_COLS[k]) + 1; }); }
+  }
+  if (hdr < 0 || !cols.aims || !cols.sid || !cols.name) throw contractErr_('noheader');
+  var data = lastRow > hdr ? sh.getRange(hdr + 1, 1, lastRow - hdr, lastCol).getDisplayValues() : [];
+  var dup = null, last = 0, sids = {}, same = null, want = normName_(p.fullName);
+  for (var i = 0; i < data.length; i++) {
+    var aims = String(data[i][cols.aims - 1]).trim().toUpperCase(), sid = String(data[i][cols.sid - 1]).trim(), nm = String(data[i][cols.name - 1]).trim();
+    if (aims || sid || nm) last = i + 1;
+    if (sid) sids[sid.replace(/[^\d]/g, '')] = hdr + 1 + i;
+    if (!dup && p.appId && aims === p.appId) dup = { row: hdr + 1 + i, sid: sid, name: nm };
+    // a row typed by hand (no AIMS ID) for the same student: the press asks before giving a second ID (review finding 3)
+    if (!same && !aims && want && normName_(nm) === want) same = { row: hdr + 1 + i, sid: sid, name: nm };
+  }
+  var list = [];
+  var srcRange = ss.getRangeByName('applicationSource');
+  if (srcRange) srcRange.getDisplayValues().forEach(function (rw) { rw.forEach(function (v) { var m = /^\s*(\d)\s*=\s*(.+?)\s*$/.exec(String(v)); if (m) list.push({ n: Number(m[1]), label: m[2] }); }); });
+  return { ss: ss, sh: sh, hdr: hdr, cols: cols, dup: dup, same: same, sids: sids, next: hdr + 1 + last, list: list, lastCol: lastCol };
+}
+function normName_(n) { return String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' '); }
+// A text cell never starts a formula: AIMS values are typed by families and agents (review finding 4)
+function safeText_(v) { return typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v; }
+function startDate_(ss, iso) {
+  try { return Utilities.parseDate(iso, ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd'); } catch (x) { var d = parseDob_(iso, 2000); return new Date(d.y, d.m - 1, d.d); }
+}
+function groupNow_(ss, group) {
+  var r = ss.getRangeByName(group.name); if (!r) return { why: 'norange' };
+  var cell = r.getCell(1, 1), v = String(cell.getDisplayValue()).trim(), m = /^x(\d{3,8})$/i.exec(v);
+  if (!m) return { why: 'badrange', raw: v, cell: cell };
+  return { cell: cell, raw: v, digits: m[1], next: 'x' + String(Number(m[1]) + 1).padStart(m[1].length, '0') };
+}
+function rowUrl_(site, st, row) { return 'https://docs.google.com/spreadsheets/d/' + site.sheet + '/edit#gid=' + st.sh.getSheetId() + '&range=A' + row + ':Q' + row; }
+function aimsUrl_(p) { return 'https://' + p.aims + '/aimsweb/admin/custom/ISS/app/frmAppACA.aspx?strID=' + encodeURIComponent(p.appId); }
+
+// ============================== the e-mail ==============================
+var M_ = { font: "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif", ink: '#1c2024', muted: '#60646c', accent: '#a3264f', line: '#e0e0e5', panel: '#f6f7f9' };
+function mKv_(rows) {
+  return '<table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="' + M_.panel + '" style="background-color:' + M_.panel + ';border-radius:8px;font-family:' + M_.font + ';font-size:15px;line-height:22px">' +
+    rows.map(function (r, i) { var pt = i ? 6 : 14, pb = i === rows.length - 1 ? 14 : 6;
+      return '<tr><td width="150" style="padding:' + pt + 'px 0 ' + pb + 'px 16px;color:' + M_.muted + ';vertical-align:top">' + esc_(r[0]) + '</td><td style="padding:' + pt + 'px 16px ' + pb + 'px 0;color:' + M_.ink + (r[2] ? ';font-weight:600' : '') + '">' + r[1] + '</td></tr>'; }).join('') + '</table>';
+}
+function mH2_(t) { return '<h2 style="margin:24px 0 8px 0;font-family:' + M_.font + ';font-size:18px;line-height:24px;font-weight:700;color:' + M_.accent + '">' + esc_(t) + '</h2>'; }
+function mP_(html) { return '<p style="margin:0 0 12px 0;font-family:' + M_.font + ';font-size:15px;line-height:23px;color:' + M_.ink + '">' + html + '</p>'; }
+function mList_(items) { return '<ul style="margin:0 0 12px 0;padding-left:22px;font-family:' + M_.font + ';font-size:15px;line-height:23px;color:' + M_.ink + '">' + items.map(function (t) { return '<li style="margin:0 0 4px 0">' + t + '</li>'; }).join('') + '</ul>'; }
+var SIGNATURE_ = '<table cellpadding="0" cellspacing="0" border="0" style="font-family:Montserrat,Arial,sans-serif;border-collapse:collapse;margin-top:8px"><tr>' +
+  '<td style="vertical-align:bottom;padding-right:16px"><img src="https://www.iss.edu.sg/wp-content/uploads/2026/08/email-signature_iss45.png" width="110" height="154" alt="ISS International School, 45 years" style="display:block;border:0"></td>' +
+  '<td style="vertical-align:bottom;padding-left:16px"><table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">' +
+  '<tr><td style="font-size:15px;font-weight:600;color:#073763;line-height:1.35">Liang Yin HUANG</td></tr>' +
+  '<tr><td style="font-size:13px;color:#073763;line-height:1.5">Assistant Manager, Marcom &amp; Admissions</td></tr>' +
+  '<tr><td height="8" style="height:8px;line-height:8px;font-size:1px">&nbsp;</td></tr>' +
+  '<tr><td style="font-size:13px;color:#073763;line-height:1.5">+65 6475 4188 | +65 6939 6122</td></tr>' +
+  '<tr><td style="font-size:13px;color:#073763;line-height:1.5">21 Preston Road, Singapore 109355</td></tr>' +
+  '<tr><td height="8" style="height:8px;line-height:8px;font-size:1px">&nbsp;</td></tr>' +
+  '<tr><td style="font-size:13px;font-weight:700;font-style:italic;color:#8c1c40">Educating to Make a Difference</td></tr></table></td></tr></table>';
+var SIGNER_EMAIL_ = 'liangyinh@iss.edu.sg';
+// c: { p, sid, grade, pass, term, conds, signer, parents, billPT, billEAL, test, user }
+function contractMail_(c) {
+  var p = c.p, g = c.grade, sd = p.startDate ? parseDob_(p.startDate, 2000) : null;
+  var subject = 'Student Contract and Invoice - ' + p.fullName + ' (' + g.words + ')';
+  var when = (sd ? 'will start school on ' + sd.text : 'will start school on a date not yet in AIMS') +
+    ' for the Academic Year ' + g.ay + (c.term ? ', ' + (c.term.sem === 1 ? '1st' : '2nd') + ' Semester, Term ' + c.term.term : '') + '.';
+  var bill = ['Enrolment Fee'];
+  if (c.billEAL) bill.push('EAL Fee');
+  if (c.billPT) bill.push('Placement Test Fee (to be credited to the next school fees invoice)');
+  var sendTo = c.signer && c.signer.email ? [esc_(c.signer.rel || 'Parent/ Guardian') + ': ' + esc_(c.signer.name) + ', <a href="mailto:' + esc_(c.signer.email) + '" style="color:' + M_.accent + '">' + esc_(c.signer.email) + '</a> (signer)'] :
+    ['<b>No e-mail in AIMS for the Parent/ Guardian.</b> Add it before sending.'];
+  var contact = function (r) {
+    var bits = [esc_(r.name) + (r.rel ? ' (' + esc_(r.rel) + (c.signer && c.signer.name === r.name ? ', signer' : '') + ')' : (c.signer && c.signer.name === r.name ? ' (signer)' : ''))];
+    if (r.mobile || r.tel) bits.push(esc_(r.mobile || r.tel));
+    [r.email, r.email2].filter(Boolean).forEach(function (e) { bits.push('<a href="mailto:' + esc_(e) + '" style="color:' + M_.accent + '">' + esc_(e) + '</a>'); });
+    return bits.join('<br>');
+  };
+  var people = c.parents.length ? c.parents : (c.signer ? [c.signer] : []);
+  var rows = [['Name as per passport', esc_(p.fullName), true], ['Grade', esc_(g.words)], ['Student ID', esc_(c.sid), true],
+    ['AIMS ID', '<a href="' + esc_(aimsUrl_(p)) + '" style="color:' + M_.accent + '">' + esc_(p.appId) + '</a>'],
+    ['Parents', people.length ? people.map(contact).join('<br><br>') : 'None in AIMS']];
+  rows.push(['Billing address', p.address ? esc_(p.address).replace(/\n/g, '<br>') : 'Not in AIMS']);
+  var html = '<div lang="en-GB" style="background-color:#f3f4f6;padding:20px 8px"><table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;margin:0 auto"><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:12px;padding:24px 28px">' +
+    '<p style="margin:0 0 6px 0;font-family:' + M_.font + ';font-size:14px;line-height:20px;font-weight:600;color:' + M_.accent + '">Student Contract and Invoice</p>' +
+    '<h1 style="margin:0 0 16px 0;font-family:' + M_.font + ';font-size:24px;line-height:30px;font-weight:700;color:' + M_.ink + '">' + esc_(p.fullName) + ', ' + esc_(g.words) + '</h1>' +
+    mP_('Dear Team,') +
+    mP_('Please prepare the student contract and invoices for ' + esc_(p.fullName) + '. Student is ' + (c.pass.line || 'of resident status not stated in AIMS') + ' and ' + esc_(when)) +
+    mKv_([['Student ID', esc_(c.sid), true], ['Student', esc_(p.fullName)], ['Grade', esc_(g.words)], ['AIMS ID', '<a href="' + esc_(aimsUrl_(p)) + '" style="color:' + M_.accent + '">' + esc_(p.appId) + '</a>'],
+      ['Start date', sd ? esc_(sd.text) : 'Not in AIMS']]) +
+    mH2_('To bill') + mP_('Please bill the following:') + mList_(bill.map(esc_)) +
+    (c.conds.length ? mH2_('Offer conditions') + mList_(c.conds.map(esc_)) : '') +
+    mH2_('Send to') + mP_('Kindly send the contract and invoices to:') + mList_(sendTo) +
+    mH2_('Student and family details') + mKv_(rows) +
+    '<p style="margin:20px 0 12px 0;font-family:' + M_.font + ';font-size:15px;line-height:23px;color:' + M_.ink + '">Please let me know if you have any questions.</p>' +
+    mP_('Best regards,') + (c.user === SIGNER_EMAIL_ ? SIGNATURE_ : '') +
+    '</td></tr></table></div>';
+  var text = 'Dear Team,\n\nPlease prepare the student contract and invoices for ' + p.fullName + '. Student is ' + (c.pass.text ? (/^Singapore/.test(c.pass.text) ? 'a ' : 'on ') + c.pass.text : 'of resident status not stated in AIMS') + ' and ' + when +
+    '\n\nStudent ID: ' + c.sid + '\nStudent: ' + p.fullName + '\nGrade: ' + g.words + '\nAIMS ID: ' + p.appId +
+    '\n\nTo bill:\n- ' + bill.join('\n- ') + (c.conds.length ? '\n\nOffer conditions:\n- ' + c.conds.join('\n- ') : '') +
+    '\n\nSend to:\n- ' + (c.signer && c.signer.email ? (c.signer.rel || 'Parent/ Guardian') + ': ' + c.signer.name + ', ' + c.signer.email + ' (signer)' : 'No e-mail in AIMS for the Parent/ Guardian') +
+    '\n\nBilling address: ' + (p.address ? p.address.replace(/\n/g, ', ') : 'Not in AIMS') + '\n\nPlease let me know if you have any questions.\n\nBest regards,';
+  return { subject: (c.test ? '[TEST] ' : '') + subject, html: html, text: text, to: c.test ? c.user : CONTRACT_TO.join(','), cc: c.test ? '' : CONTRACT_CC.join(',') };
+}
+// What the press will write and draft, worked out from the page's facts and the Sheet as read now
+function contractPlan_(p, st) {
+  var g = contractGrade_(p.intake); if (!g) return { why: 'grade' };
+  var group = groupFor_(g.n); if (!group) return { why: 'grade' };
+  var gn = groupNow_(st.ss, group); if (gn.why) return { why: gn.why, group: group, raw: gn.raw };
+  var src = p.source && sourceLabel_(st.list, p.source) ? p.source : presetSource_(p, st.list);
+  var sid = String(src) + gn.digits;
+  if (st.sids && st.sids[sid]) return { why: 'inuse', group: group, sid: sid, row: st.sids[sid] };
+  var pass = passOf_(p.residentStatus), conds = conditionsOf_(p.conditions);
+  var dob = p.dob ? parseDob_(p.dob, 1900) : null, age = dob ? eligibleGrade_(dob, g.ayStart) : '';
+  return { g: g, group: group, gn: gn, src: src, sid: sid, pass: pass, conds: conds, term: p.startDate ? termOf_(p.startDate) : null, age: age,
+    signer: signerOf_(p), parents: parentsOf_(p), billEAL: conds.some(function (l) { return /\bEAL\b|English as an Additional Language/i.test(l); }),
+    billPT: !!p.template && !/no placement test/i.test(p.template) };
+}
+
+// ============================== pages ==============================
+var closeContract_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close without writing</button>';
+var closeTabC_ = '<button type="button" class="link" onclick="try{window.top.close()}catch(e){};this.textContent=\'You can close this tab.\'">Close this tab</button>';
+var CONTRACT_CSS_ = '<style>.src{display:grid;gap:6px;margin:4px 0 16px;border:0;padding:0}.src legend{font-size:13px;color:var(--text-secondary);margin-bottom:4px}' +
+  '.src label{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--text-primary)}.src input{width:16px;height:16px;accent-color:#5B5BD6}.warn{color:#8a4b00}</style>';
+function contractFacts_(p) { return [p.fullName, p.appId, p.intake].filter(Boolean).join(' · '); }
+function contractPage_(title, p, body, actions, script) { return page_(title, contractFacts_(p), body, actions, script, CONTRACT_BRAND_); }
+function tellC_(p, state, extra) { // the AIMS tab that opened this one hears what happened (its host only, with its ref)
+  if (!p.ref || !p.aims) return '';
+  var msg = { type: 'iris-contract', ref: p.ref, appId: p.appId, state: state, sid: extra && extra.sid ? String(extra.sid) : '', row: extra && extra.row ? Number(extra.row) : 0, draft: extra && extra.draft ? String(extra.draft) : '' };
+  return '(function(){try{var w=window.top.opener;if(w)w.postMessage(' + JSON.stringify(msg).replace(/</g, '\\u003c') + ',' + JSON.stringify('https://' + p.aims) + ');}catch(x){}})();';
+}
+function noWrite_(p, kind, text) { clog_(p, 'no:' + kind); return contractPage_('Nothing written', p, [para_(text)], [closeTabC_]); }
+function hidden_(p, extra) {
+  var f = '';
+  ['appId', 'urid', 'fullName', 'intake', 'startDate', 'dob', 'gender', 'nationality', 'residentStatus', 'agent', 'sponsor', 'media', 'approval', 'conditions', 'template', 'aimsSid', 'parentUrid', 'parentName', 'priEmail', 'priTel', 'address', 'aims', 'ref']
+    .forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  f += '<input type="hidden" name="family" value="' + esc_(p.familyRaw) + '"><input type="hidden" name="step" value="contract">';
+  return f + (extra || '');
+}
+function draftUrl_(user, msgId) { return 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(user || '') + '#drafts' + (msgId ? '?compose=' + encodeURIComponent(msgId) : ''); }
+function linkBtn_(url, label, primary) { return '<a class="' + (primary ? 'btn' : 'link') + '" href="' + esc_(url) + '" target="_blank" rel="noopener">' + esc_(label) + '</a>'; }
+function mailForm_(p, label, primary) {
+  var steps = [{ t: 'Draft the e-mail to Finance and the Registrar' }];
+  return '<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Drafting the e-mail…" data-steps="' + esc_(JSON.stringify(steps)) + '">' + hidden_(p) +
+    '<input type="hidden" name="mail" value="1"><input type="hidden" name="token" value="' + esc_(tokenFor_(mailCode_(p), 0)) + '"><button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
+}
+function alreadyPage_(p, st) {
+  var site = p.site, d = st.dup, rec = readRec_(p);
+  clog_(p, 'already');
+  var body = [para_(p.appId + ' is already in ' + site.label + ', row ' + d.row + (d.sid ? ', Student ID ' + d.sid : '') + '. Nothing was written and no Student ID was used.')];
+  if (rec && rec.draft) body.push(para_('Iris drafted the e-mail on ' + longDate_(rec.day) + '. Look in Gmail’s Drafts, or draft it again below.'));
+  else body.push(para_('If the e-mail to Finance and the Registrar was never drafted, draft it now with this Student ID.'));
+  return contractPage_('Already in the Sheet', p, body, [d.sid ? mailForm_(p, 'Draft the e-mail again', !(rec && rec.draft)) : '', linkBtn_(rowUrl_(site, st, d.row), 'Open the Sheet row', false), closeTabC_].filter(Boolean),
+    tellC_(p, 'already', { sid: d.sid, row: d.row }));
+}
+function confirmContract_(p, st, plan) {
+  var site = p.site, g = plan.g;
+  var srcOpts = st.list.map(function (s) { return '<label><input type="radio" name="source" form="cgo" value="' + s.n + '"' + (s.n === plan.src ? ' checked' : '') + ' required> ' + esc_(s.n + ' · ' + s.label) + '</label>'; }).join('');
+  var sd = p.startDate ? parseDob_(p.startDate, 2000) : null;
+  var rows = [
+    item_('Student ID', plan.sid, plan.group.name + ' (' + plan.group.label + ') holds ' + plan.gn.raw + '; it becomes ' + plan.gn.next + '. The first digit is the application source below.'),
+    item_('Sheet', site.label + ', row ' + st.next, 'AIMS ID ' + p.appId + ' links to this application. In-Person Test is left empty.'),
+    item_('Grade', g.cell, plan.age && plan.age !== (g.n > 0 ? 'Grade ' + g.n : g.cell) ? 'From the intake. By age the chart says ' + plan.age + '.' : 'From the intake ' + p.intake + '.'),
+    item_('Gender · Nationality · Pass', [genderCell_(p.gender) || '–', nationalityCell_(p.nationality) || '–', plan.pass.cell || '–'].join(' · ')),
+    item_('Start date', sd ? sd.text : 'Not in AIMS', plan.term ? 'Academic Year ' + g.ay + ', Semester ' + plan.term.sem + ', Term ' + plan.term.term : (sd ? 'Not in Iris’s term dates: the e-mail gives the academic year only.' : '')),
+    item_('Offer conditions', plan.conds.length ? plan.conds.join('; ') : 'None')];
+  if (p.aimsSid) rows.push(item_('AIMS already shows a Student ID', p.aimsSid, 'Check it matches before you send the e-mail.'));
+  var sameBox = st.same ? '<p class="warn">Row ' + st.same.row + ' already has “' + esc_(st.same.name) + '”' + (st.same.sid ? ' with Student ID ' + esc_(st.same.sid) : '') + ' and no AIMS ID. If it is this student, close this tab and add the AIMS ID to that row by hand.</p>' +
+    '<label class="src"><span><input type="checkbox" name="nameok" value="1" form="cgo" required> It is a different student: give a new Student ID</span></label>' : '';
+  var to = site.test ? 'You only (test site)' : CONTRACT_TO.join(', ') + '; Cc ' + CONTRACT_CC.join(', ');
+  var bill = ['Enrolment Fee'].concat(plan.billEAL ? ['EAL Fee'] : []).concat(plan.billPT ? ['Placement Test Fee'] : []).join(', ');
+  var mail = [item_('Draft to', to, 'A Gmail draft only. Nothing is sent.'), item_('To bill', bill, 'EAL from the conditions; Placement Test Fee from the Letter of Offer template. Edit the draft if needed.'),
+    item_('Signer', plan.signer ? plan.signer.name + (plan.signer.email ? ' · ' + plan.signer.email : '') : 'None', plan.signer && plan.signer.email ? 'The Parent/ Guardian on the application.' : 'AIMS has no Parent/ Guardian e-mail: the draft says so.')];
+  var guar = p.family.filter(function (r) { return r.guar && (!plan.signer || r.name !== plan.signer.name); });
+  if (guar.length) mail.push(item_('Guarantor in AIMS', guar.map(function (r) { return r.name; }).join(', '), 'Marked Guarantor on the applicant profile, but not the Parent/ Guardian on the application.'));
+  var steps = [{ t: 'Take Student ID from ' + plan.group.name }, { t: 'Add the row to the Sheet' }, { t: 'Read the row back' }, { t: 'Draft the e-mail to Finance and the Registrar' }];
+  var f = '<form id="cgo" method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Writing to the Sheet…" data-steps="' + esc_(JSON.stringify(steps)) + '">' + hidden_(p) +
+    '<input type="hidden" name="token" value="' + esc_(tokenFor_(contractCode_(p), 0)) + '"><button type="submit" class="btn">Add to the Sheet and draft the e-mail</button></form>';
+  return contractPage_('Request Contract & Invoice?', p, [CONTRACT_CSS_, para_('Check the Student ID and source. Nothing is written until you press the button.'),
+    items_(rows), sameBox, '<fieldset class="src"><legend>Application source</legend>' + srcOpts + '</fieldset>', '<h2>E-mail</h2>', items_(mail)], [f, closeContract_]);
+}
+
+// ============================== records ==============================
+function recKey_(p) { return 'contract:' + p.aims + ':' + p.appId; }
+function readRec_(p) { try { return JSON.parse(props_().getProperty(recKey_(p)) || 'null'); } catch (x) { return null; } }
+function writeRec_(p, o) { try { props_().setProperty(recKey_(p), JSON.stringify(o)); } catch (x) { /* the Sheet is the record */ } }
+function today_() { return Utilities.formatDate(new Date(), 'Asia/Singapore', 'yyyy-MM-dd'); }
+function activeUser_() { try { return String(Session.getActiveUser().getEmail() || '').toLowerCase(); } catch (x) { return ''; } }
+
+// ============================== entry: step=contract (called from drive-arc.gs doPost) ==============================
+function contract_(e) {
+  var p = contractParams_(e);
+  try {
+    if (!p.aims) return noWrite_(p, 'site', 'Request Contract & Invoice isn’t switched on for this AIMS site, so nothing was written.');
+    if (!p.appId || !p.fullName) return noWrite_(p, 'ids', 'AIMS didn’t send the App ID and the student’s name, so nothing was written. Reload the application in AIMS and press again.');
+    if (!/^approved$/i.test(p.approval)) return noWrite_(p, 'approval', 'AIMS shows this application as ' + (p.approval || 'not approved') + '. Request the contract and invoice once it is Approved.');
+    if (!contractGrade_(p.intake)) return noWrite_(p, 'grade', 'Iris can’t read a grade from the intake ' + (p.intake || '(none)') + ', so it can’t pick the Student ID group. Nothing was written.');
+    var st = sheetState_(p.site, p);
+    if (p.mail) return mailOnly_(p, st);
+    if (st.dup) return alreadyPage_(p, st);
+    var plan = contractPlan_(p, st);
+    if (plan.why === 'norange' || plan.why === 'badrange') return noWrite_(p, plan.why, 'The named range ' + plan.group.name + ' should hold x and digits (like x26711) but holds “' + (plan.raw || 'nothing') + '”. Fix it in the Sheet, then press again. Nothing was written.');
+    if (plan.why === 'inuse') return noWrite_(p, 'inuse', 'Student ID ' + plan.sid + ' is already in row ' + plan.row + ', but ' + plan.group.name + ' says it is next. Fix the range in the Sheet, then press again. Nothing was written.');
+    if (plan.why) return noWrite_(p, plan.why, 'Nothing was written.');
+    if (!tokenOk_(p.token, contractCode_(p))) return confirmContract_(p, st, plan);
+    if (st.same && !p.nameOk) return confirmContract_(p, st, plan);
+    var lock = lockOr_(10000); if (!lock) return noWrite_(p, 'busy', 'Iris is busy with another job, so nothing was written. Wait a few seconds, then press Request Contract & Invoice in AIMS again.');
+    try { return press_(p); } finally { lock.releaseLock(); }
+  } catch (err) {
+    clog_(p, 'error', err);
+    var k = err && err.kind;
+    return noWrite_(p, 'error', k === 'noheader' ? 'Iris couldn’t find the header row with “AIMS ID” and “Student ID” in the Sheet, so nothing was written.' :
+      k === 'notab' ? 'Iris couldn’t find the “' + CONTRACT_TAB + '” tab in the Sheet, so nothing was written.' :
+      'Iris couldn’t open or read the Sheet (' + String(err && err.message || 'error').slice(0, 80).replace(/[<>]/g, '') + '). Check that you can edit it, then press again. If a row appeared, the next press finds it and stops.');
+  }
+}
+// The press, under the lock: the Sheet read again (another press may have written), the range moved first, then the row, then the draft
+function press_(p) {
+  var site = p.site, st = sheetState_(site, p);
+  if (st.dup) return alreadyPage_(p, st);
+  var plan = contractPlan_(p, st);
+  if (plan.why === 'inuse') return noWrite_(p, 'inuse', 'Student ID ' + plan.sid + ' is already in row ' + plan.row + '. Fix ' + plan.group.name + ' in the Sheet, then press again. Nothing was written.');
+  if (plan.why) return noWrite_(p, plan.why, plan.why === 'grade' ? 'Nothing was written.' : 'The named range ' + plan.group.name + ' changed to “' + (plan.raw || 'nothing') + '”, so nothing was written.');
+  if (st.same && !p.nameOk) return noWrite_(p, 'same', 'Row ' + st.same.row + ' already has this student’s name. Nothing was written.');
+  var done = [], bad = [], row = st.next, sid = plan.sid;
+  plan.gn.cell.setValue(plan.gn.next);
+  // From here the ID is taken: any failure says which ID and what was written (review finding 1), never "Nothing written"
+  try { writeRow_(p, st, plan, row, sid); }
+  catch (err) {
+    clog_(p, 'gap:' + sid, err); writeRec_(p, { sid: sid, row: row, day: today_(), draft: '', gap: true });
+    return contractPage_('Requested, with a gap', p, [para_('Student ID ' + sid + ' was taken (' + plan.group.name + ' is now ' + plan.gn.next + '), but writing row ' + row + ' stopped (' + String(err && err.message || 'error').slice(0, 80).replace(/[<>]/g, '') + ').'),
+      para_('Open the row and finish it by hand with Student ID ' + sid + '. Don’t press again: the next press would take a new ID unless the AIMS ID is in the row.')], [linkBtn_(rowUrl_(site, st, row), 'Open the Sheet row', true), closeTabC_]);
+  }
+  done.push('Student ID ' + sid + ' taken; ' + plan.group.name + ' is now ' + plan.gn.next);
+  var c = st.cols;
+  var back = st.sh.getRange(row, 1, 1, st.lastCol).getDisplayValues()[0];
+  var diff = [];
+  if (String(back[c.aims - 1]).trim().toUpperCase() !== p.appId) diff.push('AIMS ID');
+  if (String(back[c.sid - 1]).replace(/[^\d]/g, '') !== sid) diff.push('Student ID');
+  if (String(back[c.name - 1]).trim() !== p.fullName) diff.push('Student Name');
+  if (String(plan.gn.cell.getDisplayValue()).trim() !== plan.gn.next) diff.push(plan.group.name);
+  if (diff.length) bad.push('Written, but the read-back differs in ' + diff.join(', ') + '. Check row ' + row + ' before sending.');
+  else done.push('Row ' + row + ' added and read back: ' + p.appId + ', ' + sid + ', ' + p.fullName + ', ' + plan.g.cell);
+  var rec = { sid: sid, row: row, day: today_(), draft: '' }; writeRec_(p, rec);
+  var user = activeUser_(), draft = null;
+  try { draft = makeDraft_(p, plan, sid, user); rec.draft = draft.id; writeRec_(p, rec); done.push('E-mail drafted in Gmail' + (site.test ? ' (to you only: test site)' : ' to Finance and the Registrar') + '. Not sent.'); }
+  catch (err) { clog_(p, 'draft', err); bad.push('The e-mail wasn’t drafted (' + (err && err.kind === 'nouser' ? 'Iris couldn’t tell who is signed in' : (/permission|authori[sz]/i.test(String(err && err.message)) ? 'Gmail permission missing' : 'Gmail didn’t answer')) + '). Press Draft the e-mail below; the Student ID stays ' + sid + '.'); }
+  clog_(p, bad.length ? 'done:partly' : 'done');
+  var acts = [draft ? linkBtn_(draftUrl_(user, draft.msg), 'Open the draft in Gmail', true) : mailForm_(p, 'Draft the e-mail', true), linkBtn_(rowUrl_(site, st, row), 'Open the Sheet row', false), closeTabC_];
+  return contractPage_(bad.length ? 'Requested, with a gap' : 'Contract & invoice requested', p, [para_('Student ID ' + sid + '.'), steps_(done, bad)], acts,
+    tellC_(p, 'done', { sid: sid, row: row, draft: draft ? draftUrl_(user, draft.msg) : '' }));
+}
+function writeRow_(p, st, plan, row, sid) {
+  if (row > st.sh.getMaxRows()) st.sh.insertRowsAfter(st.sh.getMaxRows(), 1);
+  var c = st.cols, put = function (k, v) { if (c[k]) st.sh.getRange(row, c[k]).setValue(safeText_(v)); };
+  // AIMS ID first: if a later cell fails, the next press finds this row and stops instead of taking a second ID
+  st.sh.getRange(row, c.aims).setRichTextValue(SpreadsheetApp.newRichTextValue().setText(p.appId).setLinkUrl(aimsUrl_(p)).build());
+  put('source', sourceCell_(p, st.list, plan.src)); if (c.sid) st.sh.getRange(row, c.sid).setValue(Number(sid)); put('name', p.fullName); put('grade', plan.g.cell); put('gender', genderCell_(p.gender));
+  put('nation', nationalityCell_(p.nationality)); put('pass', plan.pass.cell); if (p.startDate && c.start) st.sh.getRange(row, c.start).setValue(startDate_(st.ss, p.startDate)); put('contract', 'Requested'); put('conds', plan.conds.join('; '));
+  SpreadsheetApp.flush();
+}
+function makeDraft_(p, plan, sid, user) {
+  var m = contractMail_({ p: p, sid: sid, grade: plan.g, pass: plan.pass, term: plan.term, conds: plan.conds, signer: plan.signer, parents: plan.parents, billPT: plan.billPT, billEAL: plan.billEAL, test: p.site.test, user: user });
+  if (!m.to) throw contractErr_('nouser');
+  var opt = { htmlBody: m.html }; if (m.cc) opt.cc = m.cc;
+  var d = GmailApp.createDraft(m.to, m.subject, m.text, opt);
+  var msg = ''; try { msg = d.getMessage().getId(); } catch (x) { msg = ''; }
+  return { id: d.getId(), msg: msg };
+}
+// "Draft the e-mail (again)": only for a row already in the Sheet, with that row's Student ID; nothing in the Sheet changes
+function mailOnly_(p, st) {
+  if (!st.dup || !st.dup.sid) return noWrite_(p, 'mailnorow', p.appId + ' isn’t in the Sheet yet, so there is no Student ID to put in the e-mail. Press Request Contract & Invoice in AIMS.');
+  if (!tokenOk_(p.token, mailCode_(p))) return alreadyPage_(p, st);
+  var plan = contractPlan_(p, st); var user = activeUser_();
+  if (plan.why === 'grade') return noWrite_(p, 'grade', 'Nothing was drafted.');
+  if (!plan.g) plan = { g: contractGrade_(p.intake), pass: passOf_(p.residentStatus), conds: conditionsOf_(p.conditions), term: p.startDate ? termOf_(p.startDate) : null, signer: signerOf_(p), parents: parentsOf_(p),
+    billEAL: /\bEAL\b/i.test(p.conditions), billPT: !!p.template && !/no placement test/i.test(p.template) };
+  var lock = lockOr_(10000); if (!lock) return noWrite_(p, 'busy', 'Iris is busy with another job. Wait a few seconds, then press Draft the e-mail again.');
+  try {
+    var d = makeDraft_(p, plan, st.dup.sid, user);
+    var rec = readRec_(p) || { sid: st.dup.sid, row: st.dup.row, day: today_() }; rec.draft = d.id; writeRec_(p, rec);
+    clog_(p, 'mail');
+    return contractPage_('E-mail drafted', p, [para_('Drafted with Student ID ' + st.dup.sid + '. Nothing in the Sheet changed. Not sent.')], [linkBtn_(draftUrl_(user, d.msg), 'Open the draft in Gmail', true), closeTabC_], tellC_(p, 'done', { sid: st.dup.sid, row: st.dup.row, draft: draftUrl_(user, d.msg) }));
+  } catch (err) { clog_(p, 'mail', err); return contractPage_('E-mail not drafted', p, [para_('Gmail didn’t take the draft. Nothing in the Sheet changed. Try again in a minute.')], [mailForm_(p, 'Draft the e-mail', true), closeTabC_]); }
+}
