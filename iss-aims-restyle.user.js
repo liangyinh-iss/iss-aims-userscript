@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.29.0
+// @version      1.30.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -46,6 +46,8 @@
      "Request Contract & Invoice" reads the applicant profile's family list (a same-origin GET) and posts the application's facts and
      that list to DRIVE_APP_URL in a new tab, on Liang's click only. The web app shows the Student ID it will use and writes the
      enrolment Sheet row and a Gmail draft (never sent) only on its own press. AIMS is not changed.
+     Exception 7 (D131, Liang 14 Dec 2026): the same block's "Save rebates" writes the chosen rebates into the application's Other 3
+     ("Rebates") and, when nothing else on the page is unsaved, presses AIMS's own Save, on Liang's click only. The post gains them.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -1892,6 +1894,12 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-ci h3{margin:0 0 2px;font:700 14px/20px var(--iss-font);color:var(--iss-navy)}
 .iris-ci .iris-btn{margin:8px 0 0}
 .iris-ci .iris-link{margin-left:0;padding-left:0}
+.iris-ci-reb{margin:6px 0 0;font-size:14px;line-height:20px}.iris-ci-reb-l{font-weight:600}.iris-ci .iris-ci-reb-btn{margin-left:8px}
+.iris-reb-dlg{max-width:min(560px,94vw);max-height:90vh;overflow:auto}.iris-reb-set{border:0;margin:0 0 14px;padding:0;min-width:0}.iris-reb-set legend,.iris-reb-leg{padding:0;margin:0 0 4px;font:600 13px/20px var(--iss-font);color:var(--text-muted,#6b6b6b)}
+.iris-reb-opt{display:flex;gap:8px;align-items:flex-start;margin:3px 0;font-size:14px;line-height:20px;cursor:pointer}.iris-reb-opt input{width:16px;height:16px;margin:2px 0 0;flex:none}.iris-reb-hint{display:block;font-size:13px;color:var(--text-muted,#6b6b6b)}
+.iris-reb-field{display:grid;gap:2px;margin:6px 0 0 24px;font-size:13px}.iris-reb-field[hidden]{display:none}.iris-reb-field input{font:400 14px/20px var(--iss-font);padding:6px 8px;border:1px solid var(--field-border,#8a7d84);border-radius:8px;max-width:340px}
+.iris-reb-err{color:#a4262c;font-weight:600}
+.iris-reb-fee{display:flex;gap:12px;align-items:center;justify-content:space-between;max-width:420px}.iris-reb-fee select{font:400 14px/20px var(--iss-font);padding:4px 6px;border:1px solid var(--field-border,#8a7d84);border-radius:8px}
 .iris-rp-foot .iris-unsaved{margin:0 0 10px}
 .iris-rp .iris-btn{height:40px}
 .iris-neu{background:#fff;color:var(--iss-navy);border-color:var(--field-border,#8a7d84)}
@@ -2432,7 +2440,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       hasO1: !!oth1(), o1: val(oth1()), o1Label: oth1Name(), driveGen: driveUi.genApp === val(need['App ID']), driveNote: driveUi.note, driveStat: driveUi.stat && driveUi.stat.app === val(need['App ID']) ? driveUi.stat.kind : '',
       fileNote: driveUi.fileNote && driveUi.fileNote.app === val(need['App ID']) ? driveUi.fileNote.text : '',
       aimsMsg: (() => { const e = A('lblMsg')(); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; })(),
-      ci: SITE.contract ? contractState(val(need['App ID'])) : null, ciNote: ciUi.note && ciUi.note.app === val(need['App ID']) ? ciUi.note.text : '' }; // AIMS's red message line sits in its action table, which is hidden
+      ci: SITE.contract ? contractState(val(need['App ID'])) : null, reb: SITE.contract ? val(oth3()) : '', ciNote: ciUi.note && ciUi.note.app === val(need['App ID']) ? ciUi.note.text : '' }; // AIMS's red message line sits in its action table, which is hidden
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
@@ -2795,6 +2803,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const driveUi = { genApp: null, note: null, refs: {}, stat: null };
   // D103: Other 2 holds the ARC link (AG Poly relabelled it "ARC"); found by its input id like Other 1
   const oth2 = othField('txtOth2');
+  const oth3 = othField('txtOth3'), oth3Label = othField('lblOth3'); // D131: Rebates
   const FOLDER_LINK = /^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]+$/, ARC_LINK = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]+\/edit$/;
   const WEBAPP_ORIGIN = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/; // the frame Apps Script serves the page from
   const newRef = () => { const b = new Uint8Array(18); crypto.getRandomValues(b); return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -3258,14 +3267,133 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function ciStore() { try { const o = JSON.parse(localStorage.getItem(CI_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
   function contractState(app) { const o = ciStore(); const r = app && Object.prototype.hasOwnProperty.call(o, app) ? o[app] : null; return r && /^\d{6,10}$/.test(String(r.sid || '')) ? r : null; }
   function contractBlock(m) {
-    const r = m.ci; const why = ciUi.busy ? 'Reading the family from AIMS…' : (m.dirty ? 'Save your changes first' : null);
+    const r = m.ci; const why = ciUi.busy ? 'Reading the family from AIMS…' : (m.dirty ? 'Save your changes first' : oth3() && !String(m.reb || '').trim() ? 'Choose the rebates first' : null); // D131: without the field (AIMS changed it) the press still works and the e-mail says None
     const status = r ? 'Requested ' + new Date(r.t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · Student ID ' + r.sid + (r.state === 'already' ? ' (already in the Sheet)' : '')
       : 'Adds the student to the enrolment Sheet with a new Student ID and drafts the e-mail to Finance and the Registrar. Nothing is sent.';
     return h('section', { class: 'iris-ci', 'aria-label': 'Contract and invoice' }, h('h3', {}, 'Contract and invoice'),
       h('p', { class: r ? '' : 'iris-muted', role: 'status' }, status),
+      rebatesRow(m),
       m.ciNote ? h('p', { class: 'iris-unsaved' }, m.ciNote) : null,
       r && r.draft && DRAFT_LINK.test(r.draft) ? h('a', { class: 'iris-link', href: r.draft, target: '_blank', rel: 'noopener' }, 'Open the draft in Gmail') : null,
       h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: why ? true : null, title: why, 'aria-busy': ciUi.busy ? 'true' : null, onclick: requestContract }, 'Request Contract & Invoice'));
+  }
+  // ---- D131: approved rebates (proposals/aims-rebates.md). Picked in a dialog, kept in the application's Other 3 ("Rebates" on screen),
+  // read by the web app, which turns them into the e-mail's Rebates lines from the pre-approved table (contract.gs REBATE_TABLE_: the
+  // category names here must match it). Text Iris does not recognise in Other 3 is kept as written, after Iris's own parts.
+  const REB_CATS = [
+    ['K1/K2 (Direct)', 'Enrolment Fee rebate, Tuition Fee 10% off'], ['Chinese (Direct)', 'Enrolment Fee rebate'],
+    ['Non-Chinese (Direct)', 'Placement Test and Enrolment Fee rebates'], ['All Agents', 'Enrolment Fee rebate; Tuition Fee 10% off if the year is paid by 31 Aug 2026'],
+    ['Japanese', 'Placement Test, Enrolment and first-year EAL Fee rebates'], ['Open House', 'Enrolment Fee rebate'],
+    ['Embassy', 'Placement Test and Enrolment Fees waived; Development and Tuition Fees 20% off'], ['Alumni', 'Enrolment Fee rebate, Tuition Fee 10% off'],
+    ['Educator Grant (Uni & Poly)', 'Enrolment Fee rebate, Tuition Fee 6% off'], ['No table category', 'Nothing from the table']];
+  // Fee components (fixed order) and the values each takes; each template ticks its own (contract.gs REBATE_TABLE_, change both)
+  const REB_FEES = [['Placement Test Fee', ['rebate', 'waived']], ['Enrolment Fee', ['rebate', 'waived']], ['Development Fee', ['20% off']], ['EAL Fee', ['first-year rebate']], ['Tuition Fee', ['6% off', '10% off', '20% off']]];
+  const REB_TPL = {
+    'K1/K2 (Direct)': { 'Enrolment Fee': 'rebate', 'Tuition Fee': '10% off' }, 'Chinese (Direct)': { 'Enrolment Fee': 'rebate' },
+    'Non-Chinese (Direct)': { 'Placement Test Fee': 'rebate', 'Enrolment Fee': 'rebate' }, 'All Agents': { 'Enrolment Fee': 'rebate', 'Tuition Fee': '10% off' },
+    'Japanese': { 'Placement Test Fee': 'rebate', 'Enrolment Fee': 'rebate', 'EAL Fee': 'first-year rebate' }, 'Open House': { 'Enrolment Fee': 'rebate' },
+    'Embassy': { 'Placement Test Fee': 'waived', 'Enrolment Fee': 'waived', 'Development Fee': '20% off', 'Tuition Fee': '20% off' },
+    'Alumni': { 'Enrolment Fee': 'rebate', 'Tuition Fee': '10% off' }, 'Educator Grant (Uni & Poly)': { 'Enrolment Fee': 'rebate', 'Tuition Fee': '6% off' }, 'No table category': {} };
+  const rebComps = (list) => { const out = {}; if (/^none$/i.test(list)) return out; let ok = true;
+    String(list).split(',').map(x => x.trim()).filter(Boolean).forEach(piece => { const fe = REB_FEES.find(f => piece.toLowerCase().indexOf(f[0].toLowerCase() + ' ') === 0);
+      const v = fe ? piece.slice(fe[0].length + 1).trim().toLowerCase() : ''; if (fe && fe[1].indexOf(v) >= 0) out[fe[0]] = v; else ok = false; });
+    return ok ? out : null; };
+  const rebSame = (a, b) => REB_FEES.every(f => (a[f[0]] || '') === ((b || {})[f[0]] || ''));
+  const REB_REFS = [['', 'None'], ['Refer a Friend', 'Refer a Friend (S$2,500 to both families)'], ['Alumni Referral', 'Alumni Referral'], ['ISS Community Referral', 'ISS Community Referral (paid to the referrer)']];
+  const rebClean = (v) => String(v || '').replace(/[;\r\n]+/g, ',').replace(/\s+/g, ' ').trim().slice(0, 80);
+  function rebParse(text) {
+    const r = { cat: '', comps: {}, fam: '', ref: '', refName: '', refSid: '', what: '', who: '', kept: [] };
+    String(text || '').split(';').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(part => {
+      let mm; const ci = part.indexOf(':'); const head = ci > 0 ? part.slice(0, ci).trim() : part;
+      if (!r.cat && REB_TPL[head]) { const c = ci > 0 ? rebComps(part.slice(ci + 1).trim()) : Object.assign({}, REB_TPL[head]); if (c) { r.cat = head; r.comps = c; return; } }
+      if (!r.fam && (mm = /^Family Fee: (2nd child|3rd child onwards)$/i.exec(part))) { r.fam = mm[1].toLowerCase(); return; }
+      if (!r.ref && (mm = /^Refer a Friend: (.+?)(?: \((\d{4,10})\))?$/i.exec(part))) { r.ref = 'Refer a Friend'; r.refName = mm[1]; r.refSid = mm[2] || ''; return; }
+      if (!r.ref && (mm = /^(Alumni Referral|ISS Community Referral): (.+)$/i.exec(part))) { r.ref = REB_REFS.find(x => x[0].toLowerCase() === mm[1].toLowerCase())[0]; r.refName = mm[2]; return; }
+      if (!r.what && (mm = /^Other: (.+) \(approved by (.+)\)$/i.exec(part))) { r.what = mm[1]; r.who = mm[2]; return; }
+      r.kept.push(part);
+    });
+    return r;
+  }
+  function rebFormat(r) {
+    const out = [];
+    if (r.cat) { const c = REB_FEES.filter(f => r.comps[f[0]]).map(f => f[0] + ' ' + r.comps[f[0]]); out.push(r.cat + ': ' + (c.length ? c.join(', ') : 'none')); }
+    if (r.fam) out.push('Family Fee: ' + r.fam);
+    if (r.ref === 'Refer a Friend') out.push('Refer a Friend: ' + r.refName + (r.refSid ? ' (' + r.refSid + ')' : ''));
+    else if (r.ref) out.push(r.ref + ': ' + r.refName);
+    if (r.what) out.push('Other: ' + r.what + ' (approved by ' + r.who + ')');
+    return out.concat(r.kept).join('; ');
+  }
+  // The suggestion, never saved by itself: an agent first, then Japanese (Liang's pick for Kei NAGAURA, K2), K1/K2, China, the rest.
+  function rebPreset() {
+    const f = arcFacts(); const nat = String(f.nationality || '').toUpperCase(); const intake = txt(T('lblIntakeID')());
+    if (f.agent) return 'All Agents';
+    if (/^JAPAN/.test(nat)) return 'Japanese';
+    if (/(^|-)K[12]$/i.test(intake.trim())) return 'K1/K2 (Direct)';
+    if (/^CHINA\b/.test(nat)) return 'Chinese (Direct)';
+    return 'Non-Chinese (Direct)';
+  }
+  function rebSummary(text) {
+    const r = rebParse(text); const bits = [];
+    if (r.cat) bits.push(r.cat + (rebSame(r.comps, REB_TPL[r.cat]) ? '' : ' (adjusted)')); if (r.fam) bits.push('Family Fee ' + r.fam); if (r.ref) bits.push(r.ref + (r.refName ? ' (' + r.refName + ')' : ''));
+    if (r.what) bits.push(r.what); return bits.concat(r.kept).join(' · ');
+  }
+  function relabelOth3() { const l = oth3Label(); if (l && /^\s*Other\s*3\s*[*:]?\s*$/i.test(l.textContent || '')) l.textContent = 'Rebates'; }
+  function rebatesRow(m) {
+    const t = String(m.reb || '').trim(); const f = oth3(); const locked = !f || f.disabled || f.readOnly;
+    if (!f) return h('p', { class: 'iris-ci-reb iris-muted' }, 'Rebates: Iris can’t find AIMS’s Other 3 field, so the e-mail will say None.');
+    return h('p', { class: 'iris-ci-reb' }, h('span', { class: 'iris-ci-reb-l' }, 'Rebates: '), t ? rebSummary(t) : h('span', { class: 'iris-muted' }, 'not chosen yet'),
+      locked ? null : h('button', { type: 'button', class: 'iris-link iris-ci-reb-btn', 'aria-haspopup': 'dialog', onclick: () => openRebates(m) }, t ? 'Change' : 'Choose rebates'));
+  }
+  function openRebates(m) {
+    const f = oth3(); if (!f || f.disabled || f.readOnly) return;
+    const cur = rebParse(val(f)); const preset = rebPreset(); const cat = cur.cat || preset;
+    const radio = (name, value, label, checked, hint) => { const id = 'iris-reb-' + name.slice(9) + '-' + (value || 'none').replace(/[^A-Za-z0-9]+/g, '-');
+      const i = h('input', { type: 'radio', name: name, value: value, id: id }); i.checked = !!checked;
+      return h('label', { for: id, class: 'iris-reb-opt' }, i, h('span', {}, label, hint ? h('span', { class: 'iris-reb-hint' }, hint) : null)); };
+    const field = (name, label, value) => { const id = 'iris-reb-f-' + name.slice(9); const i = h('input', { type: 'text', name: name, id: id, maxlength: '80', autocomplete: 'off' }); i.value = value || '';
+      return h('label', { for: id, class: 'iris-reb-field' }, h('span', {}, label), i); };
+    const err = h('p', { class: 'iris-reb-err', role: 'alert', hidden: true });
+    const catSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Template (Pre-approved Rebate Table, 21 Sep 2026)'),
+      ...REB_CATS.map(c => radio('iris-reb-cat', c[0], c[0] + (c[0] === preset && !cur.cat ? ' (suggested)' : ''), c[0] === cat, c[1])));
+    const feeRows = REB_FEES.map(fe => { const id = 'iris-reb-fee-' + fe[0].replace(/\W+/g, '-');
+      const cb = h('input', { type: 'checkbox', name: 'iris-reb-fee', value: fe[0], id: id });
+      const sel = h('select', { name: 'iris-reb-feeval', 'data-fee': fe[0], 'aria-label': fe[0] + ' rebate' }, fe[1].map(v => h('option', { value: v }, v)));
+      return { fee: fe[0], cb: cb, sel: sel, el: h('div', { class: 'iris-reb-fee' }, h('label', { for: id, class: 'iris-reb-opt' }, cb, h('span', {}, fe[0])), sel) }; });
+    const setRows = (comps) => feeRows.forEach(x => { const v = comps[x.fee]; x.cb.checked = !!v; if (v) x.sel.value = v; });
+    setRows(cur.cat ? cur.comps : REB_TPL[cat] || {});
+    const feeSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Fees with a rebate (a template ticks its own; change any)'), ...feeRows.map(x => x.el));
+    catSet.addEventListener('change', (e) => { if (e.target && e.target.name === 'iris-reb-cat') setRows(REB_TPL[e.target.value] || {}); });
+    const famSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Family Fee Programme'),
+      ...[['', 'None'], ['2nd child', '2nd child (Tuition Fee 10% off)'], ['3rd child onwards', '3rd child onwards (Tuition Fee 15% off, Enrolment Fee rebate)']].map(x => radio('iris-reb-fam', x[0], x[1], cur.fam === x[0])));
+    const refName = field('iris-reb-refname', 'Referrer’s name', cur.refName), refSid = field('iris-reb-refsid', 'Referrer’s Student ID (Refer a Friend)', cur.refSid);
+    const refSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Referral'), ...REB_REFS.map(x => radio('iris-reb-ref', x[0], x[1], cur.ref === x[0])), refName, refSid);
+    const oth = h('input', { type: 'checkbox', name: 'iris-reb-other', id: 'iris-reb-other' }); oth.checked = !!cur.what;
+    const what = field('iris-reb-what', 'What (e.g. Term 1 tuition waived)', cur.what), who = field('iris-reb-who', 'Approved by', cur.who);
+    const othSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Other approved rebate'), h('label', { for: 'iris-reb-other', class: 'iris-reb-opt' }, oth, h('span', {}, 'Add one, with who approved it')), what, who);
+    const kept = cur.kept.length ? h('div', { class: 'iris-reb-set' }, h('p', { class: 'iris-reb-leg' }, 'Kept as written'), h('ul', {}, cur.kept.map(k => h('li', {}, k)))) : null;
+    const sync = () => { const rf = (d.querySelector('input[name="iris-reb-ref"]:checked') || {}).value || ''; refName.hidden = !rf; refSid.hidden = rf !== 'Refer a Friend'; what.hidden = who.hidden = !oth.checked; };
+    const save = () => {
+      const pick = (n) => (d.querySelector('input[name="' + n + '"]:checked') || {}).value || '';
+      const comps = {}; feeRows.forEach(x => { if (x.cb.checked) comps[x.fee] = x.sel.value; });
+      const r = { cat: pick('iris-reb-cat'), comps: comps, fam: pick('iris-reb-fam'), ref: pick('iris-reb-ref'), refName: '', refSid: '', what: '', who: '', kept: cur.kept };
+      if (r.ref) { r.refName = rebClean(refName.querySelector('input').value); if (r.ref === 'Refer a Friend') r.refSid = rebClean(refSid.querySelector('input').value).replace(/\D/g, ''); }
+      if (oth.checked) { r.what = rebClean(what.querySelector('input').value); r.who = rebClean(who.querySelector('input').value); }
+      const bad = !r.cat ? 'Choose a template (or No table category).' : r.ref && !r.refName ? 'Add the referrer’s name.' : oth.checked && (!r.what || !r.who) ? 'Add what the other rebate is and who approved it.' : '';
+      if (bad) { err.textContent = bad; err.hidden = false; return; }
+      const fNow = oth3(); if (!fNow || fNow.disabled || fNow.readOnly) { d.close(); d.remove(); return; }
+      const wasDirty = isDirty();
+      fNow.value = rebFormat(r); ['input', 'change'].forEach(n => fNow.dispatchEvent(new Event(n, { bubbles: true })));
+      d.close(); d.remove();
+      if (!wasDirty && !guardWhy()) doSave(false); else forceRender(); // as D102: save only when nothing else of Liang's is unsaved
+    };
+    const d = h('dialog', { class: 'iris-dlg iris-reb-dlg', 'aria-label': 'Rebates for ' + (m.name || m.appId) },
+      h('h2', {}, 'Rebates for ' + (m.name || m.appId)),
+      h('p', { class: 'iris-muted' }, 'Saved in AIMS (Rebates, on the Others tab). The e-mail to Finance lists them from the table.'),
+      catSet, feeSet, famSet, refSet, othSet, kept, err,
+      h('div', { class: 'iris-row iris-dlg-btns' }, h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { d.close(); d.remove(); } }, 'Cancel'),
+        h('button', { type: 'button', class: 'iris-btn iris-navy', onclick: save }, 'Save rebates')));
+    d.addEventListener('change', sync); d.addEventListener('close', () => { if (d.isConnected) d.remove(); });
+    document.body.append(d); sync(); d.showModal(); const c0 = d.querySelector('input[name="iris-reb-cat"]:checked'); if (c0) c0.focus();
   }
   // The family list on the applicant profile (Applicant ID page), read by header name. Signed out or changed markup: an empty list and why.
   async function readFamily(urid) {
@@ -3297,7 +3425,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const f = Object.assign({ step: 'contract', aims: location.hostname, appId: app, urid: urid, fullName: fullName, intake: txt(T('lblIntakeID')()),
       dob: isoDate(real(val(A('ASPxDateEdDOB_I')()))), approval: selText(T('cboApprStatus')()), conditions: val(T('txtOfferCond')()), template: selText(T('cboConfLetterDocTemplate')()),
       sponsor: picked(A('cboIsSponsor')()), media: picked(A('cboMktgMedia')()), aimsSid: val(A('txtStudID')()),
-      parentUrid: sel && /^URID\d+$/i.test(sel.value || '') ? sel.value : '', parentName: picked(pid), priEmail: val(A('txtPriEMail')()), priTel: val(A('txtPriTel')()), address: val(A('txtPriMAddr')()) }, arcFacts());
+      parentUrid: sel && /^URID\d+$/i.test(sel.value || '') ? sel.value : '', parentName: picked(pid), priEmail: val(A('txtPriEMail')()), priTel: val(A('txtPriTel')()), address: val(A('txtPriMAddr')()), rebates: val(oth3()) }, arcFacts());
     ciUi.busy = true; ciUi.note = null; forceRender();
     const post = (fam) => {
       ciUi.busy = false;
@@ -3803,7 +3931,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow', 'iris-apprec-tight', 'iris-form-fit', 'iris-form-stack'); appEls = null; }
   function dropPanel() { $$('#iris-list-panel').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; if (PAGE === 'app') dropApp(); }
   // Any failure falls back to AIMS as AIMS drew it.
-  function safeRender() { try { render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
+  function safeRender() { try { if (SITE.contract && APP_REC) relabelOth3(); render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
   // ---------- start ----------
   try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,.iris-sheet,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || APP_REC ? 'r1' : detectKind();
