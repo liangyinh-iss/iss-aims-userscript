@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.26.2
+// @version      1.27.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -33,6 +33,9 @@
    - D119: while AIMS's intake window (frmAppProgExt.aspx) is open, the record's Save, Submit, Approve, Reject and Apply for Programme
      wait. Closed by its Close button, AIMS's own refresh runs (never stopped by the "Leave site?" question). Closed any other way, the
      record is loaded fresh from its own address (a GET, never a re-post); with unsaved edits Liang chooses to reload. Nothing is written.
+   - D124 (Liang 13 Dec 2026): presses that wait on AIMS show a pressed state, a top bar after 0.4 s, a skeleton or veil for page changes and a
+     wait notice past 10 s. A second press of the same control while its request is open is dropped (it made duplicates); a field's own
+     AutoPostBack no longer raises the record's "Leave site?" question (the edits stay marked unsaved). Nothing else AIMS sends changes.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (top right, 60 s, close cross); every other alert, confirm and prompt is AIMS's own.
    - D122 (Liang 11 Dec 2026): Approve and Reject ask once in Iris's dialog; that press alone answers AIMS's own "Confirm to Approve/Reject
      Application?" yes (exact text, for that click only). The script starts at document-start only to swallow AIMS's printed
@@ -77,7 +80,176 @@
     const approvedHere = (d) => { try { const st = document.querySelector('select[id$="_cboApprStatus"]'), id = document.querySelector('input[id$="_txtAppID"]');
       const o = st && st.options[st.selectedIndex]; return !!o && /^approved$/i.test(o.text.trim()) && !!id && String(id.value || '').trim() === d.app; } catch (e) { return false; } };
     window.alert = function (msg) { if (arguments.length === 1 && typeof msg === 'string' && APPROVED_MSG.test(msg)) { const d = freshDecision(); if (d && d.verb === 'Approve' && d.app && approvedHere(d)) return undefined; } return earlyAlert.apply(window, arguments); }; }
+  // ---------- D124: loading feedback for every press that waits on AIMS (proposals/aims-loading-feedback.md) ----------
+  // A press is noted (trusted clicks, Enter, a changed field); only when AIMS is really asked (the page starts to leave, an
+  // UpdatePanel request begins, AIMS opens a window) does the pressed control show busy. AIMS's confirms, validators and the
+  // "Leave site?" question therefore show nothing. Nothing here changes what AIMS sends, except a second press of the control
+  // whose request is still open, which is dropped (E324). Every piece sits outside AIMS's form, so the restyle never rebuilds for it.
+  const busyUi = (() => {
+    const BAR_MS = 400, CHIP_MS = 10000, GIVEUP_MS = 60000, FILE_MS = 3000, PRESS_MS = 1500, POP_MAX_MS = 15000, NEAR_PX = 120; // NEAR_PX: how far the restyle may move a control it redraws on a press (Save moves 24 px)
+    const CTL = 'button,a[href],a[onclick],input[type=button],input[type=submit],input[type=image],[role=menuitem],[role=button],[role=tab],#iris-find';
+    const ID = { css: 'iris-busy-css', bar: 'iris-busy-bar', cover: 'iris-busy-cover', chip: 'iris-busy-chip', sp: 'iris-busy-sp', msg: 'iris-busy-msg' };
+    let press = null, cur = null, mo = null, raf = 0;
+    const el$ = (id) => document.getElementById(id);
+    const vis = (e) => { if (!e || !e.isConnected) return false; const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+    const word = (e) => { if (!e) return ''; if (e.tagName === 'SELECT' || (e.tagName === 'INPUT' && !/^(button|submit|image)$/i.test(e.type))) return '#' + (e.id || e.name || ''); return ((e.getAttribute('aria-label') || (e.tagName === 'INPUT' ? e.value || e.alt : e.textContent) || '').trim().split(/\s+/)[0] || '').toLowerCase(); };
+    const centre = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    const near = (e, ref) => { if (!e || e.tagName !== ref.tag || word(e) !== ref.word) return false; const c = centre(e); return Math.abs(c.x + scrollX - ref.x) + Math.abs(c.y + scrollY - ref.y) < NEAR_PX; };
+    const same = (e) => !!cur && (e === cur.el || (!cur.el.isConnected && near(e, cur)) || (cur.first !== cur.el && near(e, cur))); // the pressed control or the restyle's redraw of it, never a neighbour
+    function trigger(item) { // the control that opened a menu whose item was pressed (the menu closes on the press)
+      const m = item.closest('[role=menu]'); if (!m) return null;
+      const byId = m.id ? document.querySelector('[aria-controls="' + m.id + '"]') : null; if (byId) return byId;
+      const p = m.previousElementSibling; if (p && p.matches('button,[role=button]')) return p;
+      return (m.parentElement && m.parentElement.querySelector('button[aria-expanded="true"],button')) || null; }
+    function note(e) { if (!e || e.closest('#' + ID.chip + ',#' + ID.msg)) return; const c = centre(e); press = { el: e, t: Date.now(), tag: e.tagName, word: word(e), x: c.x + scrollX, y: c.y + scrollY, alt: e.matches('[role=menuitem]') ? trigger(e) : null };
+      // the press's own task ends after any confirm() AIMS asked in it (D117: confirm stays native), so a late answer still counts
+      const me = press; setTimeout(() => { me.settled = Date.now(); }, 0); }
+    function pressed() { // the visible control the person pressed, or its stand-in after the restyle redrew it
+      if (!press || (press.settled !== undefined && Date.now() - press.settled > PRESS_MS)) return null;
+      if (vis(press.el)) return press.el;
+      const s = Array.from(document.querySelectorAll(press.tag)).find(e => vis(e) && near(e, press)); if (s) return s;
+      return press.alt && vis(press.alt) ? press.alt : null; }
+    function css() {
+      if (el$(ID.css)) return;
+      const s = document.createElement('style'); s.id = ID.css;
+      s.textContent = '#iris-busy-bar{position:fixed;left:0;right:0;top:0;height:3px;z-index:2147483000;overflow:hidden;background:var(--tint-maroon,#f7edf1);pointer-events:none}'
+        + '#iris-busy-bar>i{position:absolute;top:0;bottom:0;left:-35%;width:35%;background:var(--iss-maroon,#8B1B3F);animation:iris-busy-bar 1.2s ease-in-out infinite}'
+        + '@keyframes iris-busy-bar{to{left:100%}}@keyframes iris-busy-spin{to{transform:rotate(360deg)}}@keyframes iris-busy-pulse{50%{opacity:.55}}'
+        + '#iris-busy-sp{position:fixed;z-index:2147483001;box-sizing:border-box;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;pointer-events:none;animation:iris-busy-spin .8s linear infinite}'
+        + '.iris-busy:is(button,input){cursor:progress!important;filter:brightness(.9)}'
+        + '#iris-busy-cover{position:fixed;top:0;right:0;bottom:0;z-index:1999;cursor:progress;background:rgba(250,247,245,.4)}'
+        + '#iris-busy-cover.iris-skel{background:var(--tint-warm,#faf7f5);padding:24px 32px;box-sizing:border-box;overflow:hidden}'
+        + '#iris-busy-cover .k{background:#ebe7e9;border-radius:8px;margin-bottom:10px;animation:iris-busy-pulse 1.6s ease-in-out infinite}'
+        + '#iris-busy-cover .g{display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);gap:20px}'
+        + '#iris-busy-chip,#iris-busy-msg{position:fixed;top:12px;right:16px;z-index:2147483000;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:6px 6px 6px 16px;background:#fff;border:1px solid var(--border-subtle,#e9e2e5);border-radius:999px;box-shadow:0 6px 24px rgba(35,55,70,.16);font:500 13px/20px var(--iss-font,"Montserrat","Segoe UI",system-ui,sans-serif);color:var(--iss-navy,#233746)}'
+        + '#iris-busy-chip button,#iris-busy-msg button{flex:none;border:0;background:none;padding:6px 10px;border-radius:999px;font:600 13px/20px var(--iss-font,"Montserrat",sans-serif);color:var(--iss-maroon,#8B1B3F);text-decoration:underline;cursor:pointer}'
+        + '#iris-busy-chip button:hover,#iris-busy-msg button:hover{background:var(--tint-maroon,#f7edf1)}'
+        + '@media (prefers-reduced-motion:reduce){#iris-busy-bar>i{animation:none;left:0;width:100%;opacity:.7}#iris-busy-sp{animation:none}#iris-busy-cover .k{animation:none}}'
+        + '@media print{#iris-busy-bar,#iris-busy-sp,#iris-busy-cover,#iris-busy-chip,#iris-busy-msg{display:none!important}}';
+      (document.head || document.documentElement).append(s); }
+    const add = (e) => { (document.body || document.documentElement).append(e); return e; };
+    const drop = (id) => { const e = el$(id); if (e) e.remove(); };
+    function place() { // the spinner follows its control (scrolling, the restyle moving it)
+      raf = 0; const sp = el$(ID.sp); if (!cur || !sp) return;
+      if (!cur.el.isConnected) { const s = Array.from(document.querySelectorAll(cur.tag)).find(e => vis(e) && near(e, cur)); if (s) mark(s); }
+      const r = cur.el.getBoundingClientRect(); const link = cur.el.tagName === 'A' || cur.el.matches('.iris-link,.iris-back,[role=menuitem]');
+      let x = r.left + 7, y = r.top + r.height / 2 - 7;
+      const padL = parseFloat(getComputedStyle(cur.el).paddingLeft) || 0;
+      if (link) x = r.width > 150 ? r.right - 24 : r.right + 4; else if (/^(SELECT|INPUT)$/.test(cur.el.tagName) && word(cur.el).charAt(0) === '#') x = r.right - 36; else if (r.width < 56) x = r.left + r.width / 2 - 7; else if (padL >= 22) x = r.left + (padL - 14) / 2; else x = r.right + 6; // never over the label
+      sp.style.left = x + 'px'; sp.style.top = y + 'px'; sp.style.display = vis(cur.el) && !(cur.covered && !cur.el.closest('#iris-nav')) ? '' : 'none'; // under the skeleton or veil the bar speaks for it
+      raf = requestAnimationFrame(place); }
+    function mark(e) {
+      if (cur.el && cur.el !== e) { cur.el.removeAttribute('aria-busy'); cur.el.classList.remove('iris-busy'); }
+      cur.el = e; if (!cur.first) cur.first = e; const c = centre(e); cur.x = c.x + scrollX; cur.y = c.y + scrollY;
+      e.setAttribute('aria-busy', 'true'); e.classList.add('iris-busy');
+      let sp = el$(ID.sp); if (!sp) { sp = add(document.createElement('span')); sp.id = ID.sp; sp.setAttribute('aria-hidden', 'true'); }
+      sp.style.color = getComputedStyle(e).color; if (!raf) raf = requestAnimationFrame(place); }
+    function navRight() { const n = el$('iris-nav'); if (!n || !vis(n)) return 0; const r = n.getBoundingClientRect(); return r.left < 1 && r.right < innerWidth / 2 ? r.right : 0; }
+    function cover(goes) {
+      const c = document.createElement('div'); c.id = ID.cover; c.style.left = navRight() + 'px';
+      if (goes) {
+        c.className = 'iris-skel'; c.setAttribute('aria-hidden', 'true');
+        const k = (h, w) => '<div class="k" style="height:' + h + 'px' + (w ? ';width:' + w : '') + '"></div>';
+        c.innerHTML = goes === 'record'
+          ? k(56) + '<div class="g"><div>' + k(300) + k(120) + '</div><div>' + Array(9).fill(k(34)).join('') + '</div></div>'
+          : k(30, '260px') + k(40, '72%') + '<div style="height:8px"></div>' + Array(10).fill(k(36)).join('');
+      }
+      const a = document.activeElement; if (a && a !== document.body && !a.closest('#iris-nav')) try { a.blur(); } catch (x) { /* ok */ }
+      add(c); }
+    function showBar() {
+      if (!cur) return; css();
+      if (!el$(ID.bar)) { const b = document.createElement('div'); b.id = ID.bar; b.setAttribute('role', 'progressbar'); b.setAttribute('aria-label', 'AIMS is loading'); b.append(document.createElement('i')); add(b); }
+      if (cur.kind === 'A' && !el$(ID.cover)) { cover(cur.goes); cur.covered = true; const f = document.forms[0]; if (f && !f.contains(el$('iris-nav')) && !f.inert) { f.inert = true; cur.inert = f; } } }
+    function chip() {
+      if (!cur) return; drop(ID.chip);
+      const t = document.createElement('span'); const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Stop waiting';
+      b.addEventListener('click', () => end());
+      const c = document.createElement('div'); c.id = ID.chip; c.setAttribute('role', 'status'); c.append(t, b); add(c);
+      const tick = () => { if (cur) t.textContent = 'Still waiting for AIMS · ' + Math.floor((Date.now() - cur.t0) / 1000) + ' s'; };
+      tick(); cur.iv = setInterval(tick, 1000); }
+    function giveUp() {
+      end(); css(); drop(ID.msg);
+      const m = document.createElement('div'); m.id = ID.msg; m.setAttribute('role', 'alert');
+      const t = document.createElement('span'); t.textContent = 'AIMS didn’t answer. Press again or refresh';
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Dismiss'; b.addEventListener('click', () => drop(ID.msg));
+      m.append(t, b); add(m); }
+    function end() {
+      if (!cur) return; const c = cur; cur = null;
+      c.timers.forEach(clearTimeout); clearInterval(c.iv); if (raf) cancelAnimationFrame(raf); raf = 0;
+      if (c.el) { c.el.removeAttribute('aria-busy'); c.el.classList.remove('iris-busy'); }
+      if (c.navWas !== undefined) { const nav = el$('iris-nav'); if (nav) nav.querySelectorAll('[aria-current=page]').forEach(a => a.removeAttribute('aria-current')); if (c.navWas) c.navWas.setAttribute('aria-current', 'page'); }
+      if (c.inert) c.inert.inert = false;
+      [ID.bar, ID.sp, ID.cover, ID.chip].forEach(drop); }
+    function goesFor(e) { // the layout a page change leads to, when it is known (L4)
+      if (e.dataset && e.dataset.irisGoes) return e.dataset.irisGoes;
+      if (!e.closest('#iris-nav')) return null;
+      let a = e.tagName === 'A' ? e : null;
+      if (!a && e.id === 'iris-find') a = Array.from(document.querySelectorAll('#iris-nav .iris-find-results a[href], #iris-nav [role=listbox] a[href]')).find(vis) || null;
+      if (!a) return e.id === 'iris-find' ? 'find' : null;
+      let p = ''; try { p = new URL(a.href, location.href).pathname; } catch (x) { return null; }
+      if (/ACA\.aspx$/i.test(p)) return 'record';
+      if (/home/i.test(p)) return null;
+      return /search|mgt|list/i.test(p) ? 'find' : null; }
+    function begin(kind) {
+      const e = pressed(); if (!e) return false;
+      end(); drop(ID.msg); css();
+      cur = { kind, t0: Date.now(), tag: e.tagName, word: word(e), el: null, timers: [], goes: kind === 'A' ? goesFor(e) : null };
+      mark(e);
+      if (kind === 'A' && e.closest('#iris-nav') && e.tagName === 'A') {
+        const nav = el$('iris-nav'); cur.navWas = nav.querySelector('a[aria-current=page]') || null;
+        nav.querySelectorAll('[aria-current=page]').forEach(a => a.removeAttribute('aria-current')); e.setAttribute('aria-current', 'page'); }
+      if (kind === 'A2') cur.timers.push(setTimeout(end, FILE_MS));
+      else if (kind !== 'D') cur.timers.push(setTimeout(showBar, BAR_MS), setTimeout(chip, CHIP_MS), setTimeout(giveUp, GIVEUP_MS));
+      return true; }
+    const FILE_RE = /\bprint\b|export|download|excel/i; // controls AIMS answers with a file (the page stays): Print only, Save and Print, Print Application Form, exports
+    const fileLike = (e) => [e, press && press.el].some(x => x && (FILE_RE.test((x.textContent || x.value || x.getAttribute('aria-label') || '').trim()) || FILE_RE.test(x.id || '')));
+    // the repeat lock (L5) and the presses, before any other handler of the page (window, capture)
+    window.addEventListener('click', (e) => {
+      if (!e.isTrusted) return; const t = e.target && e.target.closest ? e.target.closest(CTL) : null; if (!t) return;
+      if (same(t)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      note(t); }, true);
+    window.addEventListener('keydown', (e) => {
+      if (cur && cur.covered && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(F\d+|Escape|Tab|Shift|Control|Alt|Meta)$/.test(e.key) && !(e.target && e.target.closest && e.target.closest('#' + ID.chip + ',#' + ID.msg + ',#iris-nav'))) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (e.key !== 'Enter' || !e.isTrusted) return; const t = e.target && e.target.closest ? (e.target.closest(CTL) || (/^(INPUT|SELECT)$/.test(e.target.tagName) ? e.target : null)) : null; if (!t) return;
+      if (same(t)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      note(t); }, true);
+    window.addEventListener('change', (e) => { const t = e.target; if (t && /^(SELECT|INPUT)$/.test(t.tagName)) note(t); }, true); // any change: busy follows only if AIMS then posts
+    // AIMS opens a window (D): the opener's control is busy until AIMS's page is drawn there; the blank window says so (L6)
+    const nativeOpen = window.open;
+    window.open = function (url) {
+      const w = nativeOpen.apply(this, arguments);
+      try {
+        let u = null; try { u = url ? new URL(String(url), location.href) : null; } catch (x) { u = null; }
+        if (w && u && u.origin === location.origin && w.location.href === 'about:blank' && begin('D')) {
+          const d = w.document, m = d.createElement('div'), sp = d.createElement('span'), st = d.createElement('style');
+          st.textContent = '@keyframes s{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){span{animation:none!important}}';
+          sp.setAttribute('style', 'width:16px;height:16px;border-radius:50%;border:2px solid #8B1B3F;border-right-color:transparent;animation:s .8s linear infinite');
+          m.append(sp, 'Loading from AIMS…'); (d.head || d.documentElement).append(st);
+          m.setAttribute('style', 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;font:500 15px Montserrat,"Segoe UI",system-ui,sans-serif;color:#233746;background:#faf7f5');
+          (d.body || d.documentElement).append(m);
+          const me = cur, t0 = Date.now();
+          const poll = () => { if (cur !== me) return; let done = Date.now() - t0 > POP_MAX_MS; try { done = done || w.closed || (w.location.href !== 'about:blank' && w.document.readyState !== 'loading'); } catch (x) { done = true; }
+            if (done && Date.now() - t0 >= 300) end(); else me.timers[0] = setTimeout(poll, 100); };
+          me.timers = [0]; poll(); }
+      } catch (x) { /* the window is not ours to read */ }
+      return w; };
+    function late() { // after main(): its "Leave site?" handler is registered before this one
+      window.addEventListener('beforeunload', (e) => {
+        if (e.defaultPrevented || (typeof e.returnValue === 'string' && e.returnValue !== '')) return; // the browser asks "Leave site?" first
+        const p = pressed(); if (!p) return; begin(fileLike(p) ? 'A2' : 'A'); });
+      window.addEventListener('pageshow', (e) => { if (e.persisted) { end(); drop(ID.msg); } });
+      try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) { const prm = Sys.WebForms.PageRequestManager.getInstance();
+        prm.add_beginRequest(() => { if (press) press.async = true; begin('B'); }); prm.add_endRequest(() => { if (cur && cur.kind === 'B') end(); }); } } catch (x) { /* no async postbacks */ }
+    }
+    // D124 (E328): a changed field that AIMS posts at once (AutoPostBack: ID Type, FIN, Passport No.) redraws this same record with
+    // every typed value, so the record's "Leave site?" question is not for it
+    const fieldPost = () => { if (!press || press.async || Date.now() - press.t >= PRESS_MS || !/^(SELECT|INPUT)$/.test(press.tag) || !/__doPostBack/.test(press.el.getAttribute('onchange') || '')) return false;
+      const f = document.forms[0], t = f && f.elements.namedItem('__EVENTTARGET'); return !!t && !!press.el.name && t.value === press.el.name; }; // only that field's own full post
+    return { late, fieldPost };
+  })();
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', main, { once: true }); else main();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', busyUi.late, { once: true }); else busyUi.late();
   function main() {
   const root = document.documentElement; root.setAttribute('data-iss-restyle', '1');
 
@@ -126,6 +298,7 @@
     return b;
   }
   function link(label, onclick) { return h('button', { type: 'button', class: 'iris-link', onclick }, label); }
+  const goRec = (b) => { b.setAttribute('data-iris-goes', 'record'); return b; }; // D124: opens a record (skeleton while AIMS loads it)
   // A LinkButton that ASP.NET switched off is an <a disabled="disabled">, which has no .disabled property
   const isOff = (el) => !!el && (el.disabled === true || el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true');
   let warned = false;
@@ -1019,7 +1192,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
           const open = (r) => () => { const a = document.getElementById(r.linkId); if (a) a.click(); };
           const tb = h('tbody');
           rows.forEach(r => tb.append(h('tr', {},
-            h('td', {}, link(r.name || r.id, open(r)), h('div', { class: 'iris-muted' }, r.id)),
+            h('td', {}, goRec(link(r.name || r.id, open(r))), h('div', { class: 'iris-muted' }, r.id)),
             h('td', {}, r.intake),
             h('td', {}, r.sid ? r.sid : h('span', { class: 'iris-badge iris-orange' }, 'Not assigned')),
             h('td', {}, niceDate(r.date)),
@@ -2117,12 +2290,12 @@ body.iris-apprec .iris-tab-card.iris-c-hide{display:none!important}
         const open = (r) => () => { const a = document.getElementById(r.linkId); if (a) a.click(); };
         const tb = h('tbody');
         rows.forEach(r => tb.append(h('tr', {},
-          h('td', {}, link(r.name || r.appId, open(r)), h('div', { class: 'iris-muted' }, r.appId)),
+          h('td', {}, goRec(link(r.name || r.appId, open(r))), h('div', { class: 'iris-muted' }, r.appId)),
           h('td', {}, r.intake, ' ', r.cond ? h('span', { class: 'iris-badge iris-orange' }, 'Conditional') : null),
           h('td', {}, r.mode),
           h('td', {}, niceDate(r.date)),
           h('td', {}, cur.id === 'unsorted' ? h('div', { class: 'iris-muted' }, [r.appr, r.conf, r.status].filter(Boolean).join(' · ')) : null,
-            h('button', { type: 'button', class: 'iris-btn iris-sec', onclick: open(r) }, cur.verb)))));
+            h('button', { type: 'button', class: 'iris-btn iris-sec', 'data-iris-goes': 'record', onclick: open(r) }, cur.verb)))));
         panel.append(h('table', { class: 'iris-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Applicant'), h('th', {}, 'Intake'), h('th', {}, 'Came in by'), h('th', {}, 'App date'), h('th', {}, 'Next step'))), tb));
       }
       const n = m.rows.length;
@@ -3227,7 +3400,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function topEl(m) {
     const backWhy = offWhy(A('BnBackT')()); const acts = actionsEl(m);
     return h('div', { class: 'iris-pf-top' },
-      h('button', { type: 'button', class: 'iris-back', disabled: backWhy ? true : null, title: backWhy, onclick: guardedDiscard(A('BnBackT'), 'Back') }, BACK_LABEL), acts);
+      h('button', { type: 'button', class: 'iris-back', 'data-iris-goes': 'find', disabled: backWhy ? true : null, title: backWhy, onclick: guardedDiscard(A('BnBackT'), 'Back') }, BACK_LABEL), acts);
   }
   function footEl(m) {
     const why = guardWhy() || offWhy(A('BnSaveT')());
@@ -3645,7 +3818,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
       later(); }, true));
     document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && SAVE_ID.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar')) { armBase(); } }, true);
     // D118/D119: never stop AIMS's own refresh of the record (it keeps typed values); only a real move away asks
-    window.addEventListener('beforeunload', (e) => { if (isDirty() && !intake.leaving) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', (e) => { if (!isDirty() || intake.leaving) return; if (busyUi.fieldPost()) { keepUnsaved(); return; } e.preventDefault(); e.returnValue = ''; }); // D124 (E328): a field's own postback (ID Type, FIN) redraws this record with the typed values: no question, and the edits stay marked unsaved (as after AIMS's refresh, D119)
     setTimeout(() => { if (!touched) { baseSnap = baseWithKept(); forceRender(); } else { try { sessionStorage.removeItem(KEPT_KEY); } catch (e) { /* ok */ } } }, 1500);
   }
   let timer = null;
