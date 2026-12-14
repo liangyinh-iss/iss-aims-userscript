@@ -1894,12 +1894,12 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-ci h3{margin:0 0 2px;font:700 14px/20px var(--iss-font);color:var(--iss-navy)}
 .iris-ci .iris-btn{margin:8px 0 0}
 .iris-ci .iris-link{margin-left:0;padding-left:0}
-.iris-ci-reb{margin:6px 0 0;font-size:14px;line-height:20px}.iris-ci-reb-l{font-weight:600}.iris-ci .iris-ci-reb-btn{margin-left:8px}
+.iris-ci-reb{margin:6px 0 0;font-size:14px;line-height:20px}.iris-ci-reb-l{font-weight:600}.iris-ci .iris-ci-reb-btn{margin:0 0 0 8px;padding:0;display:inline}
 .iris-reb-dlg{max-width:min(560px,94vw);max-height:90vh;overflow:auto}.iris-reb-set{border:0;margin:0 0 14px;padding:0;min-width:0}.iris-reb-set legend,.iris-reb-leg{padding:0;margin:0 0 4px;font:600 13px/20px var(--iss-font);color:var(--text-muted,#6b6b6b)}
 .iris-reb-opt{display:flex;gap:8px;align-items:flex-start;margin:3px 0;font-size:14px;line-height:20px;cursor:pointer}.iris-reb-opt input{width:16px;height:16px;margin:2px 0 0;flex:none}.iris-reb-hint{display:block;font-size:13px;color:var(--text-muted,#6b6b6b)}
 .iris-reb-field{display:grid;gap:2px;margin:6px 0 0 24px;font-size:13px}.iris-reb-field[hidden]{display:none}.iris-reb-field input{font:400 14px/20px var(--iss-font);padding:6px 8px;border:1px solid var(--field-border,#8a7d84);border-radius:8px;max-width:340px}
 .iris-reb-err{color:#a4262c;font-weight:600}
-.iris-reb-fee{display:flex;gap:12px;align-items:center;justify-content:space-between;max-width:420px}.iris-reb-fee select{font:400 14px/20px var(--iss-font);padding:4px 6px;border:1px solid var(--field-border,#8a7d84);border-radius:8px}
+.iris-reb-fee{display:grid;grid-template-columns:minmax(0,200px) minmax(0,180px);gap:12px;align-items:center;margin:2px 0}.iris-reb-fee .iris-reb-opt{margin:0}.iris-reb-fee select{width:100%;font:400 14px/20px var(--iss-font);padding:4px 6px;border:1px solid var(--field-border,#8a7d84);border-radius:8px}
 .iris-rp-foot .iris-unsaved{margin:0 0 10px}
 .iris-rp .iris-btn{height:40px}
 .iris-neu{background:#fff;color:var(--iss-navy);border-color:var(--field-border,#8a7d84)}
