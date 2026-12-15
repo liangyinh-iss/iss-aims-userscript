@@ -1075,10 +1075,12 @@ var NOTES_TRIES = 3, NOTES_LEASE_MS = 8 * 60000, NOTES_EVERY_MIN = 5, NOTES_RUN_
 var NOTES_MAX_BYTES = 22 * 1024 * 1024; // file bytes per request: base64 makes it about 29 MB, under the API's 32 MB (E230)
 var IMAGE_MAX_BYTES = 5 * 1024 * 1024;   // the API's limit for one image (E229)
 var NOTES_HANDLER = 'notesTick';
-var W_WRITING_ = 'Iris is writing these notes. They appear here within about 10 minutes.';
+var W_WRITING_ = 'Admissions notes are being written. They appear here within about 10 minutes.'; // D134: no tool named in the ARC
+var W_WRITING_OLD_ = 'Iris is writing these notes. They appear here within about 10 minutes.'; // ARCs made before D134
+var WRITING_PROBE_ = 'They appear here within about 10 minutes', FAIL_PROBE_ = 'Press Open in AIMS to try again, or write them yourself';
 var W_NODOCS_ = 'No documents in the Drive folder yet. Notes are written after Open in AIMS files the family’s documents.';
-function wFail_(why) { return 'Iris couldn’t write these notes (' + why + '). Press Open in AIMS to try again, or write them yourself.'; }
-var W_FAIL_RE_ = /^Iris couldn[’']t write these notes \((.+)\)\. Press Open in AIMS to try again, or write them yourself\.$/;
+function wFail_(why) { return 'Admissions notes not written (' + why + '). Press Open in AIMS to try again, or write them yourself.'; }
+var W_FAIL_RE_ = /^(?:Admissions notes not written|Iris couldn[’']t write these notes) \((.+)\)\. Press Open in AIMS to try again, or write them yourself\.$/; // D134: the old text too
 var NO_KEY_ = 'the API key isn’t set up';
 var MEDICAL_RE_ = /category (Medical Report|Relevant medical, psychoeducation)/i;
 // D111 (live): a file added to Drive by hand has no AIMS category, so its name is checked; a medical scan with a plain name still goes
@@ -1103,7 +1105,7 @@ function irisCell_(ss, probe, test) {
 // D114: the notes and current-grade cells by the named ranges both templates carry (they move with inserted rows); null when absent
 var NOTES_RANGE_ = 'admissions_notes', GRADE_RANGE_ = 'current_grade';
 function namedCell_(ss, name) { try { var r = ss.getRangeByName(name); return r ? r.getCell(1, 1) : null; } catch (e) { return null; } }
-var isWriting_ = function (v) { return v === W_WRITING_; };
+var isWriting_ = function (v) { return v === W_WRITING_ || v === W_WRITING_OLD_; };
 var isNoDocs_ = function (v) { return v === W_NODOCS_; };
 var isFail_ = function (v) { return W_FAIL_RE_.test(v); };
 
@@ -1138,10 +1140,10 @@ function requeueNotes_(p, folder) {
     var arcs = arcsIn_(folder); if (arcs.length !== 1) return;
     var arcId = arcs[0].getId(), info = readJson_('arc:' + arcId); if (!info || info.folder !== folder.getId()) return; // E242: made before D109
     var ss = SpreadsheetApp.openById(arcId);
-    var cell = irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_) || irisCell_(ss, 'write these notes', isFail_);
+    var cell = irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_) || irisCell_(ss, FAIL_PROBE_, isFail_);
     if (cell && !backgroundState_().on) { cell.setValue(wFail_('background notes are off; turn them on on the access check page')); log_(p, 'notes:background-off'); return; } // review S6
     if (cell) { cell.setValue(W_WRITING_); queueJob_(arcId); log_(p, 'notes:queued-after-open'); return; }
-    if (!props_().getProperty('job:' + arcId) && irisCell_(ss, 'Iris is writing these notes', isWriting_)) { queueJob_(arcId); log_(p, 'notes:requeued'); }
+    if (!props_().getProperty('job:' + arcId) && irisCell_(ss, WRITING_PROBE_, isWriting_)) { queueJob_(arcId); log_(p, 'notes:requeued'); }
   } catch (err) { log_(p, 'notes:requeue-failed', err); }
 }
 
@@ -1195,31 +1197,31 @@ function docBlocks_(plan) {
       if (/^application\/vnd\.google-apps\./.test(mime)) { blob = f.getAs('application/pdf'); type = 'application/pdf'; }
       else {
         blob = f.getBlob(); var raw = blob.getBytes();
-        if (!raw.length) { no(f, 'is empty, so Iris didn’t send it'); return; }
+        if (!raw.length) { no(f, 'is empty, so it could not be opened; the family should upload it again'); return; }
         type = sniff_(raw) || mime.split(';')[0];
         if (/officedocument|msword|ms-excel|ms-powerpoint|opendocument/i.test(type)) {
-          try { blob = f.getAs('application/pdf'); type = 'application/pdf'; } catch (e) { no(f, 'is a Word, Excel or similar file Iris couldn’t turn into a PDF'); return; }
+          try { blob = f.getAs('application/pdf'); type = 'application/pdf'; } catch (e) { no(f, 'could not be opened; a fresh copy is needed'); return; }
         } else if (type === 'application/pdf') {
-          if (encrypted_(raw)) { no(f, 'is password-protected, so Iris couldn’t read it'); return; }
+          if (encrypted_(raw)) { no(f, 'is password-protected and could not be opened; an unlocked copy is needed'); return; }
         } else if (IMAGE_TYPES_[type]) {
-          if (raw.length > IMAGE_MAX_BYTES) { try { blob = blob.getAs('application/pdf'); type = 'application/pdf'; } catch (e) { no(f, 'is a photo too large to send'); return; } }
+          if (raw.length > IMAGE_MAX_BYTES) { try { blob = blob.getAs('application/pdf'); type = 'application/pdf'; } catch (e) { no(f, 'is a photo too large to be opened; a smaller copy or a PDF is needed'); return; } }
         } else if (/^image\//.test(type)) { // HEIC, TIFF, BMP: through Drive's conversion when it can
           try { blob = blob.getAs('image/jpeg'); type = 'image/jpeg'; if (blob.getBytes().length > IMAGE_MAX_BYTES) { blob = blob.getAs('application/pdf'); type = 'application/pdf'; } }
-          catch (e) { no(f, 'is a photo type Iris can’t read (' + (type.split('/')[1] || 'image').toUpperCase() + ')'); return; }
-        } else { no(f, 'is a file type Iris can’t read (' + (mime || 'unknown') + ')'); return; }
+          catch (e) { no(f, 'is a ' + (type.split('/')[1] || 'image').toUpperCase() + ' photo that could not be opened; a PDF or JPEG copy is needed'); return; }
+        } else { no(f, 'is in a format that could not be opened; a PDF copy is needed'); return; }
       }
       var bytes = blob.getBytes();
-      if (!bytes.length) { no(f, 'is empty, so Iris didn’t send it'); return; }
+      if (!bytes.length) { no(f, 'is empty, so it could not be opened; the family should upload it again'); return; }
       var digest = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes));
       if (seen[digest]) return; // E244: the same file twice is read once
-      if (total + bytes.length > NOTES_MAX_BYTES) { no(f, 'was left out: the documents were too large to send together'); return; }
+      if (total + bytes.length > NOTES_MAX_BYTES) { no(f, 'is not covered in these notes; please see it in the application folder'); return; }
       seen[digest] = 1; total += bytes.length;
       var data = Utilities.base64Encode(bytes);
       out.files.push(name);
       out.blocks.push({ type: 'text', text: 'File: ' + name });
       out.blocks.push(type === 'application/pdf' ? { type: 'document', title: name.slice(0, 200), source: { type: 'base64', media_type: 'application/pdf', data: data } }
         : { type: 'image', source: { type: 'base64', media_type: type, data: data } });
-    } catch (err) { no(f, 'couldn’t be read from Drive'); }
+    } catch (err) { no(f, 'could not be opened; a fresh copy is needed'); }
   });
   return out;
 }
@@ -1242,9 +1244,17 @@ var NOTES_SYSTEM_ = [
   'so they need where the child has studied, which reports exist for the two grades below the applying grade, and what is missing or worth checking.',
   'The admissions officer reviews and edits the notes before anyone else sees them.',
   '',
+  'Voice (D134): every sentence you write goes into the notes as if the admissions officer wrote it. The programme head and the Deputy CEO',
+  'do not know how the notes were prepared, so never mention software, AI, a model, a tool or yourself; write in the third person and never',
+  'use "I", "me" or "we". Never write "the facts", "the details provided", "the documents provided" or "the documents below", and never say',
+  'what was or was not sent to you. Call the application record "AIMS" (the readers know it), for example "AIMS gives the start date as".',
+  'Call the documents "the documents" or by what they are, and the case folder "the application folder".',
+  'Write each sentence as an officer who had read the folder by hand would write it. When something is absent, say what AIMS or the',
+  'documents do not show (for example "AIMS lists no earlier school"), not what you were or were not given.',
+  '',
   'How to read the documents:',
   '- Classify each document by what it is, not by its file name or folder. A file named "transfer form" may be a report card.',
-  '- Decide whether each document belongs to the applicant named in the facts. A sibling\'s or another child\'s document is other_child true.',
+  '- Decide whether each document belongs to the applicant named in AIMS. A sibling\'s or another child\'s document is other_child true.',
   '- reports: one entry per distinct report or transcript of the applicant: the school as written on the report, plus its English name in',
   '  brackets if it is written in another language; the report\'s own title; its period as written (term, semester, year); and grades: the grade',
   '  or grades it covers, as "K1", "K2" or "1" to "12" in the school\'s own numbering when it maps clearly, else the label the school uses (for',
@@ -1259,7 +1269,7 @@ var NOTES_SYSTEM_ = [
   '  documents, a pass or passport that expires before the start date, a report that seems incomplete. Leave it empty when nothing needs checking.',
   '  Do not describe medical, psychological or learning-support content; at most say that such a report exists.',
   '- english (D121): your best guess whether English is the child\'s native language, for the admissions officer and the EAL team (a screener',
-  '  decides later). Reason from the language answers the family gave on the application form, which the facts carry; the documents may',
+  '  decides later). Reason from the answers the family gave in the language section of the application form (given below); the documents may',
   '  support or question them. What weighs most is the language or languages used at home and learnt first; then the language of',
   '  schooling and how many years of it; then any EAL or ESL support received; the family\'s own description of proficiency supports but can',
   '  over- or under-state. A child who has had English and another language at home from the start is never "native": say "unclear" or',
@@ -1268,9 +1278,10 @@ var NOTES_SYSTEM_ = [
   '  point in different directions, at any age, say "unclear" and name the conflict. Never judge',
   '  from nationality, passport, the child\'s or family\'s name, country of residence, or the language a school\'s name suggests.',
   '  reasons: one to three short sentences, each quoting what the answers or documents say (AIMS codes such as LANG-ENG or EN mean',
-  '  English). When the facts say there are no language answers, still fill english, but the outcome will not be shown.',
+  '  English). When the family did not complete the language section, still fill english (the outcome will not be shown) and say nothing',
+  '  about that in comments or flags.',
   '  Do not repeat medical, psychological or learning-support detail from the answers.',
-  'Use British English. Write nothing that is not in the documents or the facts.'
+  'Use British English. Write nothing that is not in the documents or in AIMS.'
 ].join('\n');
 function notesSchema_(kinds) {
   var str = { type: 'string' };
@@ -1289,37 +1300,66 @@ function askClaude_(key, content, expected) {
     system: NOTES_SYSTEM_, messages: [{ role: 'user', content: content }] };
   var r;
   try { r = UrlFetchApp.fetch(CLAUDE_URL_, { method: 'post', contentType: 'application/json', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21' }, payload: JSON.stringify(body), muteHttpExceptions: true }); }
-  catch (err) { return { retry: true, why: 'Claude didn’t answer', kind: /timeout/i.test(String(err && err.message)) ? 'timeout' : 'unreachable' }; }
+  catch (err) { return { retry: true, why: 'the service did not respond in time', kind: /timeout/i.test(String(err && err.message)) ? 'timeout' : 'unreachable' }; }
   var code = r.getResponseCode(), j = null; try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
   var msg = j && j.error && j.error.message ? String(j.error.message) : '';
   if (code === 401 || code === 403) return { fail: true, why: NO_KEY_, kind: 'auth' };
   if (code === 413) return { fail: true, why: 'the documents were too large to send', kind: '413' };
-  if (code === 429) return { retry: true, why: 'Claude’s rate limit was reached', kind: '429' };
-  if (code === 400 && /credit balance/i.test(msg)) return { retry: true, why: 'the Claude account is out of credit', kind: 'credit' };
-  if (code >= 500) return { retry: true, why: 'Claude was busy', kind: String(code) };
-  if (code === 400) return { fail: true, why: 'Claude couldn’t take these documents', kind: '400' };
-  if (code !== 200 || !j) return { retry: true, why: 'Claude returned an error', kind: String(code) };
-  if (j.stop_reason === 'refusal') return { retry: true, why: 'Claude declined to read the documents', kind: 'refusal' };
-  if (j.stop_reason === 'max_tokens') return { fail: true, why: 'Claude’s answer was too long', kind: 'max-tokens' };
+  if (code === 429) return { retry: true, why: 'too many requests at once', kind: '429' };
+  if (code === 400 && /credit balance/i.test(msg)) return { retry: true, why: 'the API account is out of credit', kind: 'credit' };
+  if (code >= 500) return { retry: true, why: 'the service was busy', kind: String(code) };
+  if (code === 400) return { fail: true, why: 'the documents could not be processed (error 400)', kind: '400' };
+  if (code !== 200 || !j) return { retry: true, why: 'the service returned an error', kind: String(code) };
+  if (j.stop_reason === 'refusal') return { retry: true, why: 'the documents could not be processed', kind: 'refusal' };
+  if (j.stop_reason === 'max_tokens') return { fail: true, why: 'the documents were too long to summarise in one go', kind: 'max-tokens' };
   var text = (j.content || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text; }).join('');
   try { var a = JSON.parse(text); if (a && typeof a === 'object') return { answer: a }; } catch (e) { /* below */ }
-  return { retry: true, why: 'Claude’s answer couldn’t be read', kind: 'parse' };
+  return { retry: true, why: 'the result came back incomplete', kind: 'parse' };
 }
 
 // ---- the note, rendered by code from Claude's answer (R4 shape; C12) ----
 var normKey_ = function (s) { return String(s || '').toLowerCase().replace(/[’'`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
 function gradeKey_(g) { var s = String(g || '').trim().toUpperCase().replace(/^(GRADE|GR\.?|G|YEAR|YR)\s*/, ''); return /^\d+$/.test(s) ? String(Number(s)) : s; }
 function gradeLabel_(n) { return n === 0 ? 'K2' : n === -1 ? 'K1' : 'Grade ' + n; }
-function renderNote_(ans, info, expected, notSent, medical) {
-  var out = [], other = [], flags = (ans.flags || []).map(String).filter(Boolean);
+// D134: the notes read as Liang's own: "the facts" becomes AIMS; a sentence naming Iris, Claude or AI is dropped
+var LEAK_RE_ = /\b(Iris|Claude|Anthropic|LLM|language model|chatbot)\b/i, LEAK_AI_RE_ = /\bAI\b/;
+// a remark that the input lacked language answers says nothing to the reader
+var NO_ANSWERS_RE_ = /\bno language answers\b|\b(there (are|were|is)|carr(y|ies)|give|gives|has|have|contains?|holds?) no answers\b|\bno answers\b.{0,60}\b(language|application form)\b/i;
+var AIMS_VERB_ = { carry: 'lists', give: 'gives', show: 'shows', say: 'says', list: 'lists', state: 'states', record: 'records', have: 'has', do: 'does', are: 'is', were: 'was', 'don’t': 'doesn’t', "don't": "doesn't", 'do not': 'does not', mention: 'mentions', indicate: 'indicates', contain: 'contains', note: 'notes', confirm: 'confirms', suggest: 'suggests' };
+var applicantName_ = ''; // set by renderNote_: words of the applicant's own name never count as a leak (Iris Tan, Ai Ling)
+var WORDS_ = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+function plain_(s) {
+  s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  var probe = s; applicantName_.split(/[^A-Za-z]+/).filter(function (w) { return w.length > 1; }).forEach(function (w) { probe = probe.replace(new RegExp('\\b' + w + '\\b', 'gi'), ''); });
+  if (LEAK_RE_.test(probe) || LEAK_AI_RE_.test(probe) || NO_ANSWERS_RE_.test(s)) return '';
+  return s.replace(/\bthe facts\b/gi, 'AIMS').replace(/\bAIMS ((?:also |only |both |all )?)(carry|give|show|say|list|state|record|have|are|were|don[’']t|do not|do|mention|indicate|contain|note|confirm|suggest)\b/g, function (m, adv, v) { return 'AIMS ' + adv + AIMS_VERB_[v]; })
+    .replace(/\blanguage answers\b/gi, 'answers in the language section');
+}
+// sentences end at . ! or ? followed by a space and a capital (so "e.g. in", "3.5" and "15.12.2025" stay whole)
+function plainText_(s) { var t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t ? t.split(/(?<=[.!?])\s+(?=[A-Z“"'(])/).map(plain_).filter(Boolean).join(' ') : ''; }
+var PR_RE_ = /\bPR\b|permanent resident|re-?entry permit/i;
+var DRIVE_HEAD_ = 'GOOGLE DRIVE', DRIVE_LINK_ = 'Application folder';
+// D134: the note as rich text; its last line, "Application folder", links to the case folder (never the raw address)
+function noteRich_(note, folderUrl) {
+  var b = SpreadsheetApp.newRichTextValue().setText(note), at = note.lastIndexOf(DRIVE_LINK_);
+  if (folderUrl && at >= 0 && at + DRIVE_LINK_.length === note.length) {
+    b.setLinkUrl(at, note.length, folderUrl);
+    b.setTextStyle(at, note.length, SpreadsheetApp.newTextStyle().setUnderline(true).setForegroundColor('#1155cc').build());
+  }
+  return b.build();
+}
+function renderNote_(ans, info, expected, notSent, medical, folderUrl) {
+  applicantName_ = String(info.name || '');
+  var out = [], other = [], flags = (ans.flags || []).map(plain_).filter(Boolean);
   var said = function (re) { return flags.some(function (f) { return re.test(f); }); };
   out.push('APPLICATION TYPE', info.agent ? 'Via ' + info.agent : 'Direct', '');
   var pass = ans.pass && ans.pass.type ? ans.pass : null, passLine = info.res || (pass ? pass.type : 'Not given in AIMS');
-  if (pass && info.res && normKey_(pass.type) === normKey_(info.res) && longDate_(pass.expiry)) passLine += ', expires ' + longDate_(pass.expiry);
-  if (pass && info.res && normKey_(pass.type) !== normKey_(info.res)) other.push('The documents show a ' + pass.type + (longDate_(pass.expiry) ? ' (expires ' + longDate_(pass.expiry) + ')' : '') + '; AIMS says ' + info.res + '.');
+  var samePass = pass && info.res && (normKey_(pass.type) === normKey_(info.res) || (PR_RE_.test(pass.type) && PR_RE_.test(info.res))); // D134: Re-entry Permit = PR
+  if (samePass && longDate_(pass.expiry)) passLine += ', expires ' + longDate_(pass.expiry);
+  if (pass && info.res && !samePass) other.push('The documents show a ' + pass.type + (longDate_(pass.expiry) ? ' (expires ' + longDate_(pass.expiry) + ')' : '') + '; AIMS records ' + info.res + '.');
   out.push('PASS HELD', passLine, '');
   englishBlock_(ans.english, info.lang, ans.read !== false).forEach(function (x) { out.push(x); }); out.push('');
-  out.push('ACADEMIC HISTORY', 'Comments: ' + (String(ans.comments || '').trim() || 'None.'), '');
+  out.push('ACADEMIC HISTORY', 'Comments: ' + (plainText_(ans.comments) || 'None.'), '');
   var reps = [], keys = {};
   (ans.reports || []).forEach(function (r) { var k = normKey_(r.school) + '|' + normKey_(r.title) + '|' + normKey_(r.period); if (keys[k]) return; keys[k] = 1; reps.push(r); });
   var line = function (r) { return '- ' + [r.school, r.title, r.period].map(function (x) { return String(x || '').trim(); }).filter(Boolean).join(', '); };
@@ -1339,29 +1379,30 @@ function renderNote_(ans, info, expected, notSent, medical) {
   } else { (reps.length ? reps.map(line) : ['No reports found.']).forEach(function (x) { out.push(x); }); out.push(''); }
   var mine = {}; (ans.documents || []).forEach(function (d) { if (d && !d.other_child) mine[String(d.kind || '').toLowerCase()] = 1; });
   var missing = expected ? expected.filter(function (e) { return !mine[e.kind]; }).map(function (e) { return e.doc; }) : null;
-  out.push('DOCUMENTS MISSING', missing == null ? 'Iris couldn’t read the expected documents list (Configuration Database, ARC_ExpectedDocs).' : missing.length ? missing.join(', ') : 'None identified.', '');
+  out.push('DOCUMENTS MISSING', missing == null ? 'To be confirmed.' : missing.length ? missing.join(', ') : 'None identified.', '');
   (ans.documents || []).forEach(function (d) {
-    if (d && d.other_child && !flags.some(function (f) { return f.indexOf(d.file) >= 0; })) other.push(d.file + ' looks like it belongs to another child, so it isn’t counted.');
+    if (d && d.other_child && !flags.some(function (f) { return f.indexOf(d.file) >= 0; })) other.push(d.file + ' appears to belong to another child and is not counted.');
   });
   var start = info.start || '';
   if (start && ans.passport_expiry && ans.passport_expiry < start && !said(/passport/i)) other.push('The passport expires on ' + (longDate_(ans.passport_expiry) || ans.passport_expiry) + ', before the start date (' + longDate_(start) + ').');
   if (start && pass && pass.expiry && pass.expiry < start && !said(/pass\b.*expir|expir.*pass\b/i)) other.push('The ' + pass.type + ' expires on ' + (longDate_(pass.expiry) || pass.expiry) + ', before the start date (' + longDate_(start) + ').');
   other = flags.concat(other, notSent.map(function (x) { return x + '.'; }));
-  if (medical) other.push('A medical or evaluation report is in the folder; Iris didn’t send it to Claude.');
+  if (medical) other.push('A medical or evaluation report is in the application folder and has not been reviewed for these notes.');
   if (other.length) { out.push('OTHER NOTES'); other.forEach(function (x) { out.push('- ' + x); }); }
   while (out.length && out[out.length - 1] === '') out.pop();
+  if (folderUrl) out.push('', DRIVE_HEAD_, DRIVE_LINK_);
   return out.join('\n');
 }
 
 // D121: ENGLISH LANGUAGE, before ACADEMIC HISTORY. An outcome only from the family's answers; without them, or with no Claude
 // reading, "Not judged" (with at most one reason, e.g. the schooling language the documents show)
 var EN_OUTCOME_ = { native: 'Likely native English speaker', non_native: 'Likely non-native English speaker', unclear: 'Unclear: answers point both ways' };
-var EN_NOT_JUDGED_ = 'Not judged: the application form has no language answers';
+var EN_NOT_JUDGED_ = 'Not assessed: see the language section of the application form'; // D134
 function englishBlock_(e, lang, read) {
   var reasons = (e && Array.isArray(e.reasons) ? e.reasons : []).map(function (r) { return String(r == null ? '' : r).replace(/\s+/g, ' ').trim(); }).filter(Boolean);
   var judged = !!(lang && read && e && EN_OUTCOME_.hasOwnProperty(e.outcome));
   var head = judged ? EN_OUTCOME_[e.outcome] : EN_NOT_JUDGED_;
-  reasons = !read ? [] : reasons.slice(0, judged ? 3 : 1);
+  reasons = judged ? reasons.map(plain_).filter(Boolean).slice(0, 3) : []; // D134: no reason under Not assessed
   return ['ENGLISH LANGUAGE', head].concat(reasons.map(function (r) { return '- ' + r; }));
 }
 
@@ -1373,7 +1414,7 @@ function claimJob_(arcId) {
     var now = Date.now(); if (job.lease && job.lease > now) return null; // another run has it (E225, X1)
     if ((job.tries || 0) >= NOTES_TRIES) { // review B1: every try was cut off (Apps Script stopped the run): end it, say so
       props_().deleteProperty('job:' + arcId);
-      try { var c = irisCell_(SpreadsheetApp.openById(arcId), 'Iris is writing these notes', isWriting_); if (c) c.setValue(wFail_('it took too long')); } catch (e) { /* the ARC has gone */ }
+      try { var c = irisCell_(SpreadsheetApp.openById(arcId), WRITING_PROBE_, isWriting_); if (c) c.setValue(wFail_('it took too long')); } catch (e) { /* the ARC has gone */ }
       log_({ appId: (readJson_('arc:' + arcId) || {}).app, step: 'notes' }, 'notes:failed:cut-off:try=' + job.tries);
       return null;
     }
@@ -1408,27 +1449,30 @@ function runJob_(arcId) {
 function writeNotes_(arcId, info) {
   var t = jobTargets_(arcId, info); if (!t) return { end: true };
   var ss = SpreadsheetApp.openById(arcId);
-  if (!irisCell_(ss, 'Iris is writing these notes', isWriting_)) return { end: true }; // Liang wrote there, or it is done (R7)
+  if (!irisCell_(ss, WRITING_PROBE_, isWriting_)) return { end: true }; // Liang wrote there, or it is done (R7)
   var key = props_().getProperty('ANTHROPIC_API_KEY'); if (!key) return { fail: true, why: NO_KEY_, kind: 'no-key' };
   var plan = notesPlan_(t.folder); if (!plan.send.length) return { nodocs: true };
   var docs = docBlocks_(plan), expected = expectedDocs_(), medical = plan.skip.some(function (x) { return x.why === 'medical'; });
+  if (!expected) log_({ appId: info.app, step: 'notes' }, 'notes:expected-docs-unreadable'); // D134: the note now says only "To be confirmed."
   var unc = plan.skip.filter(function (x) { return x.why === 'uncategorised'; }).length;
-  if (unc) docs.notSent = (docs.notSent || []).concat([plural_(unc, 'document') + ' filed before 8 December 2026 ' + (unc === 1 ? 'wasn’t' : 'weren’t') + ' sent, because Iris can’t tell whether they are medical']);
+  if (unc) docs.notSent = (docs.notSent || []).concat([unc === 1 ? 'One further document in the application folder may be a medical report and is not summarised in these notes' : (WORDS_[unc] || String(unc)).replace(/^./, function (c) { return c.toUpperCase(); }) + ' further documents in the application folder may be medical reports and are not summarised in these notes']);
   var name = (/^\[[^\]]+\]\s*(.*?)\s*(\((Grade \d{1,2}|K[12])\))?$/.exec(t.folder.getName()) || [])[1] || '';
-  var ans = { documents: [], pass: null, passport_expiry: null, comments: 'Iris couldn’t read any of the documents.', reports: [], current_grade: '', flags: [], english: null, read: false };
+  var ans = { documents: [], pass: null, passport_expiry: null, comments: 'The academic history cannot be summarised until readable copies of the reports are received.', reports: [], current_grade: '', flags: [], english: null, read: false };
   if (docs.blocks.length) {
-    var facts = ['The applicant: ' + (name || 'named on the documents') + '.', 'Applying to: ' + info.grade + '.',
+    var facts = ['From AIMS, the application record:', 'The applicant: ' + (name || 'named on the documents') + '.', 'Applying to: ' + info.grade + '.',
       'Expected start date: ' + (longDate_(info.start) || 'not given') + '.', 'Today: ' + longDate_(todayIso_()) + '.',
       'Resident status in AIMS: ' + (info.res || 'not given') + '.', 'Agent: ' + (info.agent || 'none (direct application)') + '.',
       'Document kinds the school expects: ' + (expected ? expected.map(function (e) { return e.kind + ' (' + e.doc + (e.notes ? ': ' + e.notes : '') + ')'; }).join('; ') : 'not known') +
       '. Use passport, student_pass, dependant_pass or other for any other document.',
       'Language answers from the application form: ' + (info.lang ? '\n' + info.lang : 'none.'), // D121
-      'There are ' + docs.files.length + ' documents below, each after a line naming its file.'];
+      'The applicant\'s ' + docs.files.length + ' documents follow, each after a line giving its file name.'];
     var r = askClaude_(key, [{ type: 'text', text: facts.join('\n') }].concat(docs.blocks), expected);
     if (!r.answer) return r;
     ans = r.answer;
   }
-  return { done: true, note: renderNote_(ans, info, expected, docs.notSent, medical), grade: String(ans.current_grade || '').trim() };
+  var folderUrl = FOLDER_URL + t.folder.getId();
+  info = Object.assign({}, info, { name: name });
+  return { done: true, note: renderNote_(ans, info, expected, docs.notSent, medical, folderUrl), folderUrl: folderUrl, grade: String(ans.current_grade || '').trim() };
 }
 function finishJob_(arcId, job, res) {
   var lock = lockOr_(60000); if (!lock) return { state: 'waiting' }; // review S8: filing 20 MB can hold the lock; a paid answer is worth waiting for
@@ -1436,12 +1480,12 @@ function finishJob_(arcId, job, res) {
     var key = 'job:' + arcId, info = readJson_('arc:' + arcId);
     if (res.end) { props_().deleteProperty(key); return { state: 'gone' }; }
     if (res.retry && job.tries < NOTES_TRIES) { job.lease = 0; props_().setProperty(key, JSON.stringify(job)); return { state: 'waiting' }; }
-    var ss = SpreadsheetApp.openById(arcId), cell = irisCell_(ss, 'Iris is writing these notes', isWriting_); // E241: checked just before writing
+    var ss = SpreadsheetApp.openById(arcId), cell = irisCell_(ss, WRITING_PROBE_, isWriting_); // E241: checked just before writing
     props_().deleteProperty(key);
     if (!cell) return { state: 'gone' };
     if (res.nodocs) { cell.setValue(W_NODOCS_); return { state: 'nodocs' }; }
     if (!res.done) { var why = res.why + (res.retry ? ' after ' + NOTES_TRIES + ' tries' : ''); cell.setValue(wFail_(why)); return { state: 'failed', reason: why }; }
-    cell.setValue(res.note);
+    cell.setRichTextValue(noteRich_(res.note, res.folderUrl)); // D134
     var g = res.grade ? namedCell_(ss, GRADE_RANGE_) || (info && info.cg ? cellOf_(ss, info.cg) : null) : null; // D114: named range, then the recorded place
     if (g) { // R5: only into a blank current-grade cell
       if (String(g.getValue()).trim() === '' && !g.getFormula()) g.setValue(/^\d{1,2}$/.test(res.grade) ? 'Grade ' + Number(res.grade) : res.grade);
@@ -1454,10 +1498,10 @@ function finishJob_(arcId, job, res) {
 function notesState_(arcId) {
   if (props_().getProperty('job:' + arcId)) return { state: 'waiting' };
   try {
-    var ss = SpreadsheetApp.openById(arcId), f = irisCell_(ss, 'write these notes', isFail_);
+    var ss = SpreadsheetApp.openById(arcId), f = irisCell_(ss, FAIL_PROBE_, isFail_);
     if (f) return { state: 'failed', reason: W_FAIL_RE_.exec(String(f.getValue()))[1] };
     if (irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_)) return { state: 'nodocs' };
-    if (irisCell_(ss, 'Iris is writing these notes', isWriting_)) return { state: 'gone' };
+    if (irisCell_(ss, WRITING_PROBE_, isWriting_)) return { state: 'gone' };
     return { state: 'done' };
   } catch (e) { return { state: 'gone' }; }
 }
@@ -1477,7 +1521,7 @@ function notesRetry(arcId, token) {
   var lock = lockOr_(10000); if (!lock) return { state: 'waiting' };
   try {
     if (!readJson_('arc:' + arcId)) return { state: 'gone' };
-    var cell = irisCell_(SpreadsheetApp.openById(arcId), 'write these notes', isFail_);
+    var cell = irisCell_(SpreadsheetApp.openById(arcId), FAIL_PROBE_, isFail_);
     if (cell) { cell.setValue(W_WRITING_); queueJob_(arcId); }
   } finally { lock.releaseLock(); }
   return runJob_(arcId) || notesState_(arcId);
@@ -1675,7 +1719,7 @@ function rewriteTarget_(p) {
 // R6: the named range; else Iris's own text; else the cell right of "Other" under "COMMENTS BY ADMISSIONS STAFF" (ARCs made before 9 Dec 2026)
 function notesCellFor_(ss) {
   var c = namedCell_(ss, NOTES_RANGE_); if (c) return { cell: c, how: 'named' };
-  c = irisCell_(ss, 'Iris is writing these notes', isWriting_) || irisCell_(ss, 'write these notes', isFail_) || irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_);
+  c = irisCell_(ss, WRITING_PROBE_, isWriting_) || irisCell_(ss, FAIL_PROBE_, isFail_) || irisCell_(ss, 'No documents in the Drive folder yet', isNoDocs_);
   if (c) return { cell: c, how: 'text' };
   var sheets = ss.getSheets();
   for (var i = 0; i < sheets.length; i++) {
