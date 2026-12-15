@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.30.0
+// @version      1.30.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -1700,6 +1700,8 @@ body td.iris-search-cell>.iris-search-btn{order:9}
 /* record header, pop-up, page grid */
 body.iris-popup{margin:0!important;padding:24px!important;box-sizing:border-box}
 body.iris-popup .iris-head{margin-top:0}
+/* D131: a pop-up has no AIMS top bar, so the sticky header stays at 0 at every width (the 52 px offset for the mobile bar dropped it over the buttons below) */
+body.iris-popup .iris-head.iris-rec{top:0}
 body.iris-popup table.clsTableSearchDefault{width:100%}
 body.iris-has-nav td.legacy-grid-mobile-host{padding:0 24px 32px 6px}
 body td.clsFormHeaderTable.iris-titlebar{background:transparent!important;color:var(--iss-maroon)!important;font:600 24px/1.2 var(--iss-font)!important;padding:12px 0 8px!important;text-align:left}
