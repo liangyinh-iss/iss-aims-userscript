@@ -92,12 +92,13 @@
     const BAD_NAME = /[$&+,/:;=?@<>#%{}|\\^~[\]`']/g;
     const st = { busy: false, phase: '', err: null, pending: [], total: 0, done: [], renamed: false, confirm: null, catErr: false };
     const css = `html.iris-fu body{margin:0!important;padding:0!important;background:#fff;font:14px/1.45 'Montserrat','Segoe UI',system-ui,sans-serif;color:#262626}
-html.iris-fu .iris-fu-hide{display:none!important}
+html.iris-fu .iris-fu-hide,html.iris-fu td.clsFormHeaderTable,html.iris-fu table:has(> tbody > tr > td.clsFormControlTD){display:none!important}
 html.iris-fu.iris-fu-busy select,html.iris-fu.iris-fu-busy input[type=text],html.iris-fu.iris-fu-busy textarea{pointer-events:none;opacity:.6}
 html.iris-fu #table1,html.iris-fu table.clsTableDefault{width:100%!important;border-collapse:separate;border-spacing:0}
 html.iris-fu #aspnetForm>div[style*="text-align"]{text-align:left!important}
-html.iris-fu td.clsFormLabelTD{width:130px;padding:10px 16px 0 24px!important;vertical-align:top;font-weight:600;color:#233746;background:none!important;border:0!important;white-space:normal}
-html.iris-fu td.clsFormUITD,html.iris-fu td.clsFormLabelTD+td{padding:6px 24px 6px 0!important;vertical-align:top;background:none!important;border:0!important}
+html.iris-fu td[class*=clsFormLabel]{width:130px;padding:16px 16px 0 24px!important;vertical-align:top!important;font:600 14px/1.45 'Montserrat','Segoe UI',sans-serif!important;color:#233746!important;background:none!important;border:0!important;white-space:normal}
+html.iris-fu td.clsFormUITD,html.iris-fu td[class*=clsFormLabel]+td{padding:6px 24px 6px 0!important;vertical-align:top;background:none!important;border:0!important}
+html.iris-fu td.clsFormMsgTD{background:none!important;border:0!important;padding:4px 24px!important;color:#A85602!important;font:600 13px 'Montserrat','Segoe UI',sans-serif!important}
 html.iris-fu td.clsFormSubHeader{padding:14px 24px 4px!important;background:none!important;color:#6b6b6b!important;font:600 12px 'Montserrat','Segoe UI',sans-serif;text-transform:uppercase;letter-spacing:.04em;border:0!important;border-top:1px solid #e9e2e5!important}
 html.iris-fu select,html.iris-fu input[type=text],html.iris-fu textarea{box-sizing:border-box;width:100%!important;max-width:460px;border:1px solid #cdbfc6;border-radius:8px;font:14px 'Montserrat','Segoe UI',sans-serif;color:#262626;background:#fff}
 html.iris-fu select,html.iris-fu input[type=text]{height:40px;padding:0 10px}
@@ -147,6 +148,7 @@ html.iris-fu select[aria-invalid=true]{border-color:#FD8204;box-shadow:0 0 0 3px
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     // press an AIMS control and wait for its postback to end (or the timeout); alerts in that time are read, not shown
     // (tap false: AIMS's alerts reach Liang as usual). A press that starts no request within 1.5 s (a validator stopped it) ends there.
+    // AIMS's functions are called from a timer: its _doPostBack walks arguments.callee.caller looking for an event, which throws on our code
     async function aimsPress(fire, ms, tap) {
       const heard = [], before = ended, began = reqs; if (tap !== false) window.__issAlertTap = (m) => { heard.push(String(m)); return true; };
       try {
@@ -199,11 +201,11 @@ html.iris-fu select[aria-invalid=true]{border-color:#FD8204;box-shadow:0 0 0 3px
           let r; try { r = await postFile(id, f, name); } catch (e) { r = { ok: false }; }
           if (r.out) { st.pending = []; st.err = { t: OUT }; return; }
           if (!r.ok) { st.pending = files.slice(i); st.err = { t: 'Upload of ' + name + " failed: AIMS didn't confirm it. " + st.done.length + ' of ' + st.total + ' uploaded.', retry: true };
-            await aimsPress(() => window.ReloadUpload(), 30000); return; }
+            await aimsPress(() => setTimeout(window.ReloadUpload, 0), 30000); return; }
           if (name !== f.name) st.renamed = true; st.done.push(name);
         }
         st.pending = []; st.phase = 'Finishing…'; draw();
-        await aimsPress(() => window.ReloadUpload(), 30000);
+        await aimsPress(() => setTimeout(window.ReloadUpload, 0), 30000);
         const cat = catText() || 'this entry', n = st.done.length;
         const msg = { t: 'Uploaded ' + (n === 1 ? st.done[0] : n + ' files') + ' to ' + cat, s: (n === 1 ? '' : st.done.join(', ') + '. ') + (st.renamed ? 'Renamed: AIMS refuses some characters in file names.' : 'AIMS saved the entry and its files.') };
         try { if (typeof window.top.__issSavedToast === 'function') window.top.__issSavedToast(msg); } catch (e) { /* top window elsewhere: no toast */ }
@@ -216,7 +218,7 @@ html.iris-fu select[aria-invalid=true]{border-color:#FD8204;box-shadow:0 0 0 3px
     picker.addEventListener('change', () => { const files = [...picker.files]; picker.value = ''; if (files.length) run(files, false); });
     async function removeFile(id) {
       if (st.busy) return; st.confirm = null; st.busy = true; st.phase = 'Removing…'; draw();
-      try { await aimsPress(() => window.DeleteMediaFile(id), 30000, false); } finally { st.busy = false; st.phase = ''; draw(); focusKey('upload'); }
+      try { await aimsPress(() => setTimeout(window.DeleteMediaFile, 0, id), 30000, false); } finally { st.busy = false; st.phase = ''; draw(); focusKey('upload'); }
     }
     // while a run or a removal waits on AIMS, the fields take no typing (Enter would post the form through AIMS's hidden Save)
     document.addEventListener('keydown', (e) => { if (st.busy && e.key !== 'Tab' && e.target && e.target.closest && e.target.closest('form') && !e.target.closest('.iris-fu-foot')) { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -243,6 +245,7 @@ html.iris-fu select[aria-invalid=true]{border-color:#FD8204;box-shadow:0 0 0 3px
         ['BnSaveT', 'BnDeleteT', 'BnClearT', 'BnBackT', 'BnPrev', 'BnNext', 'bnSave', 'BnDelete', 'BnClear', 'BnBack', 'BnPrevB', 'BnNextB'].forEach(id => { const b = $(P + id); if (b) b.classList.add('iris-fu-hide'); });
         document.querySelectorAll('input[type=submit][value*="Previous"],input[type=submit][value*="Next"]').forEach(b => b.classList.add('iris-fu-hide'));
         ['BnSaveT', 'bnSave', 'BnSaveCont', 'txtUserFolderID', 'txtChangedBy'].forEach(id => hideRow($(P + id)));
+        document.querySelectorAll('td.clsFormMsgTD').forEach(td => { const tr = td.closest('tr'); if (tr) tr.classList.toggle('iris-fu-hide', !td.textContent.trim()); }); // AIMS's message line: shown only when AIMS says something (D115)
         $(P + 'LBnUpload').classList.add('iris-fu-hide'); const br = $(P + 'LBnUpload').previousElementSibling; if (br && br.tagName === 'BR') br.classList.add('iris-fu-hide');
         // labels as Liang reads them
         const cat = $(P + 'cboUserFolderCat'); const lab = (f) => { const td = f && f.closest('td'); const l = td && td.previousElementSibling; return l && l.matches('td') ? l : null; };
