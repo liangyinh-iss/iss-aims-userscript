@@ -48,6 +48,9 @@
      enrolment Sheet row and a Gmail draft (never sent) only on its own press. AIMS is not changed.
      Exception 7 (D131, Liang 14 Dec 2026): the same block's "Save rebates" writes the chosen rebates into the application's Other 3
      ("Rebates") and, when nothing else on the page is unsaved, presses AIMS's own Save, on Liang's click only. The post gains them.
+     Exception 8 (D133, Liang 15 Dec 2026): in an applicant's Folder dialog, "Upload files" (Liang's press, then a file pick) presses AIMS's
+     own Save before Uploading, posts each picked file to AIMS's own upload page (same-origin GET of its form, then that form with the file),
+     and calls AIMS's ReloadUpload() and Close. Nothing runs without the press.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
