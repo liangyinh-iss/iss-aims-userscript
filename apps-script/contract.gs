@@ -62,7 +62,7 @@ function contractParams_(e) {
     aimsSid: /^\d{4,10}$/.test(s('aimsSid')) ? s('aimsSid') : '', parentUrid: /^URID\d{3,12}$/i.test(s('parentUrid')) ? s('parentUrid').toUpperCase() : '',
     parentName: s('parentName', 80), priEmail: mail(s('priEmail', 200)), priTel: s('priTel', 40), address: lines('address', 300), family: fam, familyRaw: JSON.stringify(fam),
     source: /^[1-9]$/.test(src) ? Number(src) : 0, mail: s('mail', 2) === '1', nameOk: s('nameok', 2) === '1',
-    token: s('token', 80), ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref', 80)) ? s('ref', 80) : ''
+    rebates: s('rebates', 2000), rebatesCut: q.rebates != null && String(q.rebates).replace(/\s+/g, ' ').trim().length > 2000, token: s('token', 80), ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref', 80)) ? s('ref', 80) : ''
   };
 }
 function contractCode_(p) { return 'contract|' + p.appId + '|' + p.aims; }
@@ -211,7 +211,7 @@ var SIGNATURE_ = '<table cellpadding="0" cellspacing="0" border="0" style="font-
   '<tr><td height="8" style="height:8px;line-height:8px;font-size:1px">&nbsp;</td></tr>' +
   '<tr><td style="font-size:13px;font-weight:700;font-style:italic;color:#8c1c40">Educating to Make a Difference</td></tr></table></td></tr></table>';
 var SIGNER_EMAIL_ = 'liangyinh@iss.edu.sg';
-// c: { p, sid, grade, pass, term, conds, signer, parents, billPT, billEAL, test, user }
+// c: { p, sid, grade, pass, term, conds, signer, parents, bill (fees to bill), reb (Rebates lines, D131), test, user }
 // D128 revision A (Liang, 14 Dec 2026: "what is student info, what is contractual info, and what is billable info"): one short ask, then
 // three sections in ONE pattern (heading + grey label/value panel): Student, Contract, Billing. Each fact appears once; lists sit inside
 // the panel as one line per item, the same in every section.
@@ -222,9 +222,7 @@ function contractMail_(c) {
   var lines = function (arr) { return arr.length ? arr.join('<br>') : '<span style="color:' + M_.muted + '">None</span>'; };
   var termTxt = 'Academic Year ' + g.ay + (c.term ? ', ' + (c.term.sem === 1 ? '1st' : '2nd') + ' Semester, Term ' + c.term.term : '');
   var start = sd ? sd.text + '<br><span style="color:' + M_.muted + '">' + esc_(termTxt) + '</span>' : 'Not in AIMS<br><span style="color:' + M_.muted + '">' + esc_(termTxt) + '</span>';
-  var bill = ['Enrolment Fee'];
-  if (c.billEAL) bill.push('EAL Fee');
-  if (c.billPT) bill.push('Placement Test Fee (to be credited to the next school fees invoice)');
+  var bill = c.bill || []; // D131: fees only; rebates and waivers sit in their own row
   var sg = c.signer;
   var person = function (r, withRel) {
     var bits = [esc_(r.name) + (withRel && r.rel ? ' (' + esc_(r.rel) + ')' : '')];
@@ -238,7 +236,7 @@ function contractMail_(c) {
     ['Student', [['Name as per passport', esc_(p.fullName), true], ['Student ID', esc_(c.sid), true], ['AIMS ID', a(aimsUrl_(p), p.appId)], ['Grade', esc_(g.words)],
       ['Start date', start], ['Pass', c.pass.text ? esc_(c.pass.text) : 'Not stated in AIMS']]],
     ['Contract', [['Signed by (signer)', signerCell], ['Other parents', lines(others.map(function (r) { return person(r, true); }))], ['Offer conditions', lines(c.conds.map(esc_))]]],
-    ['Billing', [['To bill', lines(bill.map(esc_))], ['Send invoices to', sg && sg.email ? esc_(sg.name) + ' (signer)<br>' + a('mailto:' + sg.email, sg.email) : 'The signer, once AIMS has an e-mail'],
+    ['Billing', [['To bill', lines(bill.map(esc_))], ['Rebates', lines((c.reb || []).map(esc_))], ['Send invoices to', sg && sg.email ? esc_(sg.name) + ' (signer)<br>' + a('mailto:' + sg.email, sg.email) : 'The signer, once AIMS has an e-mail'],
       ['Billing address', p.address ? esc_(p.address).replace(/\n/g, '<br>') : 'Not in AIMS']]]
   ];
   var html = '<div lang="en-GB" style="background-color:#f3f4f6;padding:20px 8px"><table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;margin:0 auto"><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:12px;padding:24px 28px">' +
@@ -255,6 +253,88 @@ function contractMail_(c) {
     '\n\nPlease let me know if you have any questions.\n\nBest regards,';
   return { subject: (c.test ? '[TEST] ' : '') + subject, html: html, text: text, to: c.test ? c.user : CONTRACT_TO.join(','), cc: c.test ? '' : CONTRACT_CC.join(',') };
 }
+// ============================== D131: approved rebates (proposals/aims-rebates.md, Revision B) ==============================
+// Rebates are fee components; the pre-approved table's columns are templates that tick them (Sheet 1ifsezhfMtsETXefDwgmKbqYnPZdTFACGiLsayL1WluE,
+// updated 21 Sep 2026, copied here: a new table is a new release). The userscript saves "<Template>: <Fee> <value>, …" in the
+// application's Other 3 (REB_CATS there must match these names). Values: rebate (billed, then credited), waived, n% off, first-year rebate.
+var REBATE_SOURCE_ = 'Pre-approved Rebate Table';
+var REBATE_FEES_ = ['Placement Test Fee', 'Enrolment Fee', 'Development Fee', 'EAL Fee', 'Tuition Fee'];
+var REBATE_VALUES_ = { 'Placement Test Fee': ['rebate', 'waived'], 'Enrolment Fee': ['rebate', 'waived'], 'Development Fee': ['20% off'], 'EAL Fee': ['first-year rebate'], 'Tuition Fee': ['6% off', '10% off', '20% off'] };
+var REBATE_TABLE_ = { // template -> { fee: value } (No / NA cells left out)
+  'K1/K2 (Direct)':              { 'Enrolment Fee': 'rebate', 'Tuition Fee': '10% off' },
+  'Chinese (Direct)':            { 'Enrolment Fee': 'rebate' },
+  'Non-Chinese (Direct)':        { 'Placement Test Fee': 'rebate', 'Enrolment Fee': 'rebate' },
+  'All Agents':                  { 'Enrolment Fee': 'rebate', 'Tuition Fee': '10% off' },
+  'Japanese':                    { 'Placement Test Fee': 'rebate', 'Enrolment Fee': 'rebate', 'EAL Fee': 'first-year rebate' },
+  'Open House':                  { 'Enrolment Fee': 'rebate' },
+  'Embassy':                     { 'Placement Test Fee': 'waived', 'Enrolment Fee': 'waived', 'Development Fee': '20% off', 'Tuition Fee': '20% off' },
+  'Alumni':                      { 'Enrolment Fee': 'rebate', 'Tuition Fee': '10% off' },
+  'Educator Grant (Uni & Poly)': { 'Enrolment Fee': 'rebate', 'Tuition Fee': '6% off' }
+};
+var REBATE_NONE_ = 'No table category';
+var AGENT_TUITION_UNTIL_ = '2026-08-31';
+function longDateIso_(iso) { var d = parseDob_(iso, 2000); return d ? d.d + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.m - 1] + ' ' + d.y : iso; } // "#": the agent 10% needs the whole year paid by this day (Singapore time, inclusive)
+// "<Fee> <value>, <Fee> <value>" or "none" -> { fee: value }; null when any piece is not a known fee and value
+function rebateComps_(list) {
+  var out = {}; if (/^none$/i.test(list)) return out;
+  var ok = true;
+  String(list).split(',').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (piece) {
+    var fee = REBATE_FEES_.filter(function (f) { return piece.toLowerCase().indexOf(f.toLowerCase() + ' ') === 0; })[0];
+    var v = fee ? piece.slice(fee.length + 1).trim().toLowerCase() : '';
+    if (fee && REBATE_VALUES_[fee].indexOf(v) >= 0) out[fee] = v; else ok = false;
+  });
+  return ok ? out : null;
+}
+function sameComps_(a, b) { return REBATE_FEES_.every(function (f) { return (a[f] || '') === (b[f] || ''); }); }
+// Other 3's text -> { cat, comps, fam, ref, other[], kept[] }. A bare template name means its components. Unknown parts are kept as written.
+function rebatesOf_(text) {
+  var r = { cat: '', comps: {}, fam: '', ref: null, other: [], kept: [] };
+  var isCat = function (x) { return REBATE_TABLE_.hasOwnProperty(x) || x === REBATE_NONE_; };
+  String(text || '').split(';').map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean).forEach(function (part) {
+    var m, i = part.indexOf(':'), head = i > 0 ? part.slice(0, i).trim() : part;
+    if (!r.cat && isCat(head)) {
+      var comps = i > 0 ? rebateComps_(part.slice(i + 1).trim()) : (REBATE_TABLE_[head] ? JSON.parse(JSON.stringify(REBATE_TABLE_[head])) : {});
+      if (comps) { r.cat = head; r.comps = comps; return; }
+    }
+    if (!r.fam && (m = /^Family Fee: (2nd child|3rd child onwards)$/i.exec(part))) { r.fam = m[1].toLowerCase(); return; }
+    if (!r.ref && (m = /^Refer a Friend: (.+?)(?: \((\d{4,10})\))?$/i.exec(part))) { r.ref = { kind: 'friend', name: m[1], sid: m[2] || '' }; return; }
+    if (!r.ref && (m = /^Alumni Referral: (.+)$/i.exec(part))) { r.ref = { kind: 'alumni', name: m[1] }; return; }
+    if (!r.ref && (m = /^ISS Community Referral: (.+)$/i.exec(part))) { r.ref = { kind: 'community', name: m[1] }; return; }
+    if ((m = /^Other: (.+) \(approved by (.+)\)$/i.exec(part))) { r.other.push({ what: m[1], who: m[2] }); return; }
+    r.kept.push(part);
+  });
+  return r;
+}
+// The e-mail's Rebates lines, the fees that leave To bill, and confirm-page notes. g = contractGrade_ result; bill = { pt, eal }.
+function rebateLines_(text, g, bill, todayIso) {
+  var r = rebatesOf_(text), lines = [], waived = {}, notes = [], credited = false, anyComp = false;
+  REBATE_FEES_.forEach(function (f) { if (r.comps[f]) anyComp = true; });
+  if (r.cat && r.cat !== REBATE_NONE_) lines.push(REBATE_SOURCE_ + ': ' + r.cat + (sameComps_(r.comps, REBATE_TABLE_[r.cat]) ? '' : ', adjusted'));
+  else if (r.cat === REBATE_NONE_ && anyComp) lines.push('Fee rebates (no template)');
+  REBATE_FEES_.forEach(function (fee) {
+    var v = r.comps[fee]; if (!v) return;
+    if (fee === 'Placement Test Fee' && !bill.pt) { notes.push('Placement Test Fee rebate left out: no Placement Test Fee is billed.'); return; }
+    if (fee === 'EAL Fee' && !(bill.eal && g && g.n >= 1)) { notes.push('EAL Fee rebate left out: EAL is not billed for this student.'); return; }
+    if (fee === 'Tuition Fee' && r.cat === 'All Agents' && v === '10% off' && (todayIso || '') > AGENT_TUITION_UNTIL_) { notes.push('Agent 10% tuition: its ' + longDateIso_(AGENT_TUITION_UNTIL_) + ' payment date has passed, so it is not printed.'); return; }
+    if (v === 'rebate') { lines.push(fee + ': rebate'); credited = true; }
+    else if (v === 'first-year rebate') { lines.push(fee + ': rebate, first year'); credited = true; }
+    else if (v === 'waived') { lines.push(fee + ': waived'); waived[fee] = true; }
+    else lines.push(fee + ': ' + v);
+  });
+  if (credited || r.fam === '3rd child onwards') lines.push('Rebates are credited to the next school fees invoice.');
+  if (r.fam === '2nd child') lines.push('Family Fee Programme, 2nd child: Tuition Fee 10% off');
+  if (r.fam === '3rd child onwards') lines.push('Family Fee Programme, 3rd child onwards: Tuition Fee 15% off and Enrolment Fee rebate');
+  if (r.ref && r.ref.kind === 'friend') lines.push('Refer a Friend: S$2,500 credit to this family and S$2,500 credit to the referring family, ' + r.ref.name + ' (' + (r.ref.sid || 'Student ID not given') + ')');
+  if (r.ref && r.ref.kind === 'alumni') lines.push('Alumni Referral: S$2,500 credit to this family; S$2,500 paid to the alumnus, ' + r.ref.name + ', after one semester\'s fees are paid');
+  if (r.ref && r.ref.kind === 'community') lines.push('ISS Community Referral: S$2,500 paid to the referrer, ' + r.ref.name + ', after one semester\'s fees are paid');
+  r.other.forEach(function (o) { lines.push(o.what + ' (approved by ' + o.who + ')'); });
+  r.kept.forEach(function (k) { lines.push(k); });
+  return { lines: lines, waived: waived, notes: notes };
+}
+function toBill_(plan) {
+  var w = plan.reb.waived;
+  return ['Enrolment Fee'].concat(plan.billEAL ? ['EAL Fee'] : []).concat(plan.billPT ? ['Placement Test Fee'] : []).filter(function (f) { return !w[f]; });
+}
 // What the press will write and draft, worked out from the page's facts and the Sheet as read now
 function contractPlan_(p, st) {
   var g = contractGrade_(p.intake); if (!g) return { why: 'grade' };
@@ -265,9 +345,15 @@ function contractPlan_(p, st) {
   if (st.sids && st.sids[sid]) return { why: 'inuse', group: group, sid: sid, row: st.sids[sid] };
   var pass = passOf_(p.residentStatus), conds = conditionsOf_(p.conditions);
   var dob = p.dob ? parseDob_(p.dob, 1900) : null, age = dob ? eligibleGrade_(dob, g.ayStart) : '';
-  return { g: g, group: group, gn: gn, src: src, sid: sid, pass: pass, conds: conds, term: p.startDate ? termOf_(p.startDate) : null, age: age,
-    signer: signerOf_(p), parents: parentsOf_(p), billEAL: conds.some(function (l) { return /\bEAL\b|English as an Additional Language/i.test(l); }),
-    billPT: !!p.template && !/no placement test/i.test(p.template) };
+  return withRebates_(p, { g: g, group: group, gn: gn, src: src, sid: sid, pass: pass, conds: conds, term: p.startDate ? termOf_(p.startDate) : null, age: age,
+    signer: signerOf_(p), parents: parentsOf_(p), billEAL: g.n >= 1 && ealIn_(conds), // D131 (Kei NAGAURA): EAL is billed from Grade 1
+    billPT: !!p.template && !/no placement test/i.test(p.template) });
+}
+function ealIn_(conds) { return conds.some(function (l) { return /\bEAL\b|English as an Additional Language/i.test(l); }); }
+function withRebates_(p, plan) { // D131: the Rebates lines need the grade and what is billed
+  plan.reb = rebateLines_(p.rebates, plan.g, { pt: plan.billPT, eal: plan.billEAL }, today_());
+  if (p.rebatesCut) plan.reb.notes.push('Rebates in AIMS are longer than 2,000 characters, so the end was cut. Shorten them in AIMS.');
+  return plan;
 }
 
 // ============================== pages ==============================
@@ -285,7 +371,7 @@ function tellC_(p, state, extra) { // the AIMS tab that opened this one hears wh
 function noWrite_(p, kind, text) { clog_(p, 'no:' + kind); return contractPage_('Nothing written', p, [para_(text)], [closeTabC_]); }
 function hidden_(p, extra) {
   var f = '';
-  ['appId', 'urid', 'fullName', 'intake', 'startDate', 'dob', 'gender', 'nationality', 'residentStatus', 'agent', 'sponsor', 'media', 'approval', 'conditions', 'template', 'aimsSid', 'parentUrid', 'parentName', 'priEmail', 'priTel', 'address', 'aims', 'ref']
+  ['appId', 'urid', 'fullName', 'intake', 'startDate', 'dob', 'gender', 'nationality', 'residentStatus', 'agent', 'sponsor', 'media', 'approval', 'conditions', 'template', 'aimsSid', 'parentUrid', 'parentName', 'priEmail', 'priTel', 'address', 'rebates', 'aims', 'ref']
     .forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
   f += '<input type="hidden" name="family" value="' + esc_(p.familyRaw) + '"><input type="hidden" name="step" value="contract">';
   return f + (extra || '');
@@ -321,8 +407,10 @@ function confirmContract_(p, st, plan) {
   var sameBox = st.same ? '<p class="warn">Row ' + st.same.row + ' already has “' + esc_(st.same.name) + '”' + (st.same.sid ? ' with Student ID ' + esc_(st.same.sid) : '') + ' and no AIMS ID. If it is this student, close this tab and add the AIMS ID to that row by hand.</p>' +
     '<label class="src"><span><input type="checkbox" name="nameok" value="1" form="cgo" required> It is a different student: give a new Student ID</span></label>' : '';
   var to = site.test ? 'You only (test site)' : CONTRACT_TO.join(', ') + '; Cc ' + CONTRACT_CC.join(', ');
-  var bill = ['Enrolment Fee'].concat(plan.billEAL ? ['EAL Fee'] : []).concat(plan.billPT ? ['Placement Test Fee'] : []).join(', ');
+  var bill = toBill_(plan).join(', ') || 'Nothing';
+  var reb = plan.reb.lines.length ? plan.reb.lines.join('; ') : 'None recorded in AIMS';
   var mail = [item_('Draft to', to, 'A Gmail draft only. Nothing is sent.'), item_('To bill', bill, 'EAL from the conditions; Placement Test Fee from the Letter of Offer template. Edit the draft if needed.'),
+    item_('Rebates', reb, (String(p.rebates || '').trim() ? 'From Rebates (Other 3) on the AIMS application. ' : 'Choose them in AIMS under Contract and invoice, then press again. ') + plan.reb.notes.join(' ')),
     item_('Signer', plan.signer ? plan.signer.name + (plan.signer.email ? ' · ' + plan.signer.email : '') : 'None', plan.signer && plan.signer.email ? 'The Parent/ Guardian on the application.' : 'AIMS has no Parent/ Guardian e-mail: the draft says so.')];
   var guar = p.family.filter(function (r) { return r.guar && (!plan.signer || r.name !== plan.signer.name); });
   if (guar.length) mail.push(item_('Guarantor in AIMS', guar.map(function (r) { return r.name; }).join(', '), 'Marked Guarantor on the applicant profile, but not the Parent/ Guardian on the application.'));
@@ -413,7 +501,7 @@ function writeRow_(p, st, plan, row, sid) {
   SpreadsheetApp.flush();
 }
 function makeDraft_(p, plan, sid, user) {
-  var m = contractMail_({ p: p, sid: sid, grade: plan.g, pass: plan.pass, term: plan.term, conds: plan.conds, signer: plan.signer, parents: plan.parents, billPT: plan.billPT, billEAL: plan.billEAL, test: p.site.test, user: user });
+  var m = contractMail_({ p: p, sid: sid, grade: plan.g, pass: plan.pass, term: plan.term, conds: plan.conds, signer: plan.signer, parents: plan.parents, bill: toBill_(plan), reb: plan.reb.lines, test: p.site.test, user: user });
   if (!m.to) throw contractErr_('nouser');
   var opt = { htmlBody: m.html }; if (m.cc) opt.cc = m.cc;
   var d = GmailApp.createDraft(m.to, m.subject, m.text, opt);
@@ -427,7 +515,8 @@ function mailOnly_(p, st) {
   var plan = contractPlan_(p, st); var user = activeUser_();
   if (plan.why === 'grade') return noWrite_(p, 'grade', 'Nothing was drafted.');
   if (!plan.g) plan = { g: contractGrade_(p.intake), pass: passOf_(p.residentStatus), conds: conditionsOf_(p.conditions), term: p.startDate ? termOf_(p.startDate) : null, signer: signerOf_(p), parents: parentsOf_(p),
-    billEAL: /\bEAL\b/i.test(p.conditions), billPT: !!p.template && !/no placement test/i.test(p.template) };
+    billEAL: !!(plan.g && plan.g.n >= 1) && ealIn_(conditionsOf_(p.conditions)), billPT: !!p.template && !/no placement test/i.test(p.template) };
+  if (!plan.reb) withRebates_(p, plan);
   var lock = lockOr_(10000); if (!lock) return noWrite_(p, 'busy', 'Iris is busy with another job. Wait a few seconds, then press Draft the e-mail again.');
   try {
     var d = makeDraft_(p, plan, st.dup.sid, user);
