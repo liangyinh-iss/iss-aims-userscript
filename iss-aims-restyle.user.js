@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.31.0
+// @version      1.31.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -3034,6 +3034,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   }
   // Google's Drive logo, unaltered except for size (Google LLC trademark; see the header)
   const DRIVE_SVG = '<svg viewBox="0 0 87.3 78" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>';
+  // Gmail logo (multi-colour M, viewBox cropped to the envelope) on the Request Contract & Invoice button: inline, decorative, no fetch.
+  const GMAIL_SVG = '<svg viewBox="3 8 42 32" aria-hidden="true" focusable="false"><path d="M45 16.2l-5 2.75-5 4.75L35 40h7c1.657 0 3-1.343 3-3z" fill="#4caf50"/><path d="M3 16.2l3.614 1.71L13 23.7V40H6c-1.657 0-3-1.343-3-3z" fill="#1e88e5"/><path d="M35 11.2L24 19.45 13 11.2 12 17l1 6.7 11 8.25 11-8.25L36 17z" fill="#e53935"/><path d="M3 12.298V16.2l10 7.5V11.2L9.876 8.859A4.3 4.3 0 0 0 7.298 8C4.924 8 3 9.924 3 12.298z" fill="#c62828"/><path d="M45 12.298V16.2l-10 7.5V11.2l3.124-2.341A4.3 4.3 0 0 1 40.702 8C43.076 8 45 9.924 45 12.298z" fill="#fbc02d"/></svg>';
+  function gmailLogo() { const s = h('span', { class: 'iris-ci-logo', 'aria-hidden': 'true' }); s.innerHTML = GMAIL_SVG; return s; }
   function driveLogo() { const s = h('span', { class: 'iris-pf-logo', 'aria-hidden': 'true' }); s.innerHTML = DRIVE_SVG; return s; }
   function driveRow(m) {
     const gen = driveUi.genApp === m.appId && !m.isNew; const none = (t) => h('span', { class: 'iris-pf-none' }, t);
@@ -3494,7 +3497,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       rebatesRow(m),
       m.ciNote ? h('p', { class: 'iris-unsaved' }, m.ciNote) : null,
       r && r.draft && DRAFT_LINK.test(r.draft) ? h('a', { class: 'iris-link', href: r.draft, target: '_blank', rel: 'noopener' }, 'Open the draft in Gmail') : null,
-      h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: why ? true : null, title: why, 'aria-busy': ciUi.busy ? 'true' : null, onclick: requestContract }, 'Request Contract & Invoice'));
+      h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: why ? true : null, title: why, 'aria-busy': ciUi.busy ? 'true' : null, onclick: requestContract }, gmailLogo(), 'Request Contract & Invoice'));
   }
   // ---- D131: approved rebates (proposals/aims-rebates.md). Picked in a dialog, kept in the application's Other 3 ("Rebates" on screen),
   // read by the web app, which turns them into the e-mail's Rebates lines from the pre-approved table (contract.gs REBATE_TABLE_: the
@@ -4032,6 +4035,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 .iris-pf-paste.iris-link{font:600 13px/20px var(--iss-font);white-space:nowrap;padding:0;margin-left:-2px;height:24px}
 .iris-pf-folder span[aria-hidden]{margin-left:3px}
 .iris-pf-logo{flex:none;display:inline-flex;width:16px;height:14px}
+.iris-ci-logo{flex:none;display:inline-flex;width:18px;height:14px;margin-right:8px}
+.iris-ci-logo svg{width:18px;height:14px;display:block}
+.iris-btn[disabled] .iris-ci-logo{opacity:.55}
 .iris-pf-logo svg{width:16px;height:14px;display:block}
 .iris-pf-folder.iris-link{display:inline-flex;align-items:center;min-height:24px;margin:-3px 0}
 .iris-toc-i{font-weight:600}
