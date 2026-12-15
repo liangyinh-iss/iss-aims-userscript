@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.30.1
+// @version      1.31.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -48,6 +48,9 @@
      enrolment Sheet row and a Gmail draft (never sent) only on its own press. AIMS is not changed.
      Exception 7 (D131, Liang 14 Dec 2026): the same block's "Save rebates" writes the chosen rebates into the application's Other 3
      ("Rebates") and, when nothing else on the page is unsaved, presses AIMS's own Save, on Liang's click only. The post gains them.
+     Exception 8 (D133, Liang 15 Dec 2026): in an applicant's Folder dialog, "Upload files" (Liang's press, then a file pick) presses AIMS's
+     own Save before Uploading, posts each picked file to AIMS's own upload page (same-origin GET of its form, then that form with the file),
+     and calls AIMS's ReloadUpload() and Close. Nothing runs without the press.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
@@ -70,8 +73,222 @@
   // D125: AIMS's pop-up dialogs (the Folder's New, for one) are same-origin frames. In a frame this script does one thing: AIMS's
   // "Record Saved!" alert asks the top window's toast (D117) to show instead; anything else, or a top window that is another origin or
   // does not run this script, leaves the browser's own alert. No restyle, no observers, no storage in a frame.
+  // ---------- D133: one-step upload in AIMS's Folder dialog (frame admin/app/V12/frmAppFolderExt.aspx; proposals/aims-upload.md) ----------
+  // Restyles the dialog and adds one "Upload files": on Liang's press the file chooser opens; once files are picked, AIMS's own
+  // "Save before Uploading" is pressed, each file is posted to AIMS's own upload page (frmMediaUpload.aspx: a GET for its form, then
+  // that form posted with the file, as AIMS's window does), the file list is refreshed by AIMS's ReloadUpload() and AIMS's Close
+  // refreshes the Folder grid. One toast in the top window. AIMS's own fields are kept; its buttons are pressed, never copied.
+  // Any control missing: the dialog stays AIMS's own (only the D125 toast hook runs).
+  function folderUpload() {
+    const P = 'ctl00_ContentPlaceHolder1_', $ = (id) => document.getElementById(id);
+    const NEED = [P + 'BnSaveCont', P + 'LBnUpload', P + 'cboUserFolderCat', 'SpanDoc', P + 'txtUserFolderID'];
+    const one = (...ids) => { for (const id of ids) { const e = $(P + id); if (e) return e; } return null; };
+    const typ = (new URLSearchParams(location.search).get('strType') || ($('HFType') || {}).value || '').trim();
+    if (!/^APP$/i.test(typ) || NEED.some(id => !$(id)) || !one('BnBackT', 'BnBack') || typeof window.ReloadUpload !== 'function' || typeof window.DeleteMediaFile !== 'function') return;
+    const OUT = 'AIMS signed you out. Sign in again, then reopen this dialog.';
+    const listed = () => [...document.querySelectorAll('#SpanDoc a[href]')].map(a => a.textContent.trim());
+    // h() of the page code is out of reach here (declared in a block the frame branch never enters), so a local one
+    const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } e.append(...kids.filter(k => k != null)); return e; };
+    const BAD_NAME = /[$&+,/:;=?@<>#%{}|\\^~[\]`']/g;
+    const st = { busy: false, phase: '', err: null, pending: [], total: 0, done: [], renamed: false, confirm: null, catErr: false };
+    const css = `html.iris-fu body{margin:0!important;padding:0!important;background:#fff;font:14px/1.45 'Montserrat','Segoe UI',system-ui,sans-serif;color:#262626}
+html.iris-fu .iris-fu-hide,html.iris-fu td.clsFormHeaderTable,html.iris-fu table:has(> tbody > tr > td.clsFormControlTD){display:none!important}
+html.iris-fu.iris-fu-busy select,html.iris-fu.iris-fu-busy input[type=text],html.iris-fu.iris-fu-busy textarea{pointer-events:none;opacity:.6}
+html.iris-fu #table1,html.iris-fu table.clsTableDefault{width:100%!important;border-collapse:separate;border-spacing:0}
+html.iris-fu #aspnetForm>div[style*="text-align"]{text-align:left!important}
+html.iris-fu td[class*=clsFormLabel]{width:130px;padding:16px 16px 0 24px!important;vertical-align:top!important;font:600 14px/1.45 'Montserrat','Segoe UI',sans-serif!important;color:#233746!important;background:none!important;border:0!important;white-space:normal}
+html.iris-fu td.clsFormUITD,html.iris-fu td[class*=clsFormLabel]+td{padding:6px 24px 6px 0!important;vertical-align:top;background:none!important;border:0!important}
+html.iris-fu td.clsFormMsgTD{background:none!important;border:0!important;padding:4px 24px!important;color:#A85602!important;font:600 13px 'Montserrat','Segoe UI',sans-serif!important}
+html.iris-fu td.clsFormSubHeader{padding:14px 24px 4px!important;background:none!important;color:#6b6b6b!important;font:600 12px 'Montserrat','Segoe UI',sans-serif;text-transform:uppercase;letter-spacing:.04em;border:0!important;border-top:1px solid #e9e2e5!important}
+html.iris-fu select,html.iris-fu input[type=text],html.iris-fu textarea{box-sizing:border-box;width:100%!important;max-width:460px;border:1px solid #cdbfc6;border-radius:8px;font:14px 'Montserrat','Segoe UI',sans-serif;color:#262626;background:#fff}
+html.iris-fu select,html.iris-fu input[type=text]{height:40px;padding:0 10px}
+html.iris-fu textarea{height:64px!important;padding:8px 10px;resize:vertical}
+html.iris-fu select:focus-visible,html.iris-fu input:focus-visible,html.iris-fu textarea:focus-visible{outline:2px solid #8B1B3F;outline-offset:1px}
+html.iris-fu select[aria-invalid=true]{border-color:#FD8204;box-shadow:0 0 0 3px #fef0e5}
+.iris-fu-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:20px 24px 8px}
+.iris-fu-head h1{margin:0;font:700 20px 'Montserrat','Segoe UI',sans-serif;color:#233746}
+.iris-fu-id{font:500 13px 'Montserrat','Segoe UI',sans-serif;color:#6b6b6b;font-variant-numeric:tabular-nums}
+.iris-fu-hint{margin:4px 0 0;font-size:12px;color:#6b6b6b}
+.iris-fu-msg{margin:4px 0 0;font-size:13px;font-weight:600;color:#A85602}
+.iris-fu-up{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:2px}
+.iris-fu-files{list-style:none;margin:0 0 8px;padding:0}
+#SpanDoc>div{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:6px 0;border-bottom:1px solid #e9e2e5}
+#SpanDoc>div>a{color:#233746;overflow-wrap:anywhere}
+#SpanDoc>div>span[style*="red"]{display:none!important}
+.iris-fu-btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 18px;border-radius:999px;font:600 15px/1 'Montserrat','Segoe UI',sans-serif;border:1.5px solid transparent;cursor:pointer;white-space:nowrap;box-sizing:border-box;margin:0;background:#fff;color:#8B1B3F}
+.iris-fu-btn.pri{background:#8B1B3F;color:#fff;border-color:#8B1B3F}.iris-fu-btn.pri:hover:not([disabled]){background:#721634;border-color:#721634}
+.iris-fu-btn.sec{border-color:#8B1B3F}.iris-fu-btn.sec:hover:not([disabled]){box-shadow:0 0 0 3px #f7edf1}
+.iris-fu-btn.ghost:hover:not([disabled]){background:#f7edf1}
+.iris-fu-btn.danger{color:#A85602;padding:0 10px}.iris-fu-btn.danger:hover:not([disabled]){background:#fef0e5}
+.iris-fu-btn.sm{height:30px;padding:0 12px;font-size:13px}
+.iris-fu-btn[disabled]{background:#fff!important;color:#6b6b6b!important;border-color:#e9e2e5!important;cursor:not-allowed}
+.iris-fu-btn:focus-visible{outline:2px solid #8B1B3F;outline-offset:2px}
+.iris-fu-confirm{display:inline-flex;flex-wrap:wrap;gap:6px 8px;align-items:center;background:#fef0e5;border-radius:8px;padding:4px 8px;font-size:13px}
+.iris-fu-err{margin-top:10px;max-width:560px;border:1px solid #FD8204;background:#fef0e5;border-radius:8px;padding:10px 12px;font-size:13px}
+.iris-fu-err p{margin:0 0 6px}.iris-fu-err .iris-fu-up{margin:0}
+.iris-fu-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 24px;margin-top:12px;border-top:1px solid #e9e2e5;background:#faf7f5}
+.iris-fu-foot .iris-fu-sp{flex:1}
+.iris-fu-last{margin:0;padding:0 24px 14px;background:#faf7f5;font-size:12px;color:#6b6b6b}
+@media (prefers-reduced-motion:no-preference){.iris-fu-btn{transition:background .12s,box-shadow .12s}}`;
+    const panel = () => $(P + 'UpdatePanel1') || $(P + 'cboUserFolderCat').closest('table') || document.forms[0];
+    const saved = () => { const a = $(P + 'LBnUpload'); return !!a && !a.hasAttribute('disabled') && /LBnUpload/.test(a.getAttribute('href') || ''); };
+    const catText = () => { const s = $(P + 'cboUserFolderCat'); const o = s && s.options[s.selectedIndex]; return o && s.value ? o.text.trim() : ''; };
+    const hideRow = (e) => { if (!e) return; const tr = e.closest('tr'); const keep = [P + 'cboUserFolderCat', 'SpanDoc', P + 'txtUserFolder', P + 'txtContent', P + 'txtRemarks'].map($).filter(Boolean);
+      if (tr && !keep.some(k => tr.contains(k))) tr.classList.add('iris-fu-hide'); else e.classList.add('iris-fu-hide'); };
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const lastSaved = () => { const by = ($(P + 'txtChangedBy') || {}).value || '', at = ($(P + 'txtChangedDate') || {}).value || '';
+      const m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?/i.exec(at.trim()); if (!m) return '';
+      let hr = +m[4]; if (m[6]) { const pm = /p/i.test(m[6]); if (hr === 12) hr = pm ? 12 : 0; else if (pm) hr += 12; }
+      return 'Last saved ' + (+m[3]) + ' ' + MON[+m[2] - 1] + ' ' + m[1] + ', ' + String(hr).padStart(2, '0') + ':' + m[5] + (by.trim() ? ' by ' + by.trim() : ''); };
+    const press = (...ids) => { const b = one(...ids); if (b) b.click(); };
+    // AIMS's partial postbacks (UpdatePanel): wait for the request that a press starts to end
+    let reqs = 0, ended = 0; const waiters = [];
+    const prm = () => { try { return window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager ? Sys.WebForms.PageRequestManager.getInstance() : null; } catch (e) { return null; } };
+    { const m = prm(); if (m) { m.add_beginRequest(() => { reqs++; }); m.add_endRequest(() => { ended++; waiters.splice(0).forEach(f => f()); }); } }
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    // press an AIMS control and wait for its postback to end (or the timeout); alerts in that time are read, not shown
+    // (tap false: AIMS's alerts reach Liang as usual). A press that starts no request within 1.5 s (a validator stopped it) ends there.
+    // AIMS's functions are called from a timer: its _doPostBack walks arguments.callee.caller looking for an event, which throws on our code
+    async function aimsPress(fire, ms, tap) {
+      const heard = [], before = ended, began = reqs; if (tap !== false) window.__issAlertTap = (m) => { heard.push(String(m)); return true; };
+      try {
+        fire(); const t0 = Date.now();
+        while (Date.now() - t0 < ms) { if (ended > before) break; if (Date.now() - t0 > 1500 && reqs === began) { heard.nostart = true; break; } await new Promise(r => { const t = setTimeout(r, 200); waiters.push(() => { clearTimeout(t); r(); }); }); }
+        await sleep(300); return heard;
+      } finally { if (tap !== false) window.__issAlertTap = null; waiters.length = 0; }
+    }
+    async function aimsSave() {
+      const heard = await aimsPress(() => press('BnSaveCont'), 60000);
+      if (heard.some(m => /^\s*record saved[!.]?\s*$/i.test(m)) && $(P + 'txtUserFolderID') && $(P + 'txtUserFolderID').value.trim()) return { ok: true };
+      if (!heard.length && await sessionGone()) return { ok: false, out: true };
+      return { ok: false, msg: heard.length ? heard.join(' ').replace(/\s+/g, ' ').trim() : heard.nostart ? 'check the fields AIMS marks, then try again.' : "AIMS didn't answer. Check the fields, then try again." };
+    }
+    const signedOut = (r, text) => (r.redirected && /login/i.test(r.url)) || /<input[^>]+type\s*=\s*["']?password/i.test(text) || /frmLogin\.aspx/i.test(r.url);
+    const getT = (url, opt, ms) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store', signal: c.signal }, opt)).then(async r => { const text = await r.text(); clearTimeout(t); return { r, text }; }, e => { clearTimeout(t); throw e; }); };
+    const base = () => (/^\/aimsweb\//i.exec(location.pathname) || ['/AIMSWEB/'])[0];
+    async function sessionGone() { try { const { r, text } = await getT(location.origin + base() + 'admin/General/frmMediaUpload.aspx?strModeID=M', {}, 20000); return signedOut(r, text); } catch (e) { return false; } }
+    async function postFile(id, file, name) {
+      const q = 'strModeID=M&strPostbackFunc=ReloadUpload()&strField=SpanDoc&strFieldLabel=&strMediaID=APP-' + encodeURIComponent(id) + '&strRefID=' + encodeURIComponent(id)
+        + '&strRefTypeID=UserFolder&strMediaTypeID=&strUseID=F&strSizeID=F&strFolder=/aimsweb/Upload/ApplicantFolder/&strFolderURL=/aimsweb/Upload/ApplicantFolder/&strFilename=' + encodeURIComponent(id);
+      const url = location.origin + base() + 'admin/General/frmMediaUpload.aspx?' + q;
+      let { r, text } = await getT(url, {}, 30000);
+      if (signedOut(r, text)) return { out: true };
+      const doc = new DOMParser().parseFromString(text, 'text/html'), form = doc.querySelector('form'), fileIn = form && form.querySelector('input[type=file]'), go = doc.getElementById(P + 'BnSave');
+      if (!r.ok || !fileIn || !go) return { ok: false };
+      const fd = new FormData();
+      form.querySelectorAll('input[name],select[name],textarea[name]').forEach(f => { const t = (f.type || '').toLowerCase();
+        if (t === 'file' || t === 'submit' || t === 'button' || t === 'image' || t === 'reset' || ((t === 'checkbox' || t === 'radio') && !f.checked)) return;
+        if (f.tagName === 'SELECT') { [...f.options].filter(o => o.selected).forEach(o => fd.append(f.name, o.value)); return; } fd.append(f.name, f.value); });
+      fd.append(fileIn.name, file, name); fd.append(go.name, go.value || 'Upload');
+      ({ r, text } = await getT(new URL(form.getAttribute('action') || url, url).href, { method: 'POST', body: fd }, 180000));
+      if (signedOut(r, text)) return { out: true };
+      return { ok: r.ok && /File Uploaded/i.test(text) };
+    }
+    async function run(files, again) {
+      if (st.busy || !files.length) return;
+      st.busy = true; st.err = null; st.confirm = null;
+      if (!again) { st.done = []; st.renamed = false; st.total = files.length; st.before = listed(); }
+      let closing = false;
+      try {
+        if (!again) { st.phase = 'Saving…'; draw(); const s = await aimsSave(); if (s.out) { st.err = { t: OUT }; return; } if (!s.ok) { st.err = { t: "AIMS didn't save the entry: " + s.msg }; return; } }
+        const id = $(P + 'txtUserFolderID').value.trim();
+        st.pending = files.slice();
+        for (let i = 0; i < files.length; i++) {
+          st.pending = files.slice(i);
+          const f = files[i], name = f.name.replace(BAD_NAME, '-');
+          if (again && listed().some(t => !st.before.includes(t) && t.endsWith('-' + name))) { if (name !== f.name) st.renamed = true; st.done.push(name); continue; } // AIMS kept it before saying so
+          st.phase = 'Uploading ' + (st.done.length + 1) + ' of ' + st.total + '…'; draw();
+          let r; try { r = await postFile(id, f, name); } catch (e) { r = { ok: false }; }
+          if (r.out) { st.pending = []; st.err = { t: OUT }; return; }
+          if (!r.ok) { st.pending = files.slice(i); st.err = { t: 'Upload of ' + name + " failed: AIMS didn't confirm it. " + st.done.length + ' of ' + st.total + ' uploaded.', retry: true };
+            await aimsPress(() => setTimeout(window.ReloadUpload, 0), 30000); return; }
+          if (name !== f.name) st.renamed = true; st.done.push(name);
+        }
+        st.pending = []; st.phase = 'Finishing…'; draw();
+        await aimsPress(() => setTimeout(window.ReloadUpload, 0), 30000);
+        const cat = catText() || 'this entry', n = st.done.length;
+        const msg = { t: 'Uploaded ' + (n === 1 ? st.done[0] : n + ' files') + ' to ' + cat, s: (n === 1 ? '' : st.done.join(', ') + '. ') + (st.renamed ? 'Renamed: AIMS refuses some characters in file names.' : 'AIMS saved the entry and its files.') };
+        try { if (typeof window.top.__issSavedToast === 'function') window.top.__issSavedToast(msg); } catch (e) { /* top window elsewhere: no toast */ }
+        closing = true; press('BnBackT', 'BnBack'); setTimeout(() => { st.busy = false; st.phase = ''; draw(); }, 15000); // AIMS's Close hides the dialog
+      } catch (e) {
+        st.err = { t: 'Something went wrong in the upload: ' + (e && e.message || e) + '. ' + st.done.length + ' of ' + st.total + ' uploaded.', retry: !!st.pending.length };
+      } finally { if (!closing) { st.busy = false; st.phase = ''; draw(); focusKey(st.err && st.err.retry ? 'retry' : 'upload'); } }
+    }
+    const picker = h('input', { type: 'file', multiple: true, class: 'iris-fu-hide', 'aria-hidden': 'true', tabindex: '-1' });
+    picker.addEventListener('change', () => { const files = [...picker.files]; picker.value = ''; if (files.length) run(files, false); });
+    async function removeFile(id) {
+      if (st.busy) return; st.confirm = null; st.busy = true; st.phase = 'Removing…'; draw();
+      try { await aimsPress(() => setTimeout(window.DeleteMediaFile, 0, id), 30000, false); } finally { st.busy = false; st.phase = ''; draw(); focusKey('upload'); }
+    }
+    // while a run or a removal waits on AIMS, the fields take no typing (Enter would post the form through AIMS's hidden Save)
+    document.addEventListener('keydown', (e) => { if (st.busy && e.key !== 'Tab' && e.target && e.target.closest && e.target.closest('form') && !e.target.closest('.iris-fu-foot')) { e.preventDefault(); e.stopPropagation(); } }, true);
+    function choose() {
+      if (st.busy) return;
+      if (!$(P + 'cboUserFolderCat').value) { st.catErr = true; draw(); $(P + 'cboUserFolderCat').focus(); return; }
+      st.catErr = false; st.err = null; draw(); picker.click();
+    }
+    const btn = (key, label, cls, on, extra) => h('button', Object.assign({ type: 'button', class: 'iris-fu-btn ' + cls, 'data-k': key, onclick: (e) => { e.preventDefault(); if (!st.busy) on(e); } }, extra || {}), label);
+    const focusKey = (k) => { const b = k && document.querySelector('.iris-fu-btn[data-k="' + k + '"]'); if (b && !b.disabled) { try { b.focus({ preventScroll: true }); } catch (e) { /* ok */ } } };
+    let mo = null, drawing = false;
+    function draw() {
+      if (drawing) return; drawing = true;
+      const fk = document.activeElement && document.activeElement.matches && document.activeElement.matches('.iris-fu-btn') ? document.activeElement.getAttribute('data-k') : null;
+      try {
+        if (!$(P + 'LBnUpload') || !$(P + 'cboUserFolderCat') || !$('SpanDoc') || !$(P + 'txtUserFolderID')) return; // AIMS changed the dialog: leave it as AIMS drew it
+        document.documentElement.classList.toggle('iris-fu-busy', st.busy);
+        const pan = panel(), form = document.forms[0] || document.body, sv = saved();
+        // header (outside the UpdatePanel, so a postback never wipes it)
+        let head = document.querySelector('.iris-fu-head');
+        if (!head) { head = h('div', { class: 'iris-fu-head' }, h('h1', { id: 'iris-fu-title' }), h('span', { class: 'iris-fu-id' })); pan.parentNode.insertBefore(head, pan); }
+        head.firstChild.textContent = sv ? 'Document' : 'Add a document'; head.lastChild.textContent = ($(P + 'txtUserFolderID').value || '').trim();
+        // AIMS's own buttons, Save before Uploading, the Upload link, the ID and Last Update rows: hidden (pressed by ours)
+        ['BnSaveT', 'BnDeleteT', 'BnClearT', 'BnBackT', 'BnPrev', 'BnNext', 'bnSave', 'BnDelete', 'BnClear', 'BnBack', 'BnPrevB', 'BnNextB'].forEach(id => { const b = $(P + id); if (b) b.classList.add('iris-fu-hide'); });
+        document.querySelectorAll('input[type=submit][value*="Previous"],input[type=submit][value*="Next"]').forEach(b => b.classList.add('iris-fu-hide'));
+        ['BnSaveT', 'bnSave', 'BnSaveCont', 'txtUserFolderID', 'txtChangedBy'].forEach(id => hideRow($(P + id)));
+        document.querySelectorAll('td.clsFormMsgTD').forEach(td => { const tr = td.closest('tr'); if (tr) tr.classList.toggle('iris-fu-hide', !td.textContent.trim()); }); // AIMS's message line: shown only when AIMS says something (D115)
+        $(P + 'LBnUpload').classList.add('iris-fu-hide'); const br = $(P + 'LBnUpload').previousElementSibling; if (br && br.tagName === 'BR') br.classList.add('iris-fu-hide');
+        // labels as Liang reads them
+        const cat = $(P + 'cboUserFolderCat'); const lab = (f) => { const td = f && f.closest('td'); const l = td && td.previousElementSibling; return l && l.matches('td') ? l : null; };
+        [[cat, 'Category', true], [$(P + 'txtUserFolder'), 'Subject'], [$(P + 'txtContent'), 'Contents'], [$(P + 'txtRemarks'), 'Remarks'], [$('SpanDoc'), document.querySelector('#SpanDoc a[href]') ? 'Files' : 'Document']].forEach(([f, t, req]) => {
+          const l = lab(f); if (!l) return; if (f && f.id) { const lb = l.querySelector('label') || h('label', { for: f.id }); if (!lb.isConnected) { l.textContent = ''; l.append(lb); } if (f.id !== 'SpanDoc') lb.setAttribute('for', f.id); else lb.removeAttribute('for'); lb.textContent = t; if (req) lb.append(' ', h('span', { 'aria-hidden': 'true', style: 'color:#8B1B3F' }, '*')); } });
+        if (cat) { cat.setAttribute('aria-required', 'true'); cat.setAttribute('aria-invalid', st.catErr ? 'true' : 'false'); let m = document.getElementById('iris-fu-catmsg');
+          if (st.catErr) { if (!m) { m = h('p', { id: 'iris-fu-catmsg', class: 'iris-fu-msg', role: 'alert' }, 'Choose a category first.'); cat.after(m); } cat.setAttribute('aria-describedby', 'iris-fu-catmsg'); } else { if (m) m.remove(); cat.removeAttribute('aria-describedby'); }
+          if (!cat.__irisFu) { cat.__irisFu = true; cat.addEventListener('change', () => { if (st.catErr && cat.value) { st.catErr = false; draw(); } }); } }
+        const subj = $(P + 'txtUserFolder'); if (subj && !document.getElementById('iris-fu-subhint')) subj.after(h('p', { id: 'iris-fu-subhint', class: 'iris-fu-hint' }, 'Left empty, AIMS uses the category name.'));
+        // files: Remove asks first (AIMS's own [ Delete ] removes at once)
+        document.querySelectorAll('#SpanDoc>div').forEach(row => {
+          const del = row.querySelector('a[onclick*="DeleteMediaFile"]'); const id = del && (/DeleteMediaFile\('([^']+)'\)/.exec(del.getAttribute('onclick')) || [])[1]; if (!id) return;
+          const name = ((row.querySelector('a[href]') || {}).textContent || 'this file').trim();
+          const old = row.querySelector('.iris-fu-rm'); if (old && old.dataset.state === (st.confirm === id ? 'c' : 'n') && old.dataset.busy === String(st.busy)) return; if (old) old.remove();
+          const box = st.confirm === id
+            ? h('span', { class: 'iris-fu-rm iris-fu-confirm', 'data-state': 'c', role: 'group', 'aria-label': 'Remove ' + name }, 'Remove ' + name + "? It can't be undone. ",
+                btn('rmyes', 'Remove', 'sec sm', () => removeFile(id), { disabled: st.busy }), btn('rmno', 'Keep', 'ghost sm', () => { st.confirm = null; draw(); focusKey('upload'); }, { disabled: st.busy }))
+            : h('span', { class: 'iris-fu-rm', 'data-state': 'n' }, btn('rm-' + id, 'Remove', 'danger sm', () => { st.confirm = id; draw(); focusKey('rmno'); }, { disabled: st.busy }));
+          box.dataset.busy = String(st.busy); row.append(box); });
+        // Upload files, under the file list
+        let up = document.getElementById('iris-fu-up'); if (!up || !up.isConnected) { up = h('div', { id: 'iris-fu-up' }); $(P + 'LBnUpload').after(up); }
+        up.textContent = '';
+        up.append(h('div', { class: 'iris-fu-up' }, btn('upload', st.busy ? st.phase : 'Upload files', 'pri', choose, { disabled: st.busy, 'aria-busy': st.busy ? 'true' : null }), st.busy ? null : h('span', { class: 'iris-fu-hint', style: 'margin:0' }, 'Saves this entry first, then asks for the files.')));
+        if (st.err && !st.busy) up.append(h('div', { class: 'iris-fu-err', role: 'alert' }, h('p', {}, st.err.t), st.err.retry ? h('div', { class: 'iris-fu-up' },
+          btn('retry', 'Try again', 'sec sm', () => run(st.pending, true)), btn('aimswin', "Use AIMS's upload window", 'ghost sm', () => { st.err = null; draw(); const a = $(P + 'LBnUpload'); if (a) a.click(); })) : null));
+        // one set of actions, at the bottom (outside the UpdatePanel)
+        let foot = document.querySelector('.iris-fu-foot'); if (!foot) { foot = h('div', { class: 'iris-fu-foot' }); pan.parentNode.insertBefore(foot, pan.nextSibling); foot.after(h('p', { class: 'iris-fu-last' })); form.append(picker); }
+        foot.textContent = '';
+        foot.append(...[sv ? btn('delete', 'Delete entry', 'danger', () => press('BnDeleteT', 'BnDelete'), { disabled: st.busy }) : null, h('span', { class: 'iris-fu-sp' }),
+          btn('clear', 'Clear', 'ghost', () => { st.err = null; st.catErr = false; press('BnClearT', 'BnClear'); }, { disabled: st.busy }), btn('save', 'Save', 'sec', () => press('BnSaveT', 'bnSave'), { disabled: st.busy }), btn('close', 'Close', 'sec', () => press('BnBackT', 'BnBack'), { disabled: st.busy })].filter(Boolean));
+        const ls = lastSaved(), last = foot.nextElementSibling; if (last && last.classList.contains('iris-fu-last')) { last.textContent = sv ? ls : ''; last.classList.toggle('iris-fu-hide', !(sv && ls)); }
+        if (fk && !(document.activeElement && document.activeElement.matches('.iris-fu-btn'))) focusKey(fk);
+      } finally { drawing = false; if (mo) mo.takeRecords(); }
+    }
+    document.documentElement.classList.add('iris-fu');
+    (document.head || document.documentElement).append(h('style', { id: 'iris-fu-css' }, css));
+    draw();
+    mo = new MutationObserver(() => { if (!drawing) draw(); }); mo.observe(document.body, { childList: true, subtree: true });
+  }
+
   if (window.top !== window.self) {
-    try { const fa = window.alert; window.alert = function (msg) { if (arguments.length === 1 && typeof msg === 'string' && /^\s*record saved[!.]?\s*$/i.test(msg)) { try { const t = window.top.__issSavedToast; if (typeof t === 'function') { t(); return undefined; } } catch (e) { /* another origin: AIMS's own pop-up */ } } return fa.apply(window, arguments); }; } catch (e) { /* ok */ }
+    try { const fa = window.alert; window.alert = function (msg) { if (arguments.length === 1 && typeof window.__issAlertTap === 'function' && window.__issAlertTap(msg)) return undefined; /* D133: an Upload run reads AIMS's answer itself */ if (arguments.length === 1 && typeof msg === 'string' && /^\s*record saved[!.]?\s*$/i.test(msg)) { try { const t = window.top.__issSavedToast; if (typeof t === 'function') { t(); return undefined; } } catch (e) { /* another origin: AIMS's own pop-up */ } } return fa.apply(window, arguments); }; } catch (e) { /* ok */ }
+    if (/\/frmAppFolderExt\.aspx$/i.test(location.pathname)) { const go = () => { try { folderUpload(); } catch (e) { /* AIMS's own dialog stays */ } }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true }); else go(); } // D133
     return;
   }
   // already running on this page (at document-start the <html> element may not exist yet, so the window holds the flag too)
@@ -369,7 +586,7 @@
     if (IS_POPUP && window.opener) { try { if (window.opener.location.origin === location.origin) window.opener.sessionStorage.setItem(TOAST_KEY, JSON.stringify({ at: at })); } catch (e) { /* opener gone or elsewhere */ } }
   }
   const savedToast = () => showToast(Date.now(), TOAST_MS);
-  window.__issSavedToast = () => { savedToast(); }; // D125: a same-origin frame (the Folder's New dialog) asks for the toast here
+  window.__issSavedToast = (m) => { if (m && typeof m.t === 'string') showToast(Date.now(), TOAST_MS, { t: m.t, s: typeof m.s === 'string' && m.s ? m.s : ' ' }); else savedToast(); }; // D125: a same-origin frame (the Folder's New dialog) asks for the toast here; D133: the upload run passes its own text
   window.addEventListener('scroll', placeToast, { passive: true }); window.addEventListener('resize', () => { placeToast(); [120, 400, 1000].forEach(ms => setTimeout(placeToast, ms)); }); // the narrow layout switches a moment after the resize
   // the hook: AIMS calls window.alert, found at call time, so later wrappers (D103's automatic save, runAims) sit on top of this one
   { const nativeAlert = window.alert;
