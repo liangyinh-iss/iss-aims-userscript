@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.32.0
+// @version      1.32.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -39,6 +39,8 @@
      a column whose heading word or unbroken value is cut is widened (inline width of AIMS's sizing rows, both tables, never narrower, at most 360 px).
    - D141 (Liang 16 Dec 2026): the student profile (frmCustProfile.aspx?strID=) gets the application record's frame: band, profile and On this
      page panel, Enrolments and applications panel. Every button clicks AIMS's own; Back, Clear, Delete and Save and create new enrolment ask first.
+     v1.32.1: AIMS writes two-word grid headings with a line break ("Enrol<br>Status"); column names now also match without spaces, so the
+     status reads "In-Progress" instead of the row's one-letter Status code.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (bottom right, 60 s, close cross; D125: also from AIMS's same-origin pop-up frames such as the Folder's New dialog, so this script now runs in frames and does only that there); every other alert, confirm and prompt is AIMS's own.
    - D122 (Liang 11 Dec 2026): Approve and Reject ask once in Iris's dialog; that press alone answers AIMS's own "Confirm to Approve/Reject
      Application?" yes (exact text, for that click only). The script starts at document-start only to swallow AIMS's printed
@@ -1222,7 +1224,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   function gridCols(grid) {
     const cols = {}; const hdr = grid && grid.querySelector('tr[id*="DXHeadersRow"]');
     if (hdr) Array.from(hdr.cells).forEach((c, i) => { const k = c.cloneNode(true); k.querySelectorAll('br').forEach(b => b.replaceWith(' ')); const t = (k.textContent || '').replace(/\s+/g, ' ').trim(); if (!t) return;
-      [t, t.replace(/([./])\s+/g, '$1')].forEach(k => { if (!(k in cols)) cols[k] = i; }); });
+      [t, t.replace(/([./])\s+/g, '$1'), t.replace(/\s+/g, '')].forEach(k => { if (!(k in cols)) cols[k] = i; }); });
     return cols;
   }
   function fieldByLabel(name) {
