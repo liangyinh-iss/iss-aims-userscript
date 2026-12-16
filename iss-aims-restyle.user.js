@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.31.1
+// @version      1.32.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -35,6 +35,10 @@
    - D124 (Liang 13 Dec 2026): presses that wait on AIMS show a pressed state, a top bar after 0.4 s, a skeleton or veil for page changes and a
      wait notice past 10 s. A second press of the same control while its request is open is dropped (it made duplicates); a field's own
      AutoPostBack no longer raises the record's "Leave site?" question (the edits stay marked unsaved). Nothing else AIMS sends changes.
+   - D140 (Liang 16 Dec 2026): every DevExpress grid keeps its header table at AIMS's fixed column widths, so headings sit over their columns;
+     a column whose heading word or unbroken value is cut is widened (inline width of AIMS's sizing rows, both tables, never narrower, at most 360 px).
+   - D141 (Liang 16 Dec 2026): the student profile (frmCustProfile.aspx?strID=) gets the application record's frame: band, profile and On this
+     page panel, Enrolments and applications panel. Every button clicks AIMS's own; Back, Clear, Delete and Save and create new enrolment ask first.
    - D117: AIMS's own "Record Saved!" alert shows as a toast (bottom right, 60 s, close cross; D125: also from AIMS's same-origin pop-up frames such as the Folder's New dialog, so this script now runs in frames and does only that there); every other alert, confirm and prompt is AIMS's own.
    - D122 (Liang 11 Dec 2026): Approve and Reject ask once in Iris's dialog; that press alone answers AIMS's own "Confirm to Approve/Reject
      Application?" yes (exact text, for that click only). The script starts at document-start only to swallow AIMS's printed
@@ -671,7 +675,7 @@ td.clsFormControlTD,td.clsFormMsgTD{background:var(--tint-warm)!important}
   // ---------- second-click guard (every AIMS page) ----------
   const GUARD_MS = 5000;
   function guardKind(el) {
-    if (!el || (el.closest && el.closest('.iris-panel,.iris-gen,.iris-toolbar,#iris-nav,#iris-topbar'))) return null;
+    if (!el || (el.closest && el.closest('.iris-panel,.iris-gen,.iris-toolbar,#iris-nav,#iris-topbar,.iris-pf,.iris-rp,.iris-bar,.iris-dlg,.iris-menu,.iris-ar-more'))) return null; // the script's own controls ask in their own words
     const id = el.id || ''; const label = (el.tagName === 'INPUT' ? el.value : txt(el)) || '';
     if (/chkArchiveStatus$/i.test(id)) return 'archive';
     if (el.tagName === 'INPUT' && !/^(submit|button|image)$/i.test(el.type)) return null; // never a field someone types in
@@ -845,6 +849,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
   // D98: the application page with no strID (a new application, or one just saved) gets the record frame too
   const APP_FORM = PAGE === 'app' && !!document.querySelector('[id$="_CtrlAppACA1_txtAppID"]');
   const APP_REC = PAGE === 'app' && !!(STRID || APP_FORM);
+  const STU_REC = /\/frmcustprofile\.aspx$/.test(PATHNAME) && !!STRID && !IS_POPUP; // D141: the student profile in the record frame
   const pathOf = (href) => { try { return new URL(href, location.href).pathname.toLowerCase(); } catch (e) { return ''; } };
   const notOurs = (el) => !el.closest('.iris-arcnotes,.iris-gen,#iris-nav,#iris-topbar,.iris-panel,.iris-sheet,.iris-ov,.iris-rp,.iris-bar,.iris-trk,.iris-pf,.iris-dlg,.iris-loo');
   const inAimsChrome = (el) => !!el.closest('header,.main-header,.desktop-menu-panel,#adminMobileMenuPanel');
@@ -1181,6 +1186,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
     if (/frmenrolsearch\.aspx$/.test(PATHNAME) && $('table[id$="_CtrlEnrolSearch1_GVResult"]')) return 'enrolList';
     const t = txt(titleTd()); const tabs = tabControl();
     if (/^Report\s*:/i.test(t)) return 'report';
+    if (STU_REC) return 'student';
     if (/\/frm(cust|applicant)profile\.aspx$/.test(PATHNAME) && STRID) return 'family';
     if (/\/frmintakesearch\.aspx$/.test(PATHNAME) && titleTd()) return 'intake';
     if (/\/contract\/v13\/frm(studcontractapprmgt|batchgenstudcontract|batchprtstudcontract)\.aspx$/.test(PATHNAME) && titleTd() && !tabs) return 'find';
@@ -1762,14 +1768,18 @@ body input[type=text].iris-search-field{min-width:320px;padding-left:36px}
 .dxgvControl:not(.dxpc-content .dxgvControl):not(.dxpcDropDown .dxgvControl){container-type:inline-size}
 .dxgvControl{display:block;overflow-x:auto;max-width:100%;width:100%!important;border-collapse:separate;background:#fff!important;border:1px solid var(--border-subtle)!important;border-radius:12px;font-family:var(--iss-font);font-size:14px;box-sizing:border-box}
 .iris-toolbar+.dxgvControl{border-top-left-radius:0;border-top-right-radius:0}
-.dxgvCSD,.dxgvControl [id$="_DXCSD"],.dxgvHSDC,.dxgvControl [id$="_DXHeaderTable"]{width:auto!important;min-width:100%;height:auto!important;max-height:none!important;min-height:0;overflow:visible!important;border:0!important}
+.dxgvCSD,.dxgvControl [id$="_DXCSD"],.dxgvHSDC{width:auto!important;min-width:100%;height:auto!important;max-height:none!important;min-height:0;overflow:visible!important;border:0!important}
+/* D140: the header table keeps AIMS's fixed column widths (the same id-less sizing row as the data table), so every heading sits over its column; DevExpress's 1 px clipping wrapper and its 15 px scrollbar gutter go */
+.dxgvControl .dxgvHSDC{padding-right:0!important}
+.dxgvControl .dxgvHSDC>div,.dxgvControl .dxgvFSDC>div{overflow:visible!important;width:auto!important}
+.dxgvControl table[id$="_DXHeaderTable"],.dxgvControl table[id$="_DXFooterTable"]{width:100%!important;table-layout:fixed!important;border:0!important}
 .dxgvFSDC:not(:has(tr.dxgvFooter)),.dxgvFCSD{display:none!important}
 .dxgvFSDC:has(tr.dxgvFooter){overflow:visible!important;height:auto!important;width:auto!important}
 .dxgvPagerTopPanel,.dxgvPagerBottomPanel{position:sticky;left:0;width:100cqw;box-sizing:border-box}
 .dxpc-content .dxgvPagerTopPanel,.dxpc-content .dxgvPagerBottomPanel,.dxpcDropDown .dxgvPagerBottomPanel{width:auto}
 .dxKBSW{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0}
 table.dxgvTable,.dxgvControl table[id$="_DXMainTable"]{border-collapse:separate!important;border-spacing:0;width:100%}
-.dxgvControl tr[id*="DXHeadersRow"]>td,.dxgvControl td.dxgvHeader{position:sticky;top:0;z-index:2;background:#fff!important;color:#5a6b78!important;font:600 12px/1.2 var(--iss-font)!important;text-transform:uppercase;letter-spacing:.06em;padding:0 12px!important;height:40px;box-sizing:border-box;border:0!important;border-bottom:1px solid var(--border-subtle)!important;text-align:left;white-space:nowrap;vertical-align:middle}
+.dxgvControl tr[id*="DXHeadersRow"]>td,.dxgvControl td.dxgvHeader{position:sticky;top:0;z-index:2;background:#fff!important;color:#5a6b78!important;font:600 12px/1.2 var(--iss-font)!important;text-transform:uppercase;letter-spacing:.06em;padding:0 12px!important;height:40px;box-sizing:border-box;border:0!important;border-bottom:1px solid var(--border-subtle)!important;text-align:left;white-space:normal;overflow-wrap:normal;word-break:normal;vertical-align:middle}
 .dxgvControl tr[id*="DXHeadersRow"]>td.iris-num,.dxgvControl td.dxgvHeader.iris-num{text-align:right}
 .dxgvControl td.dxgvHeader img{vertical-align:middle}
 .iris-sortable:hover::after{content:' ↕';opacity:.5}
@@ -2267,6 +2277,42 @@ body.iris-apprec .iris-tab-card.iris-c-hide{display:none!important}
       Array.from(td.children).forEach(c => c.classList.add('iris-c-hide')); td.append((g.closest('.iris-tab-card .iris-pane') && !g.closest('.dxpc-content,.dxpcDropDown')) ? h('div', { class: 'iris-empty-c iris-none' }, 'None yet.') : h('div', { class: 'iris-empty-c' }, h('strong', {}, 'Nothing matches this search.'), h('span', {}, 'Change the search or filters above.'))); });
     $$('.dxpLite .dxp-summary', g).forEach(b => { b.childNodes.forEach(n => { if (n.nodeType === 3) n.nodeValue = n.nodeValue.replace(/\s*\((\d[\d,]*)\s+(items?)\)/, ' · $1 $2'); }); });
   }
+  // D140: a column whose heading word or unbroken value (an ID, an e-mail) is cut gets wider, in the header and data tables alike,
+  // never narrower than AIMS set it and never past 360 px. Needs layout, so it runs when the grid is shown (its tab opened) and after each redraw.
+  const FIT_MAX = 360;
+  const fitSeen = new WeakSet();
+  const fitRO = window.ResizeObserver ? new ResizeObserver((es) => es.forEach(e => { const g = e.target;
+    if (!g.isConnected) { fitRO.unobserve(g); return; } // replaced by an AIMS update
+    if (e.contentRect.width > 0) requestAnimationFrame(() => { try { fitCols(g); } catch (x) { /* AIMS's widths stay */ } }); })) : null;
+  // the id-less first rows that set the columns: header and data always, the footer too when it exists; any one missing or a different
+  // column count and the grid is left as AIMS drew it (widening only some tables would pull them apart)
+  function sizingRows(g) {
+    const row = (t) => t && t.rows[0] && !t.rows[0].id && !(t.rows[0].textContent || '').trim() ? t.rows[0] : null;
+    const [ht, mt, ft] = ['_DXHeaderTable', '_DXMainTable', '_DXFooterTable'].map(x => document.getElementById(g.id + x));
+    const rs = [row(ht), row(mt)]; if (ft) rs.push(row(ft));
+    if (rs.some(r => !r) || rs.some(r => r.cells.length !== rs[0].cells.length)) return [];
+    return rs;
+  }
+  function fitCols(g) {
+    if (!g || !g.id || !g.isConnected || g.offsetWidth === 0) return;
+    const hdr = document.getElementById(g.id + '_DXHeadersRow0'); const sz = sizingRows(g); if (!hdr || !sz.length) return;
+    const rows = $$('tr[id*="DXDataRow"]', g).filter(r => r.closest('.dxgvControl') === g).slice(0, 60);
+    const want = {};
+    if (Array.from(hdr.cells).some(c => c.colSpan > 1)) return; // banded headers: cells do not map to columns one to one
+    Array.from(hdr.cells).forEach((hc, i) => {
+      if (hc.classList.contains('iris-c-hide') || hc.offsetWidth === 0 || hc.classList.contains('dxgvHEC')) return;
+      if (sz[0].cells[i] && sz[0].cells[i].hasAttribute('data-iris-fit')) return; // widened once per AIMS drawing: content that never fits cannot ratchet it
+      let over = 0; [hc, ...rows.map(r => r.cells[i]).filter(Boolean)].forEach(c => { const d = c.scrollWidth - c.clientWidth; if (d > over) over = d; });
+      if (over <= 1) return;
+      const cur = Math.max(...sz.map(r => r.cells[i] ? parseFloat(r.cells[i].style.width) || 0 : 0)); if (!cur || cur >= FIT_MAX) return;
+      want[i] = Math.min(FIT_MAX, Math.ceil(Math.max(cur, hc.getBoundingClientRect().width) + over + 2));
+    });
+    Object.keys(want).forEach(i => sz.forEach(r => { const c = r.cells[i]; if (!c) return; c.setAttribute('data-iris-fit', '1'); if ((parseFloat(c.style.width) || 0) < want[i]) c.style.width = want[i] + 'px'; }));
+  }
+  function watchFit(g) {
+    if (!g.id) return; if (fitRO && !fitSeen.has(g)) { fitSeen.add(g); fitRO.observe(g); }
+    fitCols(g);
+  }
   // ---- bulk toolbar (K7) ----
   const BULK = [['Active', 'Set active', 'iris-sec'], ['Archive', 'Archive', 'iris-sec'], ['Delete', 'Delete', 'iris-danger']];
   // AIMS names the bottom links lBn<Key>Bot, and the bottom Active one lBnActiveTopBot
@@ -2444,7 +2490,7 @@ body.iris-apprec .iris-tab-card.iris-c-hide{display:none!important}
     });
   }
   function components() {
-    aimsGrids().forEach(g => { try { enhanceGrid(g); toolbarFor(g); } catch (e) { warnText('ISS AIMS restyle: a table could not be restyled (' + (e && e.message) + ').'); } });
+    aimsGrids().forEach(g => { try { enhanceGrid(g); toolbarFor(g); watchFit(g); } catch (e) { warnText('ISS AIMS restyle: a table could not be restyled (' + (e && e.message) + ').'); } });
     searchRows(); lookups(); aimsButtons(); forms();
     try { recordTabs(); } catch (e) { warnText('ISS AIMS restyle: a Records tab could not be restyled (' + (e && e.message) + ').'); }
   }
@@ -2572,7 +2618,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   const T = (suffix) => () => $('[id$="_ASPxPageTabMain_' + suffix + '"]');
   const HIDE_IDS = ['BnSubmitApproval', 'BnApproveApp', 'BnRejectApp', 'BnConfirmOK', 'BnConfirmReject', 'BnConvertEnrolT', 'BnPrintAppForm', 'BtnOnlineApp',
     'BnSaveT', 'BnCancelT', 'BnClearT', 'BnBackT', 'BnRefreshT', 'BnCancel', 'BnClear', 'BnBack', 'BnRefresh', 'bnSave'];
-  const UP = () => $('[id$="_CtrlAppACA1_UpdatePanel1"]') || $('[id$="_CtrlAppACA1"]') || null;
+  const UP = () => $('[id$="_CtrlAppACA1_UpdatePanel1"]') || $('[id$="_CtrlAppACA1"]') || (STU_REC ? $('[id$="_ContentPlaceHolder1_UpdatePanel1"]') : null) || null;
   const REQ_RE = /\*+\s*(required)?\s*$/;
   const isCtl = (e) => e.matches('input,select,textarea') && !/^(hidden|submit|button|image|reset)$/i.test(e.type || '') && !e.closest('.iris-gen,.iris-ov,.iris-rp,.iris-bar,.iris-dlg,.iris-trk,.iris-pf,.iris-loo') && !e.classList.contains('iris-c-hide');
   const labelName = (td) => txt(td).replace(/\s*required$/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/[*:]+\s*$/, '').replace(/\s+/g, ' ').trim();
@@ -2699,7 +2745,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // ---- unsaved changes: the values now against the values at load (or at the last Save click) ----
   let baseSnap = null, prevBase = null, prevT = null;
   // a Save or discard makes the current values the saved ones at once; if AIMS's request then fails, the earlier baseline comes back so edits are not shown as saved
-  const armBase = () => { prevBase = baseSnap; baseSnap = snap(); clearTimeout(prevT); prevT = setTimeout(() => { prevBase = null; }, 15000); };
+  let armAt = 0; // one press arms once: the panel's click and AIMS's own click listener both arm, and the second must not take the edited values as the earlier baseline
+  const armBase = () => { if (!(prevBase !== null && Date.now() - armAt < 1000)) prevBase = baseSnap; armAt = Date.now(); baseSnap = snap(); clearTimeout(prevT); prevT = setTimeout(() => { prevBase = null; }, 15000); };
   // live 8 Dec 2026: AIMS's answer to a Save changes its own fields (txtChangedDate, hidden state), so a save that worked takes the values it returns as the saved ones
   const endReq = (sender, args) => { if (prevBase === null) return; if (args && args.get_error && args.get_error()) { baseSnap = prevBase; if (args.set_errorHandled) args.set_errorHandled(false); } else baseSnap = snap(); prevBase = null; setTimeout(forceRender, 0); };
   try { if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) Sys.WebForms.PageRequestManager.getInstance().add_endRequest(endReq); } catch (e) { /* no async postbacks */ }
@@ -3619,7 +3666,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     document.body.append(d); sync(); d.showModal(); const c0 = d.querySelector('input[name="iris-reb-cat"]:checked'); if (c0) c0.focus();
   }
   // The family list on the applicant profile (Applicant ID page), read by header name. Signed out or changed markup: an empty list and why.
-  async function readFamily(urid) {
+  async function readFamilyList(urid) {
     const res = await fetch('/AIMSWEB/admin/userdatabase/applicantV12/frmApplicantProfile.aspx?strID=' + encodeURIComponent(urid), { credentials: 'same-origin' });
     if (!res.ok) return { rows: [], why: 'http' };
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
@@ -3662,7 +3709,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       document.body.append(form); form.submit(); form.remove();
       forceRender();
     };
-    (urid ? readFamily(urid) : Promise.resolve({ rows: [], why: 'nourid' })).then(post, () => post({ rows: [], why: 'error' }));
+    (urid ? readFamilyList(urid) : Promise.resolve({ rows: [], why: 'nourid' })).then(post, () => post({ rows: [], why: 'error' }));
   }
   // The web app's answer: only Apps Script's frame, a ref this tab sent in the last 2 hours (used once, or twice after "already"), for the application it was sent for.
   function onContract(e) {
@@ -3824,8 +3871,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     add('Clear form…', 'BnClearT', clearForm());
     return out;
   }
-  function actionsEl(m) {
-    const items = actionItems(m, 'panel'); if (!items.length) return null;
+  const actionsEl = (m) => menuEl(actionItems(m, 'panel'));
+  function menuEl(items) {
+    if (!items.length) return null;
     const menu = h('div', { class: 'iris-menu', role: 'menu', popover: 'manual', 'aria-label': 'Actions' });
     const btn = h('button', { type: 'button', class: 'iris-act', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, 'Actions ', h('span', { 'aria-hidden': 'true' }, '▾'));
     const close = (back) => { try { menu.hidePopover(); } catch (e) { menu.hidden = true; } btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); if (back) btn.focus(); };
@@ -3942,6 +3990,21 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // ---- cards, headings, hidden buttons, tints: idempotent, re-run after every AIMS update ----
   let runCache = [];
   const shown = (e) => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
+  // DevExpress draws the tab control as a table with its strip on one line, which grows the card past the form column; inline !important beats its id rules
+  function tabCard(tc, hidden) {
+    tc.classList.add('iris-tab-card'); tc.classList.toggle('iris-c-hide', hidden);
+    const imp = (e, o) => Object.keys(o).forEach(k => e.style.setProperty(k, o[k], 'important'));
+    imp(tc, { display: hidden ? 'none' : 'block', width: '100%', 'max-width': '1200px', 'min-width': '0' });
+    const strip = document.getElementById(tc.id + '_TC') || tc.querySelector('ul.dxtc-strip');
+    if (strip) { imp(strip, { display: 'flex', 'flex-wrap': 'wrap', 'white-space': 'normal', float: 'none', width: 'auto', 'max-width': '100%' });
+      Array.from(strip.children).forEach(li => { if (li.tagName !== 'LI') return; if (/dxtc-(spacer|leftIndent|rightIndent)/.test(li.className)) { imp(li, { display: 'none' }); return; } if (li.style.display !== 'none') imp(li, { display: 'inline-flex', float: 'none', width: 'auto', 'min-width': '0' }); }); }
+  }
+  // a tab with empty required fields shows its count (E7); the count sits beside AIMS's tab link, never inside it
+  function tabCounts(m) {
+    Object.keys(m._panes).forEach(n => [document.getElementById(m.tcId + '_T' + m._panes[n].i), document.getElementById(m.tcId + '_AT' + m._panes[n].i)].forEach(li => { if (!li) return; const k = m._panes[n].req.filter(x => x.empty).length;
+      let c = li.querySelector(':scope > .iris-tab-n'); if (!k) { if (c) c.remove(); return; }
+      if (!c) { c = h('span', { class: 'iris-gen iris-tab-n' }); li.append(c); } c.textContent = String(k); c.title = plur(k, 'required field') + ' empty'; }));
+  }
   function decorateApp(m) {
     document.body.classList.add('iris-apprec');
     arcNotesLink(m); // D114
@@ -3976,19 +4039,13 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     prevCd.forEach(e => { if (!wantCd.has(e)) e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last'); });
     wantCd.forEach((cls, e) => ['iris-cd', 'iris-cd-first', 'iris-cd-last'].forEach(c => e.classList.toggle(c, cls.includes(c))));
     // the tab control is one card; General's untitled first block is headed Course
-    const tc = $('[id$="_CtrlAppACA1_ASPxPageTabMain"]'); if (tc) { tc.classList.add('iris-tab-card'); tc.classList.toggle('iris-c-hide', !!m.isNew); if (!m.isNew) runCache.push({ name: 'Records', el: tc }); }
+    const tc = $('[id$="_CtrlAppACA1_ASPxPageTabMain"]'); if (tc && !m.isNew) runCache.push({ name: 'Records', el: tc });
     // DevExpress draws the tab control as a table with its strip on one line, which grows the card past the form column; inline !important beats its id rules
-    if (tc) { const imp = (e, o) => Object.keys(o).forEach(k => e.style.setProperty(k, o[k], 'important'));
-      imp(tc, { display: m.isNew ? 'none' : 'block', width: '100%', 'max-width': '1200px', 'min-width': '0' });
-      const strip = document.getElementById(tc.id + '_TC') || tc.querySelector('ul.dxtc-strip');
-      if (strip) { imp(strip, { display: 'flex', 'flex-wrap': 'wrap', 'white-space': 'normal', float: 'none', width: 'auto', 'max-width': '100%' });
-        Array.from(strip.children).forEach(li => { if (li.tagName !== 'LI') return; if (/dxtc-(spacer|leftIndent|rightIndent)/.test(li.className)) { imp(li, { display: 'none' }); return; } if (li.style.display !== 'none') imp(li, { display: 'inline-flex', float: 'none', width: 'auto', 'min-width': '0' }); }); } }
+    if (tc) tabCard(tc, !!m.isNew);
     // anything in a tab that cannot shrink scrolls inside the card, never under the panels (E2)
     Object.keys(m._panes).forEach(n => { const pn = m._panes[n].pane; if (pn) pn.classList.add('iris-pane'); });
     // a tab with empty required fields shows its count (E7); the count sits beside AIMS's tab link, never inside it
-    Object.keys(m._panes).forEach(n => [document.getElementById(m.tcId + '_T' + m._panes[n].i), document.getElementById(m.tcId + '_AT' + m._panes[n].i)].forEach(li => { if (!li) return; const k = m._panes[n].req.filter(x => x.empty).length;
-      let c = li.querySelector(':scope > .iris-tab-n'); if (!k) { if (c) c.remove(); return; }
-      if (!c) { c = h('span', { class: 'iris-gen iris-tab-n' }); li.append(c); } c.textContent = String(k); c.title = plur(k, 'required field') + ' empty'; }));
+    tabCounts(m);
     const gi = m.tabs.General; const gp = gi !== undefined && document.getElementById(m.tcId + '_C' + gi);
     if (gp) { const f = gp.firstElementChild; if (f && !f.classList.contains('iris-blk-h') && !firstRowHeading(f)) gp.prepend(h('div', { class: 'iris-gen iris-blk-h' }, 'Course')); }
     // empty required fields are tinted; required controls say so to screen readers
@@ -4108,6 +4165,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   // ---------- build, and rebuild after AIMS's partial updates ----------
   let lastSig = null, panelEl = null, hideEl = null, appEls = null;
   function render() {
+    if (KIND === 'student') { renderStu(); return; }
     if (KIND !== 'r1') { renderLayout(KIND); return; }
     if (PAGE === 'app') { renderApp(); return; }
     const m = readList();
@@ -4156,8 +4214,238 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     $$('[data-iris-bad]').forEach(e => { e.removeAttribute('data-iris-bad'); e.removeAttribute('aria-invalid'); });
     $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar')); HIDE_IDS.forEach(x => $$('[id$="_CtrlAppACA1_' + x + '"]').forEach(b => b.classList.remove('iris-c-hide'))); document.body.classList.remove('iris-apprec', 'iris-apprec-narrow', 'iris-apprec-tight', 'iris-form-fit', 'iris-form-stack'); appEls = null; }
   function dropPanel() { $$('#iris-list-panel').forEach(e => e.remove()); if (hideEl) hideEl.remove(); panelEl = hideEl = null; if (PAGE === 'app') dropApp(); }
+  // ---------- D141: the student profile (Customer/Student, frmCustProfile.aspx?strID=URID…) in the application record's frame ----------
+  // proposals/aims-student-profile.md. AIMS's ids sit straight under ContentPlaceHolder1 here (no CtrlAppACA1 part). Nothing is written
+  // by the script: every button clicks AIMS's own (hidden) button, and the ones that change or lose data ask first.
+  const SP = (suffix) => () => $('[id$="_ContentPlaceHolder1_' + suffix + '"]');
+  const STU_HIDE = ['BnSaveT', 'BnSaveEnrolT', 'BnDeleteT', 'BnClearT', 'BnBackT', 'bnSave', 'BnSaveEnrol', 'BnDelete', 'BnClear', 'BnBack'];
+  const STU_CAP = 4;
+  // sections: runs of AIMS's sibling tables and divs, each starting at a heading; the tab control is the Records section; PDPA and Others follow it
+  function readStuRuns(up, tc) {
+    const btnT = [SP('BnSaveT')(), SP('bnSave')()].map(b => b && b.closest('table')).filter(Boolean);
+    const runs = []; let cur = null;
+    for (const e of Array.from(up.children)) {
+      if (!notOurs(e) || e.classList.contains('iris-gen') || !/^(TABLE|DIV)$/.test(e.tagName)) continue;
+      if (btnT.some(t => e === t || e.contains(t))) continue;
+      if (tc && (e === tc || e.contains(tc))) { runs.push({ name: 'Records', tab: true, els: [tc], req: [] }); cur = null; continue; }
+      const hd = firstRowHeading(e);
+      if (!hd && (!e.querySelector('input:not([type=hidden]),select,textarea,td[class*="Label"]') || e.offsetHeight === 0)) continue; // spacers, AIMS's loading panel, hidden holders
+      if (hd || !cur) { cur = { name: hd ? hdText(hd).replace(/\s*\(.*\)\s*$/, '').trim() : 'Student', hd, els: [] }; runs.push(cur); }
+      cur.els.push(e);
+    }
+    // a tick box is a yes or no answer (International Student, unticked = No), never an empty field
+    const answer = (x) => { const c = x.td.nextElementSibling; const k = c ? $$('input,select,textarea', c).filter(isCtl) : []; return k.length > 0 && k.every(e => e.type === 'checkbox'); };
+    runs.forEach(r => { if (!r.tab) r.req = r.els.flatMap(e => requiredIn(e)).filter(x => !answer(x)); });
+    return runs;
+  }
+  const dmy = (s) => { const d = parseDate(s); return d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y : (s || ''); };
+  function readStu() {
+    const up = UP(); const nameEl = SP('txtFullname')(); const tc = tabControl();
+    const need = { 'Full Name': nameEl && (val(nameEl) || stuEls) ? nameEl : null, 'Save button': SP('BnSaveT')(), 'tab control': tc, 'form area': up }; // an empty name at load: AIMS's page; emptied while editing: the frame stays
+    const lack = Object.keys(need).filter(k => !need[k]); if (lack.length) return { missing: lack.join(', ') };
+    const tabs = readTabs(tc);
+    const fam = $('table[id$="_GVResultUserFamLnk"]'), app = $('table[id$="_GVResultApp"]'), enr = $('table[id$="_GVResultEnrol"]'), fol = $('table[id$="_GVResultUserFolder"]');
+    const key = (x) => (parseDate(x.date) || { key: 0 }).key;
+    const newest = (a) => a.map((x, k) => [x, k]).sort((p, q) => key(q[0]) - key(p[0]) || p[1] - q[1]).map(p => p[0]);
+    const enrols = enr ? newest(gridData(enr).filter(r => r['Enrol ID']).map(r => ({ gid: enr.id, i: r._i, col: 'Enrol ID', id: r['Enrol ID'], date: r['Enrol Date'], intake: r['Intake ID'], status: r['EnrolStatus'] || r['Status'] || '' }))) : [];
+    const apps = app ? newest(gridData(app).filter(r => r['App ID']).map(r => ({ gid: app.id, i: r._i, col: 'App ID', id: r['App ID'], date: r['App Date'], intake: r['Intake ID'], status: r['AppStatus'] || '' }))) : [];
+    const famRows = fam ? gridData(fam).filter(r => r['Full Name']) : [];
+    const par = famRows.find(r => /mother|father|parent|guardian/i.test(r['Relationship'] || '')) || famRows[0] || {};
+    const m = { tcId: tc.id, tabs, name: val(nameEl) || val(SP('txtURID')()) || 'Student', urid: val(SP('txtURID')()) || decodeURIComponent(STRID), sid: val(SP('txtCurStudID')()),
+      dob: byLabel(/^Date of Birth$/i), nat: byLabel(/^Nationality$/i), res: byLabel(/^Resident Status$/i),
+      parent: par['Full Name'] || '', email: par['E-Mail'] || '', mobile: par['Mobile'] || '', docs: fol ? $$('tr[id*="DXDataRow"]', fol).length : null,
+      enrols: enrols.map(x => ({ ...x, date: dmy(x.date) })), apps: apps.map(x => ({ ...x, date: dmy(x.date) })), hasHist: !!(app || enr),
+      canDelete: !!SP('BnDeleteT')() && !isOff(SP('BnDeleteT')()), canEnrol: !!SP('BnSaveEnrolT')() && !isOff(SP('BnSaveEnrolT')()), canClear: !!SP('BnClearT')() && !isOff(SP('BnClearT')()) };
+    const runs = readStuRuns(up, tc); const panes = readPanes(m);
+    m._runs = runs; m._panes = panes;
+    const recEmpty = Object.values(panes).reduce((a, p) => a + p.req.filter(x => x.empty).length, 0);
+    m.sections = runs.map(r => ({ name: r.name, empty: r.tab ? recEmpty : r.req.filter(x => x.empty).length, total: r.tab ? 0 : r.req.length }));
+    m.dirty = isDirty();
+    return m;
+  }
+  function stuTab(name) {
+    const tc = tabControl(); if (!tc) return; const tabs = readTabs(tc); const i = tabs[name]; if (i === undefined) return;
+    const li = document.getElementById(tc.id + '_T' + i), a = document.getElementById(tc.id + '_T' + i + 'T');
+    if (li && a && getComputedStyle(li).display !== 'none') a.click();
+    setTimeout(() => { const t = tabControl(); if (!t) return; reveal(t, t); focusEl(t.querySelector('[id*="_ASPxPageTabMain_AT"] a, a[id*="_ASPxPageTabMain_AT"], [id*="_ASPxPageTabMain_AT"]') || t); }, 60);
+  }
+  function stuJump(name) {
+    const m = readStu(); if (m.missing) return; const run = m._runs.find(r => r.name === name); if (!run) return;
+    if (run.tab) { const n = Object.keys(m._panes).find(k => m._panes[k].req.some(x => x.empty && x.ctl)); if (n) { stuTab(n); return; } reveal(run.els[0], run.els[0]); focusEl(run.els[0]); return; }
+    const first = run.req.find(x => x.empty && x.ctl);
+    const head = run.els[0].querySelector('.iris-run-h') || run.hd || run.els[0];
+    if (first) { reveal(first.ctl, head); try { first.ctl.focus({ preventScroll: true }); } catch (e) { /* ok */ } } else { reveal(run.els[0], run.els[0]); focusEl(head); }
+  }
+  const stuSave = () => { clickArmed(SP('BnSaveT')); forceRender(); };
+  function stuBack() {
+    if (!isDirty()) { clickAims(SP('BnBackT')); return; }
+    dialog('Leave without saving?', [h('p', {}, 'Your edits on this student have not been saved.')], [
+      { label: 'Discard and go back', run: () => { clickArmed(SP('BnBackT')); forceRender(); } }, { label: 'Keep editing' }]);
+  }
+  function stuClear() {
+    const dirty = isDirty();
+    dialog('Clear this form?', [h('p', {}, 'This clears every field on the student profile.' + (dirty ? ' Your unsaved changes will be lost.' : ''))], [
+      { label: 'Clear form', primary: true, run: () => { clickArmed(SP('BnClearT')); forceRender(); } }, { label: dirty ? 'Keep editing' : 'Keep' }]);
+  }
+  function stuDelete(m) {
+    dialog('Delete ' + m.name + '?', [h('p', { class: 'iris-muted' }, 'This clicks AIMS’s own Delete button, which deletes this student’s profile. AIMS may ask you to confirm once more.')], [
+      { label: 'Delete student', maroon: true, run: () => { const t = SP('BnDeleteT')(); if (t && !isOff(t)) { armBase(); passThrough(t); } forceRender(); } } /* asked here, so the page's second-click guard lets it through */, { label: 'Cancel', focus: true }]);
+  }
+  function stuEnrol(m) {
+    const dirty = isDirty();
+    dialog('Save and create a new enrolment?', [h('p', { class: 'iris-muted' }, 'This saves ' + m.name + '’s profile' + (dirty ? ' with your changes' : '') + ', then AIMS opens a new enrolment for this student.')], [
+      { label: 'Save and create enrolment', primary: true, run: () => { clickArmed(SP('BnSaveEnrolT')); forceRender(); } }, { label: 'Cancel', focus: true }]);
+  }
+  const stuItems = (m) => [...(m.canClear ? [{ label: 'Clear form…', run: stuClear }] : []), ...(m.canDelete ? [{ label: 'Delete student…', run: () => stuDelete(m) }] : [])];
+  const histLine = (x) => h('li', { class: 'iris-stu-i' }, gridButton(x.gid, x.i, x.col, x.id),
+    h('span', { class: 'iris-stu-m' }, [x.intake, x.status, x.date].filter(Boolean).join(' · ')));
+  function stuChip(m) { const e = m.enrols[0]; if (!e) return h('span', { class: 'iris-pf-chip' }, 'No enrolment');
+    return h('span', { class: 'iris-pf-chip ' + (/cancel|withdraw|reject|terminat/i.test(e.status) ? 'iris-pf-st-r' : /progress|enrolled|active|complete/i.test(e.status) ? 'iris-pf-st-a' : '') }, e.status || 'Enrolment'); }
+  function buildStu(m) {
+    const age = ageOf(m.dob); const d = parseDate(m.dob);
+    const born = d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
+    const dd = (v, ns) => h('dd', {}, v ? h('span', { class: 'iris-pf-v', title: v.length > 28 ? v : null }, v) : (ns ? h('span', { class: 'iris-pf-ns' }, ns) : h('span', { class: 'iris-pf-none' }, '–')));
+    const latest = m.enrols[0] || null;
+    const openEnrol = latest ? () => { const a = gridLink(latest.gid, latest.i, latest.col); if (a) a.click(); } : null;
+    const folder = m.docs !== null && m.tabs['User Folder'] !== undefined ? h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: () => stuTab('User Folder') }, plur(m.docs, 'document')) : h('span', { class: 'iris-pf-none' }, '–');
+    const facts = h('dl', { class: 'iris-pf-facts' },
+      h('dt', {}, 'Student ID'), m.sid ? dd(m.sid) : h('dd', {}, h('span', { class: 'iris-pf-none' }, 'Not given yet')), h('dt', {}, 'ID'), dd(m.urid), h('dt', {}, 'Born'), dd(born),
+      h('dt', {}, 'Nationality'), dd(m.nat), h('dt', {}, 'Resident'), dd(m.res), h('dt', {}, 'Parent'), dd(m.parent),
+      h('dt', {}, 'E-mail'), dd(m.email, 'not set'), h('dt', {}, 'Mobile'), dd(m.mobile, 'not set'), h('dt', {}, 'Folder'), h('dd', {}, folder));
+    const toc = h('ul', { class: 'iris-toc' }, m.sections.map(s => h('li', {}, h('button', { type: 'button', class: 'iris-toc-i', 'data-toc': s.name, onclick: () => stuJump(s.name) },
+      h('span', { class: 'iris-toc-n' }, s.name), s.empty ? h('span', { class: 'iris-toc-c', title: plur(s.empty, 'required field') + ' to fill' }, String(s.empty)) : null))));
+    const saveWhy = offWhy(SP('BnSaveT')());
+    const save = (cls) => h('button', { type: 'button', class: 'iris-btn ' + (m.dirty ? 'iris-navy' : 'iris-neu') + (cls || ''), disabled: saveWhy ? true : null, title: saveWhy, onclick: stuSave }, m.dirty ? 'Save changes' : 'Save');
+    const backWhy = offWhy(SP('BnBackT')());
+    const pf = h('aside', { class: 'iris-pf', 'aria-label': 'Student profile' },
+      h('div', { class: 'iris-pf-top' }, h('button', { type: 'button', class: 'iris-back', disabled: backWhy ? true : null, title: backWhy, onclick: stuBack }, BACK_LABEL), menuEl(stuItems(m))),
+      h('div', { class: 'iris-pf-card' }, h('div', { class: 'iris-pf-head' }, h('span', { class: 'iris-pf-av', 'aria-hidden': 'true' }, initialsOf(m.name)),
+        h('div', { class: 'iris-pf-id' }, h('h2', { class: 'iris-pf-name' }, m.name), h('div', { class: 'iris-pf-chips' }, stuChip(m)))), h('div', { class: 'iris-pf-body' }, facts)),
+      h('div', { class: 'iris-pf-nav' }, h('h3', { class: 'iris-pf-h3' }, 'On this page'), h('div', { class: 'iris-pf-list' }, toc),
+        h('div', { class: 'iris-pf-foot', role: 'group', 'aria-label': 'Save this student' }, m.dirty ? h('p', { class: 'iris-pf-un', role: 'status' }, 'Changes not saved yet') : null,
+          h('div', { class: 'iris-pf-r1' }, save(' iris-save')))));
+    const trk = h('div', { class: 'iris-trk iris-stu-trk', role: 'group', 'aria-label': 'Where this student is' },
+      h('div', { class: 'iris-trk-a' }, h('p', { class: 'iris-trk-step' }, 'Student'), h('p', { class: 'iris-trk-days' }, m.sid ? 'Student ID ' + m.sid : 'No Student ID yet')),
+      h('p', { class: 'iris-stu-now' }, latest ? 'Enrolment ' + [latest.id, latest.intake, latest.status].filter(Boolean).join(' · ') : 'No enrolment yet'),
+      h('div', { class: 'iris-stu-go' }, latest ? h('button', { type: 'button', class: 'iris-link', onclick: openEnrol }, 'Open enrolment ›') : null));
+    const group = (title, list) => [h('h3', { class: 'iris-stu-h' }, title), list.length ? h('ul', { class: 'iris-stu-list' }, list.slice(0, STU_CAP).map(histLine)) : h('p', { class: 'iris-none' }, 'None yet.')];
+    const histTab = m.tabs['Application/ Enrol History'];
+    const more = (m.enrols.length > STU_CAP || m.apps.length > STU_CAP) ? ' (' + (m.enrols.length + m.apps.length) + ')' : '';
+    const enrolWhy = offWhy(SP('BnSaveEnrolT')());
+    const rp = h('aside', { class: 'iris-rp iris-stu-rp', 'aria-label': 'Enrolments and applications' },
+      h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, 'Enrolments and applications')),
+      h('div', { class: 'iris-stu-body' }, ...group('Enrolments', m.enrols), ...group('Applications', m.apps),
+        histTab !== undefined ? h('button', { type: 'button', class: 'iris-link iris-stu-all', onclick: () => stuTab('Application/ Enrol History') }, 'All in Application/ Enrol History' + more) : null),
+      h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: enrolWhy ? true : null, title: enrolWhy, onclick: () => stuEnrol(m) }, 'Save and create new enrolment'))));
+    const ov = h('div', { class: 'iris-ov', role: 'region', 'aria-label': 'Student summary' },
+      h('div', { class: 'iris-ov1' }, h('h1', {}, m.name), h('span', { class: 'iris-badge' }, latest ? latest.status || 'Enrolment' : 'No enrolment'), h('span', { class: 'iris-ov-step' }, m.sid ? 'Student ID ' + m.sid : 'No Student ID yet')),
+      h('ul', { class: 'iris-ov2' }, h('li', {}, m.urid), ovFact(born ? 'Born ' + born : '', 'Date of birth not set'), ovFact(m.nat, 'Nationality not set'), ovFact(m.parent ? 'Parent: ' + m.parent : '', 'Parent not set', true),
+        latest ? h('li', {}, h('button', { type: 'button', class: 'iris-link', onclick: openEnrol }, 'Enrolment ' + latest.id)) : null));
+    const mm = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' },
+      [h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: stuBack }, BACK_LABEL), ...stuItems(m).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: it.run }, it.label)),
+        m.canEnrol ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => stuEnrol(m) }, 'Save and create new enrolment…') : null].filter(Boolean)
+        .map(b => { b.addEventListener('click', () => { try { mm.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
+    const empty = m.sections.reduce((a, s) => a + s.empty, 0);
+    const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Student actions' },
+      h('span', { class: 'iris-bar-count' }, empty ? plur(empty, 'required field') + ' empty' : 'All required fields filled'),
+      m.dirty ? h('span', { class: 'iris-unsaved' }, 'Changes not saved yet') : null,
+      h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { try { mm.showPopover(); } catch (e) { mm.hidden = false; } } }, 'More'), save(), mm);
+    return { ov, trk, pf, rp, bar };
+  }
+  function decorateStu(m) {
+    document.body.classList.add('iris-apprec', 'iris-sturec');
+    const host = $('td.legacy-grid-mobile-host'); const up = UP(); up.classList.add('iris-ar-up');
+    STU_HIDE.forEach(s => { const b = SP(s)(); if (b) b.classList.add('iris-c-hide'); });
+    [SP('BnSaveT')(), SP('bnSave')()].forEach(b => { const tb = b && b.closest('table'); if (!tb || !up.contains(tb)) return;
+      tb.classList.toggle('iris-ar-hidebar', !$$('input,select,textarea,a,button,img', tb).some(e => !e.classList.contains('iris-c-hide') && !e.closest('.iris-c-hide') && (e.type || '') !== 'hidden')); });
+    const prevCd = $$('.iris-cd,.iris-cd-first,.iris-cd-last'); const wantCd = new Map();
+    runCache = [];
+    m._runs.forEach(run => {
+      if (run.tab) { runCache.push({ name: run.name, el: run.els[0] }); return; }
+      const st = run.req.filter(x => x.empty).length; const stText = run.req.length ? (st ? st + ' to fill' : 'Complete') : '';
+      let head = run.hd;
+      if (!head) { // the untitled first block: its title goes in a first row of its own table, so the card starts at AIMS's table
+        const e0 = run.els[0]; const tb = e0.tagName === 'TABLE' ? e0 : null;
+        let row = tb ? $(':scope > tbody > tr.iris-run-hr', tb) : null;
+        if (tb && !row) { const n = Math.max(1, ...Array.from(tb.rows).map(r => Array.from(r.cells).reduce((a, c) => a + (c.colSpan || 1), 0)));
+          row = h('tr', { class: 'iris-gen iris-run-hr' }, h('td', { colspan: String(n), class: 'iris-run-hc' }, h('div', { class: 'iris-run-h' }, h('span', { class: 'iris-run-t' }, run.name))));
+          (tb.tBodies[0] || tb).prepend(row); }
+        head = row ? row.querySelector('.iris-run-h') : null;
+      }
+      if (head) { let s2 = head.querySelector(':scope > .iris-card-st');
+        if (stText) { if (!s2) { s2 = h('span', { class: 'iris-gen iris-card-st' }); head.append(s2); } s2.textContent = stText; s2.className = 'iris-gen iris-card-st ' + (st ? 'iris-tofill' : 'iris-done-t'); }
+        else if (s2) s2.remove(); head.tabIndex = -1; }
+      const els = run.els.filter(e => e && e.isConnected && shown(e) && e.offsetHeight > 0);
+      els.forEach(e => wantCd.set(e, ['iris-cd'])); if (els.length) { wantCd.get(els[0]).push('iris-cd-first'); wantCd.get(els[els.length - 1]).push('iris-cd-last'); runCache.push({ name: run.name, el: els[0] }); }
+    });
+    prevCd.forEach(e => { if (!wantCd.has(e)) e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last'); });
+    wantCd.forEach((cls, e) => ['iris-cd', 'iris-cd-first', 'iris-cd-last'].forEach(c => e.classList.toggle(c, cls.includes(c))));
+    runCache.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const tc = document.getElementById(m.tcId); if (tc) tabCard(tc, false);
+    Object.keys(m._panes).forEach(n => { const pn = m._panes[n].pane; if (pn) pn.classList.add('iris-pane'); });
+    tabCounts(m);
+    $$('.iris-fill').forEach(e => e.classList.remove('iris-fill'));
+    [...m._runs.flatMap(r => r.req), ...Object.values(m._panes).flatMap(p => p.req)].forEach(x => { const cell = x.td.nextElementSibling; if (!cell) return;
+      $$('input,select,textarea', cell).filter(isCtl).forEach(c => { if (c.type !== 'radio') c.setAttribute('aria-required', 'true'); });
+      (x.emptyCtls || []).forEach(c => { if (c.type === 'radio') cell.classList.add('iris-fill'); else { const box = c.closest('table.dxeButtonEdit'); (box || c).classList.add('iris-fill'); } }); });
+    if (host) watchWidth(host);
+  }
+
+  document.head.append(h('style', { id: 'iris-skin-d141', text: `/* ===== D141: the student profile in the record frame ===== */
+/* the band: who, the latest enrolment, the way to it */
+.iris-stu-trk .iris-stu-now{margin:0;font:600 14px/20px var(--iss-font);color:var(--iss-navy);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iris-stu-trk .iris-stu-go{padding-right:16px;text-align:right}
+.iris-stu-trk .iris-stu-go .iris-link{font:600 13px/20px var(--iss-font);padding:0}
+/* the left panel: On this page and Save stay in sight; the facts scroll inside their card when the window is short */
+body.iris-sturec .iris-pf{overflow:hidden;scrollbar-width:auto}
+body.iris-sturec .iris-pf>.iris-pf-card{flex:0 1 auto!important;min-height:132px;display:flex;flex-direction:column}
+body.iris-sturec .iris-pf .iris-pf-body{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin}
+body.iris-sturec .iris-pf>.iris-pf-nav{flex:none!important;min-height:0}
+body.iris-sturec .iris-pf .iris-pf-list{overflow:visible;flex:none;min-height:0}
+body.iris-sturec .iris-pf .iris-toc-i{min-height:30px}
+body.iris-sturec .iris-pf .iris-pf-foot{position:static}
+/* the right panel: enrolments, then applications, newest first */
+.iris-stu-rp .iris-stu-body{flex:1 1 auto;min-height:0;overflow:auto;padding:0 20px 12px}
+.iris-stu-h{margin:12px 0 6px;font:700 12px/16px var(--iss-font);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+.iris-stu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.iris-stu-i{display:flex;flex-direction:column;gap:1px;padding:6px 0;border-bottom:1px solid var(--border-subtle)}
+.iris-stu-i:last-child{border-bottom:0}
+.iris-stu-i .iris-link,.iris-stu-i a{align-self:flex-start;padding:0;font:600 14px/20px var(--iss-font);color:var(--iss-maroon)}
+.iris-stu-m{font:500 13px/18px var(--iss-font);color:var(--iss-charcoal)}
+.iris-stu-rp .iris-none{margin:0;font:500 13px/18px var(--iss-font);color:var(--text-muted)}
+.iris-stu-all.iris-link{display:inline-block;margin-top:12px;padding:0;font:600 13px/20px var(--iss-font)}
+/* the untitled first block's title row sits inside AIMS's own table */
+body.iris-sturec tr.iris-run-hr>td.iris-run-hc{padding:0!important;border:0!important}
+` }));
+  let stuEls = null;
+  function renderStu() {
+    if (baseSnap === null) baseSnap = snap();
+    const m = readStu(); if (m.missing) { warn(m.missing); dropStu(); return; }
+    decorateStu(m);
+    const sig = JSON.stringify(m, (k, v) => (k[0] === '_' ? undefined : v)) + '#' + new Date().toDateString();
+    if (stuEls && ['ov', 'trk', 'pf', 'rp', 'bar'].every(k => stuEls[k].isConnected) && sig === lastSig) { markInView(); return; }
+    lastSig = sig;
+    const fa = document.activeElement; const fkey = fa && fa.closest && fa.closest('.iris-pf,.iris-rp,.iris-bar') ? (fa.closest('.iris-pf') ? 'pf' : fa.closest('.iris-rp') ? 'rp' : 'bar') + '|' + (fa.dataset.toc || fa.textContent.trim()) : null;
+    stuEls = buildStu(m);
+    const host = $('td.legacy-grid-mobile-host') || UP().parentElement; const up = UP();
+    const put = (sel, el, place) => { const old = $$(sel); if (old.length) { old[0].replaceWith(el); old.slice(1).forEach(e => e.remove()); } else place(); };
+    put('.iris-ov', stuEls.ov, () => host.insertBefore(stuEls.ov, host.firstChild));
+    put('.iris-trk', stuEls.trk, () => stuEls.ov.after(stuEls.trk));
+    put('.iris-pf', stuEls.pf, () => up.before(stuEls.pf));
+    put('.iris-rp', stuEls.rp, () => up.after(stuEls.rp));
+    put('.iris-bar', stuEls.bar, () => host.append(stuEls.bar));
+    fitForm();
+    if (fkey) { const [w, k] = fkey.split('|'); const r2 = $(w === 'pf' ? '.iris-pf' : w === 'rp' ? '.iris-rp' : '.iris-bar'); const nf = r2 && $$('button', r2).find(b => !b.disabled && (b.dataset.toc || b.textContent.trim()) === k); if (nf) try { nf.focus({ preventScroll: true }); } catch (e) { /* ok */ } }
+    markInView();
+  }
+  function dropStu() {
+    ['.iris-ov', '.iris-trk', '.iris-pf', '.iris-rp', '.iris-bar', '.iris-dlg', '.iris-gen', '.iris-tab-n', '.iris-menu', '.iris-ar-more'].forEach(s => $$(s).forEach(e => e.remove()));
+    $$('.iris-cd,.iris-cd-first,.iris-cd-last,.iris-ar-hidebar').forEach(e => e.classList.remove('iris-cd', 'iris-cd-first', 'iris-cd-last', 'iris-ar-hidebar'));
+    STU_HIDE.forEach(s => { const b = SP(s)(); if (b) b.classList.remove('iris-c-hide'); });
+    document.body.classList.remove('iris-apprec', 'iris-sturec', 'iris-apprec-narrow', 'iris-apprec-tight', 'iris-form-fit', 'iris-form-stack'); stuEls = null;
+  }
   // Any failure falls back to AIMS as AIMS drew it.
-  function safeRender() { try { if (SITE.contract && APP_REC) relabelOth3(); render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else dropLayout(); } }
+  function safeRender() { try { if (SITE.contract && APP_REC) relabelOth3(); render(); try { components(); } catch (err) { warnText('ISS AIMS restyle: a component could not be restyled (' + (err && err.message) + ').'); } } catch (err) { warn('a part the panel needs: ' + (err && err.message)); if (KIND === 'r1') dropPanel(); else if (KIND === 'student') dropStu(); else dropLayout(); } }
   // ---------- start ----------
   try { MENU = buildMenu(); } catch (err) { MENU = null; $$('#iris-nav,#iris-topbar,.iris-sheet,#iris-scrim').forEach(e => e.remove()); document.body.classList.remove('iris-has-nav', 'iris-has-account', 'iris-has-plus'); warnText('ISS AIMS restyle: could not build the side menu (' + (err && err.message) + '), so AIMS’s own menu is shown.'); }
   const KIND = PAGE === 'list' || APP_REC ? 'r1' : detectKind();
@@ -4244,6 +4532,13 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
   }
 
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
+  if (KIND === 'student') { // D141: unsaved edits on the student profile, as on the application record
+    let t3 = null, touched3 = false; const later3 = () => { clearTimeout(t3); t3 = setTimeout(safeRender, 80); };
+    ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (ev === 'input' || ev === 'change' || ev === 'keyup') touched3 = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return; later3(); }, true));
+    setTimeout(() => { if (!touched3) { baseSnap = baseWithKept(); forceRender(); } else { try { sessionStorage.removeItem(KEPT_KEY); } catch (e) { /* ok */ } } }, 1500); // DevExpress fills some fields after load: those are not edits
+    document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && /_(BnSaveT|bnSave|BnSaveEnrolT|BnSaveEnrol|BnSaveCont\d*)$/.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar')) armBase(); }, true);
+    window.addEventListener('beforeunload', (e) => { if (!isDirty()) return; if (busyUi.fieldPost()) { keepUnsaved(); return; } e.preventDefault(); e.returnValue = ''; }); // a field's own postback keeps the edits marked unsaved (as D124)
+  }
   // unsaved edits: look again after anything the user does in the form; a Save click makes the current values the saved ones
   if (APP_REC) {
     // D119 first, so a stopped write never reaches the other listeners (registration order)
