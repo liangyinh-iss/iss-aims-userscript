@@ -315,7 +315,7 @@
 
   const h = (tag, at, ...kids) => { const e = document.createElement(tag); Object.keys(at || {}).forEach(k => { const v = at[k]; if (v == null || v === false) return; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }); e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
   const ME = 'iss-invoice-sender', TEST = location.hostname === 'isstest.aimsapp.com'; let me = {}; try { me = JSON.parse(localStorage.getItem(ME) || '{}') || {}; } catch (e) { me = {}; }
-  const st = { docs: [], accepted: {}, busy: 0, plan: null, html: '', family: 'none', preferred: '', paidDue: '', adm: '', aims: {}, wait: null, result: null, again: false, wrong: null, draft: '', last: {} };
+  const st = { docs: [], accepted: {}, busy: 0, plan: null, html: '', family: 'none', preferred: '', paidDue: '', adm: '', aims: {}, wait: null, result: null, went: null, again: false, wrong: null, draft: '', last: {} };
   const host = h('div', { id: 'iss-invoice' }); const root = host.attachShadow({ mode: 'open' });
   const CSS = ':host{all:initial}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit}.open{display:var(--iss-inv-open,block);position:fixed;right:24px;bottom:24px;z-index:2147483000;background:#8B1B3F;color:#fff;border:0;border-radius:999px;padding:12px 22px;font:600 14px/20px Montserrat,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(35,55,70,.28);cursor:pointer}.open:hover,.go:hover:enabled{background:#721634}'
     + 'dialog{overscroll-behavior:contain;width:min(1240px,calc(100vw - 48px));height:min(900px,calc(100vh - 48px));max-width:none;max-height:none;padding:0;border:0;border-radius:16px;background:#fff;color:#262626;font:400 14px/20px Montserrat,"Segoe UI",sans-serif;overflow:hidden}dialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(380px,440px) minmax(0,1fr)}dialog::backdrop{background:rgba(35,55,70,.45)}'
@@ -358,11 +358,10 @@
   function askClose() {
     if (!typed() || isSent()) return clearAndClose();
     const n = st.docs.length;
-    askText.textContent = (st.wait && st.wait.kind !== 'check' ? 'Google is still working on this email, and closing doesn’t stop it. ' : st.draft ? 'The draft stays in Gmail. ' : maybeSent() ? 'The email may have been sent, so look in your Sent folder. ' : 'Nothing has been sent. ')
+    askText.textContent = (st.wait && st.wait.kind !== 'check' ? 'Google is still working on this email, and closing doesn’t stop it. ' : st.went ? (st.went.sure ? 'The email you sent stays sent. ' : 'The email may have been sent, so look in your Sent folder. ') + (st.draft ? 'The draft stays in Gmail. ' : '') : st.draft ? 'The draft stays in Gmail. Nothing has been sent. ' : 'Nothing has been sent. ')
       + (n ? 'The ' + (n === 1 ? 'invoice' : n + ' invoices') + ' you added and everything' : 'Everything') + ' you typed for this email will be cleared.';
     if (!ask.open) ask.showModal(); keep.focus();
   }
-  const maybeSent = () => !!st.result && /^(unsure|silent)$/.test(st.result.state);
   function clearAndClose() {
     leaving = true; ask.close(); dlg.close(); leaving = false;
     if (st.wait) { clearInterval(st.wait.timer); st.wait = null; }
@@ -417,7 +416,7 @@
   // Everything that belongs to one family's email. Called whenever the AIMS student, the signer or the invoices' student changes.
   function startAfresh() {
     [F.to, F.cc, F.subject, F.child, F.paid, F.greeting].forEach(x => { x.i.value = ''; delete x.i.dataset.own; delete x.i.dataset.aims; });
-    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.result = null; st.again = false; st.draft = ''; st.sent = '';
+    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.result = null; st.again = false; st.draft = ''; st.sent = ''; st.went = null;
     if (st.family === 'ok') F.to.i.value = st.signer.mail;
     if (st.preferred) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
   }
@@ -499,26 +498,29 @@
     if (ready && st.result && /^(already|unsure|silent)$/.test(st.result.state) && st.result.at && st.result.inv !== invoices().join()) { st.result = null; st.again = false; } // other invoices: the web app is asked again
     const need = [!me.from && 'your Google account', !toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean);
     st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing || !!st.wait;
-    const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = !!R && !!R.at && /^(already|unsure)$/.test(R.state) && !st.again;
+    const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = (otherBox() || !!R && !!R.at && /^(already|unsure)$/.test(R.state)) && !st.again;
     save.disabled = !can; go.disabled = !can || isSent() || held;
     showFrom(); showResult(toList);
     note.textContent = st.wait ? (st.wait.kind === 'check' ? 'Checking your Google account in the small window…' : st.wait.kind === 'send' ? 'Sending in the small window…' : 'Making the draft in the small window…')
-      : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R && (R.state !== 'sent' || isSent()) ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
+      : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
       : TEST ? 'Test site: goes only to ' + me.from + ', not to the family.' : 'Goes to ' + joinAnd(toList) + (ccList.length ? ', with ' + ccList.length + ' in Cc' : '') + ', from ' + me.from + '.';
   }
 
   // ---------- Google: which account, sending, drafts. Everything goes through a small window that answers with a message ----------
   const timeOf = (ms) => { const d = new Date(ms), t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'at ' : 'on ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' at ') + t; };
   const invoices = () => st.docs.filter(d => d.inv).map(d => d.inv.no.replace(' ', '')).sort();
+  // Google keeps its record per account: after a sending that went, or may have, another account needs the tick as well
+  const otherBox = () => !!st.went && me.from !== st.went.from;
   function resultLine(R) {
+    if (R.state === 'other') return (st.went.sure ? 'These invoices were already sent from ' : 'An earlier try may have been sent from ') + st.went.from + '. Look in its Sent folder first.';
     if (R.state === 'sent') return 'Sent ' + timeOf(R.at) + ' from ' + R.from + (TEST ? '. Test site: it went only to ' + R.from + ', not to the family.' : ' to ' + joinAnd(R.to) + '.');
-    if (R.state === 'drafted') return 'The draft is in the Gmail drafts of ' + R.from + '. Nothing was sent.';
+    if (R.state === 'drafted') return 'The draft is in the Gmail drafts of ' + R.from + '. ' + (!st.went ? 'Nothing was sent.' : st.went.sure ? 'You already sent these invoices, so this would be a second copy.' : 'Your earlier try to send may have gone. Look in your Sent folder before you use this draft.');
     if (R.state === 'already') return 'Nothing was sent now. These invoices were already sent ' + timeOf(R.at) + '.';
     if (R.state === 'unsure') return 'It may have been sent ' + timeOf(R.at) + '. Look in your Sent folder in Gmail first.';
-    if (R.state === 'silent') return R.kind === 'check' ? 'Google didn’t answer. Press “Check my Google account” again.' : R.kind === 'draft' ? 'No answer came from Google. Look in your Gmail drafts, then press again if it isn’t there. Nothing was sent.' : 'No answer came from Google. Your Sent folder shows whether it went. Pressing again won’t send it twice.';
+    if (R.state === 'silent') return R.kind === 'check' ? 'Google didn’t answer. Press “Check my Google account” again.' : R.kind === 'draft' ? 'No answer came from Google. Look in your Gmail drafts, then press again if it isn’t there.' : 'No answer came from Google. Your Sent folder shows whether it went. Pressing again won’t send it twice.';
     if (R.state === 'wrongfrom') return 'Nothing was sent. Google is signed in as ' + R.from + ', not ' + R.wanted + '.';
     if (R.state === 'badkey') return 'Nothing was sent. Google checked your account again, so please press once more.';
-    return 'Nothing was sent. ' + R.why;
+    return (R.busy ? '' : 'Nothing was sent. ') + R.why;
   }
   function showFrom() {
     fromA.textContent = me.from || 'Not checked yet'; check.textContent = me.from ? 'Check again' : 'Check my Google account'; check.className = me.from ? 'link' : 'second'; check.disabled = !!st.wait;
@@ -528,12 +530,12 @@
   }
   function setFrom(from, key) { if (!clean(F.email.i.value) || clean(F.email.i.value).toLowerCase() === me.from) F.email.i.value = from; me.from = from; me.key = key; remember(); }
   function showResult() {
-    const R = st.result, on = !!R && /^(sent|drafted|already|unsure)$/.test(R.state) && (R.state !== 'sent' || isSent()) && !st.wait, k = on ? R.state + R.at : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
+    const R = st.result || (otherBox() ? { state: 'other' } : null), on = !!R && (/^(sent|drafted|already|unsure)$/.test(R.state) || otherBox()) && !st.wait, k = on ? R.state + R.at + otherBox() : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
     if (!on) { done.replaceChildren(); return; }
-    done.className = 'box done' + (/^(already|unsure)$/.test(R.state) ? ' stop' : ''); const mailbox = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from || me.from), a = (href, t) => h('p', {}, h('a', { href, target: '_blank', rel: 'noopener' }, t));
+    done.className = 'box done' + (otherBox() || /^(already|unsure)$/.test(R.state) ? ' stop' : ''); const mailbox = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from || me.from), a = (href, t) => h('p', {}, h('a', { href, target: '_blank', rel: 'noopener' }, t));
     const tick = h('input', { type: 'checkbox', onchange: () => { st.again = tick.checked; refresh(); } }); tick.checked = st.again;
-    done.replaceChildren(h('b', {}, { sent: 'Sent', drafted: 'The draft is ready', already: 'Already sent', unsure: 'It may have been sent' }[R.state]), h('p', {}, resultLine(R)),
-      R.state === 'drafted' ? (R.link ? a(R.link, 'Open the draft in Gmail') : '') : a(mailbox + '#sent', 'Open Sent in Gmail'), /^(already|unsure)$/.test(R.state) ? h('label', { class: 'tick' }, tick, h('span', {}, 'Send it again anyway')) : '');
+    done.replaceChildren(h('b', {}, { sent: 'Sent', drafted: 'The draft is ready', already: 'Already sent', unsure: 'It may have been sent', other: 'Another account' }[R.state] || 'Another account'), h('p', {}, resultLine(R)), otherBox() && R.state !== 'other' ? h('p', {}, resultLine({ state: 'other' })) : '',
+      R.state === 'drafted' ? (R.link ? a(R.link, 'Open the draft in Gmail') : '') : a(mailbox + '#sent', 'Open Sent in Gmail'), otherBox() || /^(already|unsure)$/.test(R.state) ? h('label', { class: 'tick' }, tick, h('span', {}, 'Send it again anyway')) : '');
     done.scrollIntoView({ block: 'nearest' });
   }
   const newRef = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -543,14 +545,15 @@
     const ref = newRef(), name = 'iss-invoice-' + ref, w = Object.assign({ kind, ref, t: Date.now() }, extra), size = 'popup,width=560,height=620,left=' + Math.max(0, Math.round(screenX + (outerWidth - 560) / 2)) + ',top=' + Math.max(0, Math.round(screenY + 80));
     st.blocked = false; st.result = null; st.wrong = null; w.tab = open(ref, name, size); if (!w.tab) { st.blocked = true; refresh(); return; }
     st.refs = st.refs || {}; st.refs[ref] = w; st.wait = w; // a late answer still counts, until everything is cleared
-    let shut = 0; w.timer = setInterval(() => { let gone = false; try { gone = w.tab.closed; } catch (e) { gone = false; } shut = gone ? shut + 1 : 0; if (shut < 3 && Date.now() - w.t < WAIT_MS) return; if (st.wait === w) { stopWait(w); st.result = { state: 'silent', kind }; refresh(); } }, 500);
+    let shut = 0; w.timer = setInterval(() => { let gone = false; try { gone = w.tab.closed; } catch (e) { gone = false; } shut = gone ? shut + 1 : 0; if (shut < 3 && Date.now() - w.t < WAIT_MS) return; if (st.wait === w) { stopWait(w); if (kind === 'send') wentMaybe(w); st.result = { state: 'silent', kind }; refresh(); } }, 500);
     refresh();
   }
+  function wentMaybe(w) { w.silent = !st.went; if (!st.went || !st.went.sure) st.went = { sure: false, from: w.wanted }; }
   function stopWait(w) { clearInterval(w.timer); if (st.wait === w) st.wait = null; }
   function checkAccount() { start('check', {}, (ref, name, size) => window.open(WEB_APP_URL + '?check=1&ref=' + ref + '&aims=' + encodeURIComponent(location.hostname), name, size)); }
   function submit(mode) {
     if ((mode === 'send' ? go : save).disabled || st.wait) return;
-    const again = mode === 'send' && st.again && st.result ? st.result.at : 0, to = mails(F.to.i.value);
+    const again = mode === 'send' && st.again && st.result && st.result.at ? st.result.at : 0, to = mails(F.to.i.value);
     start(mode, { to, inv: invoices().join(), wanted: me.from }, (ref, name, size) => {
       const tab = window.open('about:blank', name, size); if (!tab) return null;
       const payload = { v: 2, mode, ref, key: me.key, from: me.from, again, aims: location.hostname, app: st.app || '', to, cc: allCc(), subject: clean(F.subject.i.value), html: st.html, text: plainText(st.html), invoices: invoices(), files: st.docs.filter(d => d.inv).map(d => ({ name: d.file, b64: d.b64 })) };
@@ -564,15 +567,18 @@
     if (!(w.kind === 'check' ? /^(ready|refused)$/ : /^(sent|drafted|already|unsure|wrongfrom|badkey|refused)$/).test(d.state)) return;
     if (/^(ready|wrongfrom|badkey)$/.test(d.state) && (!isMail(from) || !key)) return;
     if (/^(already|unsure)$/.test(d.state) && !at) return;
-    delete st.refs[d.ref]; if (st.wait && st.wait !== w) return; // something newer is under way
+    delete st.refs[d.ref];
+    const busy = d.state === 'refused' && d.busy === true;
+    if (d.state === 'sent') { st.sent = w.inv; st.went = { sure: true, from }; } else if (d.state === 'already') st.went = { sure: true, from: w.wanted }; else if (d.state === 'unsure' || (busy && w.kind === 'send')) wentMaybe(w);
+    else if (w.kind === 'send' && st.went && !st.went.sure && w.silent && /^(refused|wrongfrom|badkey)$/.test(d.state) && !busy) st.went = null; // the late answer to the try that went quiet: it didn't go
+    if (st.wait && st.wait !== w) { refresh(); return; } // something newer is under way
     stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ }
     st.again = false; st.wrong = null;
     if (d.state === 'ready') { setFrom(from, key); st.result = null; refresh(); return; }
-    const R = { state: d.state, kind: w.kind, at: at || Date.now(), from, to: w.to, inv: w.inv, wanted: w.wanted, why: clean(d.why).slice(0, 300) || 'Try again in a minute.', link: /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/.test(d.link || '') ? d.link : '' };
+    const R = { state: d.state, kind: w.kind, at: at || Date.now(), from, to: w.to, inv: w.inv, wanted: w.wanted, busy, why: clean(d.why).slice(0, 300) || 'Try again in a minute.', link: /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/.test(d.link || '') ? d.link : '' };
     if (d.state === 'badkey') setFrom(from, key);
     if (d.state === 'wrongfrom') st.wrong = { from, key };
     if (d.state === 'drafted') st.draft = new Date(R.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    if (d.state === 'sent') st.sent = w.inv;
     st.result = R; refresh();
   });
   } // invoicePage
@@ -4627,6 +4633,13 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 .iris-btn[disabled] .iris-ci-logo{opacity:.55}
 .iris-pf-logo svg{width:16px;height:14px;display:block}
 .iris-pf-folder.iris-link{display:inline-flex;align-items:center;min-height:24px;margin:-3px 0}
+.iris-toc-i{font-weight:600}
+.iris-toc-i:hover:not([aria-current=location]):not(.iris-toc-off){background:rgba(35,55,70,.04);text-decoration:none}
+.iris-toc-i[aria-current=location]{background:#d3dbe3;color:var(--iss-navy);font-weight:700;outline:0;box-shadow:none}
+.iris-toc-i[aria-current=location] .iris-toc-c{background:var(--tint-orange);color:#7a3d00}
+.iris-pf-foot{border-top:1px solid var(--border-strong)}
+.iris-pf-un{display:block;margin:0 0 8px;font:700 12px/16px var(--iss-font);color:var(--iss-orange-text)}
+.iris-pf-r1 .iris-btn.iris-save{flex:1 1 0}
 ` }));
 
   document.head.append(h('style', { id: 'iris-skin-r10', text: `/* ===== D102: the record fits a laptop screen (Liang's MacBook, 1470 x 712) ===== */

@@ -62,21 +62,22 @@ function doPost(e) {
       return page_('Nothing was sent', [other ? 'Google is signed in as ' + user + ' in this Chrome, not the address shown in AIMS. Go back to AIMS to choose.' : 'AIMS needed to check your Google account again. Go back to AIMS and press the button once more.'], [], null, tell({ state: other ? 'wrongfrom' : 'badkey', from: user, key: key }));
     }
     var m = read_(p, site), to = m.test ? [user] : m.to, cc = m.test ? [] : m.cc, subject = (m.test ? '[TEST] ' : '') + m.subject;
-    var raw = Utilities.base64EncodeWebSafe(mime_(to, cc, subject, m)), facts = [['To', to.join(', ')], ['Cc', cc.join(', ') || 'None'], ['Subject', subject], ['Attached', m.files.map(function (f) { return f.name; }).join('\n')]];
+    var raw = Utilities.base64EncodeWebSafe(mime_(user, to, cc, subject, m)), facts = [['To', to.join(', ')], ['Cc', cc.join(', ') || 'None'], ['Subject', subject], ['Attached', m.files.map(function (f) { return f.name; }).join('\n')]];
     return p.mode === 'draft' ? draft_(user, raw, m, facts, tell) : send_(user, raw, m, facts, tell);
   } catch (err) { return refused_(err, tell); }
 }
 function refused_(err, tell) {
   log_('refused ' + (err && err.shown ? err.code : 'error'));
   var why = err && err.shown ? err.message : 'Something went wrong. Reload AIMS and try again.';
-  return page_('Nothing was sent', [why, 'No draft was made.'], [], null, tell({ state: 'refused', why: why }));
+  var code = err && err.shown ? err.code : '';
+  return page_(code === 'busy' ? 'Nothing was sent just now' : 'Nothing was sent', code === 'busy' || code === 'maybe' ? [why] : [why, 'No draft was made.'], [], null, tell({ state: 'refused', why: why, busy: code === 'busy' }));
 }
 function clientError_(x) { var c = x && x.details && Number(x.details.code); return c >= 400 && c < 500; }
 
 function draft_(user, raw, m, facts, tell) {
   var made; try { made = Gmail.Users.Drafts.create({ message: { raw: raw } }, 'me'); }
-  catch (x) { throw refuse_(clientError_(x) ? 'Gmail didn’t accept this email.' : 'Gmail didn’t answer. Look in your Gmail drafts before you try again.', 'gmail'); }
-  if (!made || !made.id) throw refuse_('Gmail didn’t confirm it. Look in your Gmail drafts before you try again.', 'noid');
+  catch (x) { throw refuse_(clientError_(x) ? 'Gmail didn’t accept this email.' : 'Gmail didn’t answer. Look in your Gmail drafts before you try again.', clientError_(x) ? 'gmail' : 'maybe'); }
+  if (!made || !made.id) throw refuse_('Gmail didn’t confirm it. Look in your Gmail drafts before you try again.', 'maybe');
   log_('drafted, files ' + m.files.length + (m.test ? ', test' : ''));
   var link = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(user) + '#drafts' + (made.message && made.message.id ? '?compose=' + encodeURIComponent(made.message.id) : '');
   return page_('The draft is ready', ['It is in the Gmail drafts of ' + user + '. It has not been sent.'].concat(testLine_(m)), facts, [link, 'Open the draft in Gmail'], tell({ state: 'drafted', from: user, at: Date.now(), link: link }));
@@ -104,7 +105,7 @@ function send_(user, raw, m, facts, tell) {
     try { keys.forEach(function (k) { props.setProperty(k, 's:' + now); }); } catch (x) { log_('record not finished'); } // still marked: a second press is stopped either way
     log_('sent, files ' + m.files.length + (m.test ? ', test' : ''));
     return page_('Sent', ['Sent from ' + user + '. It is in your Sent folder.'].concat(testLine_(m)), facts, null, tell({ state: 'sent', from: user, at: now }));
-  } finally { lock.releaseLock(); }
+  } finally { try { lock.releaseLock(); } catch (x) { /* it lapses by itself; the answer above stands */ } }
 }
 function hash_(n) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, n)).slice(0, 27); }
 // User properties hold about 500 KB; the oldest marks go first
@@ -165,9 +166,9 @@ function header_(s) {
   out.push(cur);
   return out.map(function (w) { return '=?UTF-8?B?' + utf8b64_(w) + '?='; }).join('\r\n ');
 }
-function mime_(to, cc, subject, p) {
+function mime_(from, to, cc, subject, p) {
   var id = 'iss' + Utilities.getUuid().replace(/-/g, ''), mix = id + 'm', alt = id + 'a', L = [];
-  L.push('To: ' + to.join(', ')); if (cc.length) L.push('Cc: ' + cc.join(', '));
+  L.push('From: ' + from, 'To: ' + to.join(', ')); // named, so a different default “send as” address in that Gmail isn't used if (cc.length) L.push('Cc: ' + cc.join(', '));
   L.push('Subject: ' + header_(subject), 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + mix + '"', '');
   L.push('--' + mix, 'Content-Type: multipart/alternative; boundary="' + alt + '"', '');
   L.push('--' + alt, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap_(utf8b64_(p.text || 'Please open this email in a mail app that shows formatting.')));
