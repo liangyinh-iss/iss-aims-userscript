@@ -104,7 +104,8 @@ function send_(user, raw, m, facts, tell) {
     if (err || !made || !made.id) { log_('unsure'); return page_('It may have been sent', ['Gmail didn’t confirm it. Look in the Sent folder of ' + user + ' before you try again.'], facts, null, tell({ state: 'unsure', from: user, at: now })); }
     try { keys.forEach(function (k) { props.setProperty(k, 's:' + now); }); } catch (x) { log_('record not finished'); } // still marked: a second press is stopped either way
     log_('sent, files ' + m.files.length + (m.test ? ', test' : ''));
-    return page_('Sent', ['Sent from ' + user + '. It is in your Sent folder.'].concat(testLine_(m)), facts, null, tell({ state: 'sent', from: user, at: now }));
+    var mail = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(user) + '#all/' + encodeURIComponent(made.id);
+    return page_('Sent', ['Sent from ' + user + '. It is in your Sent folder.'].concat(testLine_(m)), facts, [mail, 'Open the email in Gmail'], tell({ state: 'sent', from: user, at: now, link: mail }));
   } finally { try { lock.releaseLock(); } catch (x) { /* it lapses by itself; the answer above stands */ } }
 }
 function hash_(n) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, n)).slice(0, 27); }

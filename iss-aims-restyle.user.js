@@ -325,6 +325,9 @@
     + '.box{border-radius:10px;padding:12px 14px;margin-top:14px}.box p,.box li{margin:0;padding:3px 0}.box ul{margin:4px 0 0}.stop{background:#fdecec;color:#8a1c1c}.look{background:#fef0e5;color:#7a3e00}.box b{font-weight:700}label.f{display:block;margin-top:12px;font-weight:600;font-size:13px;color:#233746}label.f input,label.f select{display:block;width:100%;height:40px;margin-top:4px;padding:0 12px;border:1px solid #cdbfc6;border-radius:8px;background:#fff;font-weight:400;font-size:14px;color:#262626}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.tick{display:flex;gap:8px;align-items:flex-start;margin-top:8px}.tick input{width:16px;height:16px;margin:2px 0 0;accent-color:#8B1B3F}'
     + '.gm{display:inline-flex;margin-right:8px;padding:3px;background:#fff;border-radius:4px;vertical-align:middle}.gm svg{width:18px;height:14px}'
     + '.second{border:1.5px solid #8B1B3F;border-radius:999px;background:#fff;color:#8B1B3F;font-weight:600;padding:9.5px 20px;cursor:pointer;white-space:nowrap}.second:hover:enabled{background:#f7edf1}.second:disabled{border-color:#e9e2e5;background:#faf7f5;color:#6b6b6b;cursor:default}.from{margin:0;padding:12px 14px;border:1px solid #e9e2e5;border-radius:10px;background:#faf7f5}.from .l{display:block;font-weight:600;font-size:13px;color:#233746}.from .row{display:flex;align-items:center;gap:12px;margin-top:4px}.from .a{flex:1;overflow-wrap:anywhere}.from p{margin:8px 0 0}.done{margin-top:0}.done:not(.stop){background:#e9f4ec;color:#1d4d2b}.done a{color:inherit;font-weight:600}'
+    + '.end{grid-column:1/-1;grid-row:2/-1;position:relative;overflow:auto;display:grid;place-items:center;padding:24px;background:#faf7f5}.end .card{position:relative;width:min(520px,100%);background:#fff;border:1px solid #e9e2e5;border-radius:16px;padding:32px;text-align:center}.end h3{margin:16px 0 4px;font-size:24px;line-height:32px;color:#233746}.end h3:focus{outline:0}.end p{margin:0}.end .t{margin-top:12px;padding:10px 14px;border-radius:10px;background:#fef0e5;color:#7a3e00}.end .m{width:56px;height:56px;display:block;margin:0 auto}'
+    + '.end dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:20px 0 0;padding-top:20px;border-top:1px solid #e9e2e5;text-align:left}.end dt{color:#6b6b6b}.end dd{margin:0;overflow-wrap:anywhere}.end .acts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}.end a.go{text-decoration:none}.end a.go:hover{background:#721634}'
+    + '.confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}.confetti i{position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:0;animation:fall var(--d) var(--w) cubic-bezier(.25,.6,.6,1) 1}@keyframes fall{0%{opacity:1;transform:translate(0,0) rotate(0)}80%{opacity:1}100%{opacity:0;transform:translate(var(--x),min(860px,90vh)) rotate(var(--r))}}@media(prefers-reduced-motion:reduce){.confetti{display:none}}'
     + '.ask{width:min(440px,calc(100vw - 48px));height:fit-content;padding:24px}.ask[open]{display:block}.ask h2{color:#233746}.ask p{margin:8px 0 20px}.ask div{display:flex;justify-content:flex-end;gap:12px}'
     + '.go{white-space:nowrap;border:0;border-radius:999px;background:#8B1B3F;color:#fff;font-weight:600;padding:11px 22px;cursor:pointer}.go:disabled{background:#e9e2e5;color:#6b6b6b;cursor:default}:focus-visible{outline:2px solid #233746;outline-offset:2px}[hidden]{display:none!important}@media(max-width:900px){dialog[open]{grid-template:auto auto minmax(300px,1fr) auto/1fr;overflow:auto}.form{border:0}}';
   const CC = 'meiso@iss.edu.sg, admissions@iss.edu.sg'; // Liang, 22 Dec 2026: in every new email; Finance can remove them
@@ -340,11 +343,12 @@
   const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: () => submit('send') }, 'Send & Issue Invoice'), save = h('button', { type: 'button', class: 'second', disabled: true, onclick: () => submit('draft') }, 'Generate Draft in Gmail'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
   const fromA = h('span', { class: 'a' }), check = h('button', { type: 'button', class: 'second', onclick: checkAccount }), fromMore = h('div', {}), from = h('div', { class: 'from', role: 'group', 'aria-label': 'From' }, h('span', { class: 'l', 'aria-hidden': 'true' }, 'From'), h('div', { class: 'row' }, fromA, check), fromMore);
   const done = h('div', { class: 'box done', hidden: true });
+  const end = h('div', { class: 'end', hidden: true });
   const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
     h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, cc, F.cc.el,
       h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
       h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.')),
-    view, h('footer', {}, note, goTo, save, go));
+    view, h('footer', {}, note, goTo, save, go), end);
   const mail = h('span', { class: 'gm', 'aria-hidden': 'true' }); mail.innerHTML = GMAIL;
   const askText = h('p', { id: 'ask-t' }), keep = h('button', { type: 'button', class: 'second', autofocus: true, onclick: () => ask.close() }, 'Keep working');
   const ask = h('dialog', { class: 'ask', role: 'alertdialog', 'aria-labelledby': 'ask-h', 'aria-describedby': 'ask-t' }, h('h2', { id: 'ask-h' }, 'Close and clear everything?'), askText, h('div', {}, keep, h('button', { type: 'button', class: 'go', onclick: clearAndClose }, 'Clear and close')));
@@ -355,8 +359,9 @@
   let leaving = false;
   const typed = () => st.docs.length > 0 || st.busy > 0 || !!st.wait || isNew.value !== 'new' || F.cc.i.value !== CC || [F.to, F.cc, F.subject, F.greeting, F.child, F.paid].some(x => x.i.dataset.own);
   const isSent = () => !!st.sent && st.sent === invoices().join(); // these invoices went: nothing more to send here
+  const ended = () => !end.hidden; // sent, or the draft is in Gmail: nothing left to lose
   function askClose() {
-    if (!typed() || isSent()) return clearAndClose();
+    if (!typed() || ended()) return clearAndClose();
     const n = st.docs.length;
     askText.textContent = (st.wait && st.wait.kind !== 'check' ? 'Google is still working on this email, and closing doesn’t stop it. ' : st.went ? (st.went.sure ? 'The email you sent stays sent. ' : 'The email may have been sent, so look in your Sent folder. ') + (st.draft ? 'The draft stays in Gmail. ' : '') : st.draft ? 'The draft stays in Gmail. Nothing has been sent. ' : 'Nothing has been sent. ')
       + (n ? 'The ' + (n === 1 ? 'invoice' : n + ' invoices') + ' you added and everything' : 'Everything') + ' you typed for this email will be cleared.';
@@ -372,7 +377,7 @@
   ask.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ask.close(); } });
   dlg.addEventListener('cancel', e => { if (e.target === dlg) { e.preventDefault(); askClose(); } });
   dlg.addEventListener('close', e => { if (e.target === dlg && !leaving && !dlg.open) { dlg.showModal(); askClose(); } });
-  window.addEventListener('beforeunload', e => { if (dlg.open && typed() && !isSent()) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (dlg.open && typed() && !ended()) { e.preventDefault(); e.returnValue = ''; } });
   ['dragover', 'dragenter'].forEach(n => dlg.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
   dlg.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
   dlg.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(Array.from(e.dataTransfer.files || [])); });
@@ -500,7 +505,7 @@
     st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing || !!st.wait;
     const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = (otherBox() || !!R && !!R.at && /^(already|unsure)$/.test(R.state)) && !st.again;
     save.disabled = !can; go.disabled = !can || isSent() || held;
-    showFrom(); showResult(toList);
+    showFrom(); showResult(); showEnd();
     note.textContent = st.wait ? (st.wait.kind === 'check' ? 'Checking your Google account in the small window…' : st.wait.kind === 'send' ? 'Sending in the small window…' : 'Making the draft in the small window…')
       : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
       : TEST ? 'Test site: goes only to ' + me.from + ', not to the family.' : 'Goes to ' + joinAnd(toList) + (ccList.length ? ', with ' + ccList.length + ' in Cc' : '') + ', from ' + me.from + '.';
@@ -513,7 +518,7 @@
   const otherBox = () => !!st.went && me.from !== st.went.from;
   function resultLine(R) {
     if (R.state === 'other') return (st.went.sure ? 'These invoices were already sent from ' : 'An earlier try may have been sent from ') + st.went.from + '. Look in its Sent folder first.';
-    if (R.state === 'sent') return 'Sent ' + timeOf(R.at) + ' from ' + R.from + (TEST ? '. Test site: it went only to ' + R.from + ', not to the family.' : ' to ' + joinAnd(R.to) + '.');
+    if (R.state === 'sent') return '';
     if (R.state === 'drafted') return 'The draft is in the Gmail drafts of ' + R.from + '. ' + (!st.went ? 'Nothing was sent.' : st.went.sure ? 'You already sent these invoices, so this would be a second copy.' : 'Your earlier try to send may have gone. Look in your Sent folder before you use this draft.');
     if (R.state === 'already') return 'Nothing was sent now. These invoices were already sent ' + timeOf(R.at) + '.';
     if (R.state === 'unsure') return 'It may have been sent ' + timeOf(R.at) + '. Look in your Sent folder in Gmail first.';
@@ -530,20 +535,37 @@
   }
   function setFrom(from, key) { if (!clean(F.email.i.value) || clean(F.email.i.value).toLowerCase() === me.from) F.email.i.value = from; me.from = from; me.key = key; remember(); }
   function showResult() {
-    const R = st.result || (otherBox() ? { state: 'other' } : null), on = !!R && (/^(sent|drafted|already|unsure)$/.test(R.state) || otherBox()) && !st.wait, k = on ? R.state + R.at + otherBox() : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
+    const R = st.result || (otherBox() ? { state: 'other' } : null), on = !!R && (/^(drafted|already|unsure)$/.test(R.state) || otherBox()) && !st.wait, k = on ? R.state + R.at + otherBox() : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
     if (!on) { done.replaceChildren(); return; }
     done.className = 'box done' + (otherBox() || /^(already|unsure)$/.test(R.state) ? ' stop' : ''); const mailbox = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from || me.from), a = (href, t) => h('p', {}, h('a', { href, target: '_blank', rel: 'noopener' }, t));
     const tick = h('input', { type: 'checkbox', onchange: () => { st.again = tick.checked; refresh(); } }); tick.checked = st.again;
-    done.replaceChildren(h('b', {}, { sent: 'Sent', drafted: 'The draft is ready', already: 'Already sent', unsure: 'It may have been sent', other: 'Another account' }[R.state] || 'Another account'), h('p', {}, resultLine(R)), otherBox() && R.state !== 'other' ? h('p', {}, resultLine({ state: 'other' })) : '',
+    done.replaceChildren(h('b', {}, { drafted: 'The draft is ready', already: 'Already sent', unsure: 'It may have been sent', other: 'Another account' }[R.state] || 'Another account'), h('p', {}, resultLine(R)), otherBox() && R.state !== 'other' ? h('p', {}, resultLine({ state: 'other' })) : '',
       R.state === 'drafted' ? (R.link ? a(R.link, 'Open the draft in Gmail') : '') : a(mailbox + '#sent', 'Open Sent in Gmail'), otherBox() || /^(already|unsure)$/.test(R.state) ? h('label', { class: 'tick' }, tick, h('span', {}, 'Send it again anyway')) : '');
     done.scrollIntoView({ block: 'nearest' });
+  }
+  // Sent, or saved as a draft: the form gives way to a screen that says so. Only a draft can go back to the form.
+  function showEnd() {
+    const R = st.result, on = !!R && !st.wait && (R.state === 'sent' || (R.state === 'drafted' && !st.back)), k = on ? R.state + R.at : ''; if (end.dataset.k === k) return; end.dataset.k = k;
+    end.hidden = !on; Array.from(dlg.children).forEach(e => { if (e !== end && e.tagName !== 'HEADER') e.hidden = on; }); if (!on) { end.replaceChildren(); return; }
+    const sent = R.state === 'sent', d = R.mail, n = d.files, head = h('h3', { tabindex: '-1' }, sent ? 'Invoice sent' : 'The draft is ready'), mark = h('span', { class: 'm', 'aria-hidden': 'true' });
+    mark.innerHTML = '<svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="28" fill="' + (sent ? '#2e7d46' : '#233746') + '"/><path d="' + (sent ? 'M17 29l8 8 15-17' : 'M16 20h24v17H16zM16 21l12 9 12-9') + '" fill="none" stroke="#fff" stroke-width="' + (sent ? 4 : 2.5) + '" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const link = R.link || 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from) + (sent ? '#sent' : '#drafts');
+    end.replaceChildren(sent ? confetti() : '', h('div', { class: 'card' }, mark, h('div', { role: 'status' }, head, h('p', {}, sent ? 'Sent ' + timeOf(R.at) + ' from ' + R.from + '.' : resultLine(R)),
+      TEST ? h('p', { class: 't' }, sent ? 'Test site: it went only to ' + R.from + ', not to the family.' : 'Test site: the draft is addressed only to ' + R.from + ', not to the family.') : ''),
+      h('dl', {}, h('dt', {}, 'Student'), h('dd', {}, d.child), h('dt', {}, 'To'), h('dd', {}, (TEST ? [R.from] : R.to).join(', ')), !TEST && d.cc.length ? [h('dt', {}, 'Cc'), h('dd', {}, d.cc.join(', '))] : null, h('dt', {}, 'Subject'), h('dd', {}, (TEST ? '[TEST] ' : '') + d.subject), h('dt', {}, 'Attached'), h('dd', {}, n + (n === 1 ? ' PDF' : ' PDFs'))),
+      h('div', { class: 'acts' }, sent ? null : h('button', { type: 'button', class: 'link', onclick: () => { st.back = true; refresh(); save.focus(); } }, 'Back to the email'), h('button', { type: 'button', class: 'second', onclick: clearAndClose }, 'Done'), h('a', { class: 'go', href: link, target: '_blank', rel: 'noopener' }, sent ? 'Open the email in Gmail' : 'Open the draft in Gmail'))));
+    head.focus();
+  }
+  function confetti() {
+    const c = ['#8B1B3F', '#FD8204', '#233746', '#2e7d46', '#e8b4c4'], rnd = (a, b) => a + Math.random() * (b - a);
+    return h('div', { class: 'confetti', 'aria-hidden': 'true' }, Array.from({ length: 90 }, (x, i) => h('i', { style: 'left:' + rnd(0, 100).toFixed(1) + '%;background:' + c[i % c.length] + ';--d:' + rnd(1.8, 3.2).toFixed(2) + 's;--w:' + rnd(0, 0.6).toFixed(2) + 's;--x:' + rnd(-90, 90).toFixed(0) + 'px;--r:' + rnd(-720, 720).toFixed(0) + 'deg' })));
   }
   const newRef = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   // The window opens within the press itself, or Chrome blocks it
   function start(kind, extra, open) {
     if (st.wait) return;
     const ref = newRef(), name = 'iss-invoice-' + ref, w = Object.assign({ kind, ref, t: Date.now() }, extra), size = 'popup,width=560,height=620,left=' + Math.max(0, Math.round(screenX + (outerWidth - 560) / 2)) + ',top=' + Math.max(0, Math.round(screenY + 80));
-    st.blocked = false; st.result = null; st.wrong = null; w.tab = open(ref, name, size); if (!w.tab) { st.blocked = true; refresh(); return; }
+    st.blocked = false; st.back = false; st.result = null; st.wrong = null; w.tab = open(ref, name, size); if (!w.tab) { st.blocked = true; refresh(); return; }
     st.refs = st.refs || {}; st.refs[ref] = w; st.wait = w; // a late answer still counts, until everything is cleared
     let shut = 0; w.timer = setInterval(() => { let gone = false; try { gone = w.tab.closed; } catch (e) { gone = false; } shut = gone ? shut + 1 : 0; if (shut < 3 && Date.now() - w.t < WAIT_MS) return; if (st.wait === w) { stopWait(w); if (kind === 'send') wentMaybe(w); st.result = { state: 'silent', kind }; refresh(); } }, 500);
     refresh();
@@ -554,7 +576,7 @@
   function submit(mode) {
     if ((mode === 'send' ? go : save).disabled || st.wait) return;
     const again = mode === 'send' && st.again && st.result && st.result.at ? st.result.at : 0, to = mails(F.to.i.value);
-    start(mode, { to, inv: invoices().join(), wanted: me.from }, (ref, name, size) => {
+    start(mode, { mail: { child: clean(F.child.i.value) || st.aims.student, cc: allCc(), subject: clean(F.subject.i.value), files: st.docs.filter(d => d.inv).length }, to, inv: invoices().join(), wanted: me.from }, (ref, name, size) => {
       const tab = window.open('about:blank', name, size); if (!tab) return null;
       const payload = { v: 2, mode, ref, key: me.key, from: me.from, again, aims: location.hostname, app: st.app || '', to, cc: allCc(), subject: clean(F.subject.i.value), html: st.html, text: plainText(st.html), invoices: invoices(), files: st.docs.filter(d => d.inv).map(d => ({ name: d.file, b64: d.b64 })) };
       const form = h('form', { method: 'post', action: WEB_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true }, h('input', { type: 'hidden', name: 'payload', value: JSON.stringify(payload) }));
@@ -575,7 +597,7 @@
     stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ }
     st.again = false; st.wrong = null;
     if (d.state === 'ready') { setFrom(from, key); st.result = null; refresh(); return; }
-    const R = { state: d.state, kind: w.kind, at: at || Date.now(), from, to: w.to, inv: w.inv, wanted: w.wanted, busy, why: clean(d.why).slice(0, 300) || 'Try again in a minute.', link: /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/.test(d.link || '') ? d.link : '' };
+    const R = { state: d.state, kind: w.kind, at: at || Date.now(), from, mail: w.mail, to: w.to, inv: w.inv, wanted: w.wanted, busy, why: clean(d.why).slice(0, 300) || 'Try again in a minute.', link: /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/.test(d.link || '') ? d.link : '' };
     if (d.state === 'badkey') setFrom(from, key);
     if (d.state === 'wrongfrom') st.wrong = { from, key };
     if (d.state === 'drafted') st.draft = new Date(R.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
