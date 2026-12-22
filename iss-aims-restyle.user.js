@@ -344,10 +344,11 @@
   const fromA = h('span', { class: 'a' }), check = h('button', { type: 'button', class: 'second', onclick: checkAccount }), fromMore = h('div', {}), from = h('div', { class: 'from', role: 'group', 'aria-label': 'From' }, h('span', { class: 'l', 'aria-hidden': 'true' }, 'From'), h('div', { class: 'row' }, fromA, check), fromMore);
   const done = h('div', { class: 'box done', hidden: true });
   const end = h('div', { class: 'end', hidden: true });
-  const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
-    h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, cc, F.cc.el,
+  const form = h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, cc, F.cc.el,
       h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
-      h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.')),
+      h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.'));
+  const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
+    form,
     view, h('footer', {}, note, goTo, save, go), end);
   const mail = h('span', { class: 'gm', 'aria-hidden': 'true' }); mail.innerHTML = GMAIL;
   const askText = h('p', { id: 'ask-t' }), keep = h('button', { type: 'button', class: 'second', autofocus: true, onclick: () => ask.close() }, 'Keep working');
@@ -505,6 +506,7 @@
     st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing || !!st.wait;
     const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = (otherBox() || !!R && !!R.at && /^(already|unsure)$/.test(R.state)) && !st.again;
     save.disabled = !can; go.disabled = !can || isSent() || held;
+    form.inert = !!st.wait && st.wait.kind !== 'check'; // what is on its way can't be changed meanwhile
     showFrom(); showResult(); showEnd();
     note.textContent = st.wait ? (st.wait.kind === 'check' ? 'Checking your Google account in the small window…' : st.wait.kind === 'send' ? 'Sending in the small window…' : 'Making the draft in the small window…')
       : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
@@ -545,15 +547,16 @@
   }
   // Sent, or saved as a draft: the form gives way to a screen that says so. Only a draft can go back to the form.
   function showEnd() {
-    const R = st.result, on = !!R && !st.wait && (R.state === 'sent' || (R.state === 'drafted' && !st.back)), k = on ? R.state + R.at : ''; if (end.dataset.k === k) return; end.dataset.k = k;
+    const R = st.result, on = !!R && !st.wait && (R.state === 'sent' || (R.state === 'drafted' && !st.back)), k = on ? R.state + R.at + (R.state === 'sent' ? st.draft : '') : ''; if (end.dataset.k === k) return; end.dataset.k = k;
     end.hidden = !on; Array.from(dlg.children).forEach(e => { if (e !== end && e.tagName !== 'HEADER') e.hidden = on; }); if (!on) { end.replaceChildren(); return; }
     const sent = R.state === 'sent', d = R.mail, n = d.files, head = h('h3', { tabindex: '-1' }, sent ? 'Invoice sent' : 'The draft is ready'), mark = h('span', { class: 'm', 'aria-hidden': 'true' });
     mark.innerHTML = '<svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="28" fill="' + (sent ? '#2e7d46' : '#233746') + '"/><path d="' + (sent ? 'M17 29l8 8 15-17' : 'M16 20h24v17H16zM16 21l12 9 12-9') + '" fill="none" stroke="#fff" stroke-width="' + (sent ? 4 : 2.5) + '" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const link = R.link || 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from) + (sent ? '#sent' : '#drafts');
-    end.replaceChildren(sent ? confetti() : '', h('div', { class: 'card' }, mark, h('div', { role: 'status' }, head, h('p', {}, sent ? 'Sent ' + timeOf(R.at) + ' from ' + R.from + '.' : resultLine(R)),
+    end.replaceChildren(sent ? confetti() : '', h('div', { class: 'card' }, mark, h('div', { role: 'status' }, head, h('p', {}, sent ? 'Sent ' + timeOf(R.at) + ' from ' + R.from + '.' : resultLine(R)), sent && st.draft ? h('p', {}, 'A draft of it is also in Gmail. Delete that one.') : '',
       TEST ? h('p', { class: 't' }, sent ? 'Test site: it went only to ' + R.from + ', not to the family.' : 'Test site: the draft is addressed only to ' + R.from + ', not to the family.') : ''),
       h('dl', {}, h('dt', {}, 'Student'), h('dd', {}, d.child), h('dt', {}, 'To'), h('dd', {}, (TEST ? [R.from] : R.to).join(', ')), !TEST && d.cc.length ? [h('dt', {}, 'Cc'), h('dd', {}, d.cc.join(', '))] : null, h('dt', {}, 'Subject'), h('dd', {}, (TEST ? '[TEST] ' : '') + d.subject), h('dt', {}, 'Attached'), h('dd', {}, n + (n === 1 ? ' PDF' : ' PDFs'))),
       h('div', { class: 'acts' }, sent ? null : h('button', { type: 'button', class: 'link', onclick: () => { st.back = true; refresh(); save.focus(); } }, 'Back to the email'), h('button', { type: 'button', class: 'second', onclick: clearAndClose }, 'Done'), h('a', { class: 'go', href: link, target: '_blank', rel: 'noopener' }, sent ? 'Open the email in Gmail' : 'Open the draft in Gmail'))));
+    if (ask.open) ask.close(); // its question is out of date
     head.focus();
   }
   function confetti() {
@@ -593,7 +596,9 @@
     const busy = d.state === 'refused' && d.busy === true;
     if (d.state === 'sent') { st.sent = w.inv; st.went = { sure: true, from }; } else if (d.state === 'already') st.went = { sure: true, from: w.wanted }; else if (d.state === 'unsure' || (busy && w.kind === 'send')) wentMaybe(w);
     else if (w.kind === 'send' && st.went && !st.went.sure && w.silent && /^(refused|wrongfrom|badkey)$/.test(d.state) && !busy) st.went = null; // the late answer to the try that went quiet: it didn't go
-    if (st.wait && st.wait !== w) { refresh(); return; } // something newer is under way
+    const over = !!st.result && st.result.state === 'sent';
+    if (over && d.state !== 'sent') { if (d.state === 'drafted') st.draft = timeOf(at || Date.now()).slice(3); stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ } refresh(); return; } // the sent screen stays, whatever answers late
+    if (st.wait && st.wait !== w) { if (d.state !== 'sent') { refresh(); return; } stopWait(st.wait); } // something newer is under way, but a sending that went is said at once
     stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ }
     st.again = false; st.wrong = null;
     if (d.state === 'ready') { setFrom(from, key); st.result = null; refresh(); return; }

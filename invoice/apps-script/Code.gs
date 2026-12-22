@@ -169,7 +169,8 @@ function header_(s) {
 }
 function mime_(from, to, cc, subject, p) {
   var id = 'iss' + Utilities.getUuid().replace(/-/g, ''), mix = id + 'm', alt = id + 'a', L = [];
-  L.push('From: ' + from, 'To: ' + to.join(', ')); // named, so a different default “send as” address in that Gmail isn't used if (cc.length) L.push('Cc: ' + cc.join(', '));
+  L.push('From: ' + from, 'To: ' + to.join(', ')); // named, so a different default “send as” address in that Gmail isn't used
+  if (cc.length) L.push('Cc: ' + cc.join(', '));
   L.push('Subject: ' + header_(subject), 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + mix + '"', '');
   L.push('--' + mix, 'Content-Type: multipart/alternative; boundary="' + alt + '"', '');
   L.push('--' + alt, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap_(utf8b64_(p.text || 'Please open this email in a mail app that shows formatting.')));
