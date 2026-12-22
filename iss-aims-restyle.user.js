@@ -67,15 +67,18 @@
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
 /* ==== INVOICE EMAIL (D160), start. Independent of the restyle below; tests/invoice cuts this part out by these two lines. ==== */
-/* Decision D160. The PDFs are read in this browser and go only to the ISS web app (apps-script/Code.gs), which puts one draft in the
-   mailbox of whoever is signed in to Google. Kept in this browser: the sender's own name, email and phone, nothing about families.
-   Any doubt about an amount or a student stops the email; it never guesses an address. */
+/* Decision D160. The PDFs are read in this browser and go only to the ISS web app (apps-script/Code.gs), which sends one
+   email, or puts it in Gmail's drafts, for whoever is signed in to Google. The person sees that address before anything can be pressed,
+   the web app refuses any other account, and it never sends the same invoices twice unless asked to. Kept in this browser: the sender's
+   own name, email, phone and Google account, nothing about families. Any doubt about an amount or a student stops the email; it never
+   guesses an address. */
 (function () {
   'use strict';
   const WEB_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/AKfycby-dQjb3-6rVwcmD4F14yD-Pk1eWanLYtqxyPX_DPLwxhDCfarirttKOw7WzwNDMFsWkQ/exec';
   const INVOICE_HOSTS = { 'isstest.aimsapp.com': true }; // the one switch: live AIMS shows no button until Liang says so (then also add the @require to the live header in tools/promote.js)
   const PROFILE = '/AIMSWEB/admin/userdatabase/applicantV12/frmApplicantProfile.aspx?strID=', APPLICATION = '/AIMSWEB/admin/custom/ISS/app/frmAppACA.aspx?strID=';
-  const MAX_BYTES = 8 * 1024 * 1024;
+  const MAX_BYTES = 8 * 1024 * 1024, WAIT_MS = 90000, GOOGLE = /^https:\/\/(script\.google\.com|[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com)$/, TITLE = 'Generate Invoicing Email';
+  const GMAIL = '<svg viewBox="3 8 42 32" aria-hidden="true" focusable="false"><path d="M45 16.2l-5 2.75-5 4.75L35 40h7c1.657 0 3-1.343 3-3z" fill="#4caf50"/><path d="M3 16.2l3.614 1.71L13 23.7V40H6c-1.657 0-3-1.343-3-3z" fill="#1e88e5"/><path d="M35 11.2L24 19.45 13 11.2 12 17l1 6.7 11 8.25 11-8.25L36 17z" fill="#e53935"/><path d="M3 12.298V16.2l10 7.5V11.2L9.876 8.859A4.3 4.3 0 0 0 7.298 8C4.924 8 3 9.924 3 12.298z" fill="#c62828"/><path d="M45 12.298V16.2l-10 7.5V11.2l3.124-2.341A4.3 4.3 0 0 1 40.702 8C43.076 8 45 9.924 45 12.298z" fill="#fbc02d"/></svg>'; // Google's Gmail logo, unaltered
 
   // ---------- Small helpers ----------
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -301,7 +304,7 @@
 
   // ---------- The page: an application record or a student profile, on a host switched on above ----------
   const IS_APP = /\/frmAppACA\.aspx$/i.test(location.pathname), IS_STU = /\/frmCustProfile\.aspx$/i.test(location.pathname);
-  if (!INVOICE_HOSTS[location.hostname] || window.top !== window.self || !(IS_APP || IS_STU)) return;
+  if (!Object.prototype.hasOwnProperty.call(INVOICE_HOSTS, location.hostname) || !INVOICE_HOSTS[location.hostname] || !/^\/aimsweb\//i.test(location.pathname) || window.top !== window.self || !(IS_APP || IS_STU)) return;
   const begin = () => { try { invoicePage(); } catch (e) { console.warn('ISS invoice email: could not start', e); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', begin, { once: true }); else begin();
 
@@ -311,16 +314,19 @@
   if (!field('txtFullname')) return;
 
   const h = (tag, at, ...kids) => { const e = document.createElement(tag); Object.keys(at || {}).forEach(k => { const v = at[k]; if (v == null || v === false) return; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }); e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
-  const ME = 'iss-invoice-sender'; let me = {}; try { me = JSON.parse(localStorage.getItem(ME) || '{}') || {}; } catch (e) { me = {}; }
-  const st = { docs: [], accepted: {}, busy: 0, plan: null, html: '', family: 'none', preferred: '', paidDue: '', drafted: '', adm: '', aims: {} };
+  const ME = 'iss-invoice-sender', TEST = location.hostname === 'isstest.aimsapp.com'; let me = {}; try { me = JSON.parse(localStorage.getItem(ME) || '{}') || {}; } catch (e) { me = {}; }
+  const st = { docs: [], accepted: {}, busy: 0, plan: null, html: '', family: 'none', preferred: '', paidDue: '', adm: '', aims: {}, wait: null, result: null, again: false, wrong: null, draft: '', last: {} };
   const host = h('div', { id: 'iss-invoice' }); const root = host.attachShadow({ mode: 'open' });
   const CSS = ':host{all:initial}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit}.open{display:var(--iss-inv-open,block);position:fixed;right:24px;bottom:24px;z-index:2147483000;background:#8B1B3F;color:#fff;border:0;border-radius:999px;padding:12px 22px;font:600 14px/20px Montserrat,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(35,55,70,.28);cursor:pointer}.open:hover,.go:hover:enabled{background:#721634}'
-    + 'dialog{width:min(1240px,calc(100vw - 48px));height:min(900px,calc(100vh - 48px));max-width:none;max-height:none;padding:0;border:0;border-radius:16px;background:#fff;color:#262626;font:400 14px/20px Montserrat,"Segoe UI",sans-serif;overflow:hidden}dialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(380px,440px) minmax(0,1fr)}dialog::backdrop{background:rgba(35,55,70,.45)}'
+    + 'dialog{overscroll-behavior:contain;width:min(1240px,calc(100vw - 48px));height:min(900px,calc(100vh - 48px));max-width:none;max-height:none;padding:0;border:0;border-radius:16px;background:#fff;color:#262626;font:400 14px/20px Montserrat,"Segoe UI",sans-serif;overflow:hidden}dialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(380px,440px) minmax(0,1fr)}dialog::backdrop{background:rgba(35,55,70,.45)}'
     + 'header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:16px 24px;border-bottom:1px solid #e9e2e5}h2{margin:0;font-size:20px;line-height:28px;color:#8B1B3F}header p{margin:0;color:#6b6b6b;flex:1}.form{overflow:auto;padding:20px 24px;border-right:1px solid #e9e2e5}.view{background:#faf7f5;overflow:hidden;display:grid}iframe{width:100%;height:100%;border:0}.none{align-self:center;justify-self:center;max-width:320px;text-align:center;color:#6b6b6b;padding:24px}'
-    + 'footer{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:20px;padding:14px 24px;border-top:1px solid #e9e2e5}footer p{margin:0;flex:1;color:#233746}h3{margin:24px 0 10px;font-size:15px;line-height:22px;color:#233746}h3:first-child{margin-top:0}.drop{display:block;border:1.5px dashed #cdbfc6;border-radius:12px;padding:18px;text-align:center;cursor:pointer;background:#faf7f5}.drop.over,.drop:focus-within{border-color:#8B1B3F;background:#f7edf1}.drop b{color:#8B1B3F;text-decoration:underline}.drop input{position:absolute;width:1px;height:1px;opacity:0}.drop span{display:block;color:#6b6b6b;font-size:13px}'
+    + 'footer{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:20px;padding:14px 24px;border-top:1px solid #e9e2e5}footer p{margin:0;flex:1;color:#233746}h3{margin:24px 0 10px;font-size:15px;line-height:22px;color:#233746}h3:first-child,[hidden]+h3:nth-child(2){margin-top:0}.drop{display:block;border:1.5px dashed #cdbfc6;border-radius:12px;padding:18px;text-align:center;cursor:pointer;background:#faf7f5}.drop.over,.drop:focus-within{border-color:#8B1B3F;background:#f7edf1}.drop b{color:#8B1B3F;text-decoration:underline}.drop input{position:absolute;width:1px;height:1px;opacity:0}.drop span{display:block;color:#6b6b6b;font-size:13px}'
     + 'ul{list-style:none;margin:10px 0 0;padding:0}.docs li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid #f0eaec;font-variant-numeric:tabular-nums}.docs .n{font-weight:600}.docs .d{flex:1;color:#6b6b6b;font-size:13px}.link{border:0;background:none;padding:4px 0;color:#8B1B3F;font-weight:600;text-decoration:underline;cursor:pointer}.link:disabled{color:#a39ba0;text-decoration:none;cursor:default}'
     + '.box{border-radius:10px;padding:12px 14px;margin-top:14px}.box p,.box li{margin:0;padding:3px 0}.box ul{margin:4px 0 0}.stop{background:#fdecec;color:#8a1c1c}.look{background:#fef0e5;color:#7a3e00}.box b{font-weight:700}label.f{display:block;margin-top:12px;font-weight:600;font-size:13px;color:#233746}label.f input,label.f select{display:block;width:100%;height:40px;margin-top:4px;padding:0 12px;border:1px solid #cdbfc6;border-radius:8px;background:#fff;font-weight:400;font-size:14px;color:#262626}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.tick{display:flex;gap:8px;align-items:flex-start;margin-top:8px}.tick input{width:16px;height:16px;margin:2px 0 0;accent-color:#8B1B3F}'
-    + '.go{border:0;border-radius:999px;background:#8B1B3F;color:#fff;font-weight:600;padding:11px 22px;cursor:pointer}.go:disabled{background:#e9e2e5;color:#6b6b6b;cursor:default}:focus-visible{outline:2px solid #233746;outline-offset:2px}[hidden]{display:none!important}@media(max-width:900px){dialog[open]{grid-template:auto auto minmax(300px,1fr) auto/1fr;overflow:auto}.form{border:0}}';
+    + '.gm{display:inline-flex;margin-right:8px;padding:3px;background:#fff;border-radius:4px;vertical-align:middle}.gm svg{width:18px;height:14px}'
+    + '.second{border:1.5px solid #8B1B3F;border-radius:999px;background:#fff;color:#8B1B3F;font-weight:600;padding:9.5px 20px;cursor:pointer;white-space:nowrap}.second:hover:enabled{background:#f7edf1}.second:disabled{border-color:#e9e2e5;background:#faf7f5;color:#6b6b6b;cursor:default}.from{margin:0;padding:12px 14px;border:1px solid #e9e2e5;border-radius:10px;background:#faf7f5}.from .l{display:block;font-weight:600;font-size:13px;color:#233746}.from .row{display:flex;align-items:center;gap:12px;margin-top:4px}.from .a{flex:1;overflow-wrap:anywhere}.from p{margin:8px 0 0}.done{margin-top:0}.done:not(.stop){background:#e9f4ec;color:#1d4d2b}.done a{color:inherit;font-weight:600}'
+    + '.ask{width:min(440px,calc(100vw - 48px));height:fit-content;padding:24px}.ask[open]{display:block}.ask h2{color:#233746}.ask p{margin:8px 0 20px}.ask div{display:flex;justify-content:flex-end;gap:12px}'
+    + '.go{white-space:nowrap;border:0;border-radius:999px;background:#8B1B3F;color:#fff;font-weight:600;padding:11px 22px;cursor:pointer}.go:disabled{background:#e9e2e5;color:#6b6b6b;cursor:default}:focus-visible{outline:2px solid #233746;outline-offset:2px}[hidden]{display:none!important}@media(max-width:900px){dialog[open]{grid-template:auto auto minmax(300px,1fr) auto/1fr;overflow:auto}.form{border:0}}';
   const CC = 'meiso@iss.edu.sg, admissions@iss.edu.sg'; // Liang, 22 Dec 2026: in every new email; Finance can remove them
   const inp = (label, at) => { const i = h('input', Object.assign({ type: 'text', autocomplete: 'off', oninput: () => { i.dataset.own = '1'; refresh(); } }, at)); return { el: h('label', { class: 'f' }, label, i), i }; };
   const F = { to: inp('To'), cc: inp('Cc', { value: CC }), subject: inp('Subject'), greeting: inp('Greeting', { value: 'Parent(s)/Guardian' }), child: inp('Child’s name in the email'), paid: inp('Already paid (S$)', { inputmode: 'decimal', placeholder: '0.00' }),
@@ -331,18 +337,49 @@
   const drop = h('label', { class: 'drop' }, file, h('b', {}, 'Choose the invoice PDFs'), ' or drop them here', h('span', {}, 'All of this student’s invoices and credit notes'));
   const docs = h('ul', { class: 'docs' }), count = h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }), stop = h('div', { class: 'box stop', role: 'alert', hidden: true }), waits = h('div', {}), look = h('div', { class: 'box look', hidden: true }), cc = h('div', {}), signer = h('p', { style: 'margin:4px 0 0;color:#6b6b6b', hidden: true });
   const view = h('div', { class: 'view' }), note = h('p', { role: 'status' }), who = h('p', {});
-  const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: draft }, 'Make the draft'), copy = h('button', { type: 'button', class: 'link', disabled: true, onclick: copyMail }, 'Copy email'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
-  const dlg = h('dialog', { 'aria-label': 'Invoice email' }, h('header', {}, h('h2', {}, 'Invoice email'), who, h('button', { type: 'button', class: 'link', onclick: () => dlg.close() }, 'Close')),
-    h('div', { class: 'form' }, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), F.to.el, signer, cc, F.cc.el,
+  const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: () => submit('send') }, 'Send & Issue Invoice'), save = h('button', { type: 'button', class: 'second', disabled: true, onclick: () => submit('draft') }, 'Generate Draft in Gmail'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
+  const fromA = h('span', { class: 'a' }), check = h('button', { type: 'button', class: 'second', onclick: checkAccount }), fromMore = h('div', {}), from = h('div', { class: 'from', role: 'group', 'aria-label': 'From' }, h('span', { class: 'l', 'aria-hidden': 'true' }, 'From'), h('div', { class: 'row' }, fromA, check), fromMore);
+  const done = h('div', { class: 'box done', hidden: true });
+  const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
+    h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, cc, F.cc.el,
       h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
       h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.')),
-    view, h('footer', {}, note, goTo, copy, go));
-  root.append(h('style', {}, CSS), h('button', { type: 'button', class: 'open', onclick: openPanel }, 'Invoice email'), dlg); document.body.append(host);
-  window.__issInvoiceOpen = openPanel; // the restyle's "Invoice email" links call it
+    view, h('footer', {}, note, goTo, save, go));
+  const mail = h('span', { class: 'gm', 'aria-hidden': 'true' }); mail.innerHTML = GMAIL;
+  const askText = h('p', { id: 'ask-t' }), keep = h('button', { type: 'button', class: 'second', autofocus: true, onclick: () => ask.close() }, 'Keep working');
+  const ask = h('dialog', { class: 'ask', role: 'alertdialog', 'aria-labelledby': 'ask-h', 'aria-describedby': 'ask-t' }, h('h2', { id: 'ask-h' }, 'Close and clear everything?'), askText, h('div', {}, keep, h('button', { type: 'button', class: 'go', onclick: clearAndClose }, 'Clear and close')));
+  root.append(h('style', {}, CSS), h('button', { type: 'button', class: 'open', onclick: openPanel }, mail, TITLE), dlg, ask); document.body.append(host);
+  window.__issInvoiceOpen = openPanel; // the restyle's button calls it
+
+  // ---------- Closing clears everything about this email, after asking ----------
+  let leaving = false;
+  const typed = () => st.docs.length > 0 || st.busy > 0 || !!st.wait || isNew.value !== 'new' || F.cc.i.value !== CC || [F.to, F.cc, F.subject, F.greeting, F.child, F.paid].some(x => x.i.dataset.own);
+  const isSent = () => !!st.sent && st.sent === invoices().join(); // these invoices went: nothing more to send here
+  function askClose() {
+    if (!typed() || isSent()) return clearAndClose();
+    const n = st.docs.length;
+    askText.textContent = (st.wait && st.wait.kind !== 'check' ? 'Google is still working on this email, and closing doesn’t stop it. ' : st.draft ? 'The draft stays in Gmail. ' : maybeSent() ? 'The email may have been sent, so look in your Sent folder. ' : 'Nothing has been sent. ')
+      + (n ? 'The ' + (n === 1 ? 'invoice' : n + ' invoices') + ' you added and everything' : 'Everything') + ' you typed for this email will be cleared.';
+    if (!ask.open) ask.showModal(); keep.focus();
+  }
+  const maybeSent = () => !!st.result && /^(unsure|silent)$/.test(st.result.state);
+  function clearAndClose() {
+    leaving = true; ask.close(); dlg.close(); leaving = false;
+    if (st.wait) { clearInterval(st.wait.timer); st.wait = null; }
+    st.run = {}; st.refs = {}; st.busy = 0; st.docs = []; st.adm = ''; st.aims = {}; st.family = 'none'; st.signer = null; st.preferred = ''; st.wrong = null; cc.replaceChildren(); startAfresh(); refresh();
+  }
+  // Chrome closes a dialog on a second Escape whatever a page says, so the key is taken here; if it is closed some other way, it asks all the same
+  dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(); } });
+  ask.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ask.close(); } });
+  dlg.addEventListener('cancel', e => { if (e.target === dlg) { e.preventDefault(); askClose(); } });
+  dlg.addEventListener('close', e => { if (e.target === dlg && !leaving && !dlg.open) { dlg.showModal(); askClose(); } });
+  window.addEventListener('beforeunload', e => { if (dlg.open && typed() && !isSent()) { e.preventDefault(); e.returnValue = ''; } });
   ['dragover', 'dragenter'].forEach(n => dlg.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
   dlg.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
   dlg.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(Array.from(e.dataTransfer.files || [])); });
-  ['name', 'email', 'phone'].forEach(k => F[k].i.addEventListener('change', () => { try { localStorage.setItem(ME, JSON.stringify({ name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value) })); } catch (e) { /* private window: typed again next time */ } }));
+  function remember() { me = { name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value), from: me.from || '', key: me.key || '' }; try { localStorage.setItem(ME, JSON.stringify(me)); } catch (e) { /* private window: typed again next time */ } }
+  if (!isMail(me.from || '') || !me.key) { me.from = ''; me.key = ''; }
+  ['name', 'email', 'phone'].forEach(k => F[k].i.addEventListener('change', remember));
 
   // ---------- What AIMS knows ----------
   function readAims() {
@@ -364,7 +401,7 @@
     if (!app) return null;
     const d = await getPage(APPLICATION + encodeURIComponent(app.id)), s = d && d.querySelector('[id$="_CtrlAppACA1_cboPURID"]'), o = s && s.options[s.selectedIndex];
     const it = d && d.querySelector('[id$="_ASPxPageTabMain_lblIntakeID"]');
-    return { app: app.id, intake: it ? clean(it.textContent) : '', signerId: o && /^URID?\d+$/i.test(o.value) ? o.value : '' };
+    return { app: app.id, intake: it ? clean(it.textContent) : '', signerId: o && /^URID?\d+$/i.test(o.value) ? o.value : '', signer: o && o.value && !/^-/.test(o.text) ? clean(o.text) : '' };
   }
   async function readFamily(a) {
     if (!/^URID?\d+$/i.test(a.urid)) return null;
@@ -380,25 +417,22 @@
   // Everything that belongs to one family's email. Called whenever the AIMS student, the signer or the invoices' student changes.
   function startAfresh() {
     [F.to, F.cc, F.subject, F.child, F.paid, F.greeting].forEach(x => { x.i.value = ''; delete x.i.dataset.own; delete x.i.dataset.aims; });
-    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.drafted = ''; note.textContent = '';
+    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.result = null; st.again = false; st.draft = ''; st.sent = '';
     if (st.family === 'ok') F.to.i.value = st.signer.mail;
     if (st.preferred) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
   }
   const syncTicks = () => { const l = mails(F.cc.i.value).map(m => m.toLowerCase()); cc.querySelectorAll('input').forEach(b => { b.checked = l.includes(b.dataset.mail); }); };
   async function openPanel() {
-    const a = readAims(); dlg.showModal();
-    // AIMS is read again at every opening (a signer or an address may have changed); what was typed stays unless the student or the signer did
-    const again = !!st.aims.student && JSON.stringify(a) === JSON.stringify(st.aims), was = again ? st.signer : null;
-    st.aims = a; who.textContent = a.student ? a.student + (a.app || a.urid ? ' · ' + (a.app || a.urid) : '') : 'No AIMS student open'; st.family = a.student ? 'reading' : 'home';
-    if (!again) { st.signer = null; st.preferred = ''; cc.replaceChildren(); startAfresh(); } refresh();
-    if (!a.student) return;
+    if (dlg.open) return;
+    const a = readAims(); dlg.showModal(); // closing cleared everything, so each opening reads AIMS afresh
+    st.aims = a; who.textContent = a.student + (a.app || a.urid ? ' · ' + (a.app || a.urid) : ''); st.family = 'reading'; startAfresh(); refresh();
     let f = null, sg = null; try { f = await readFamily(a); } catch (e) { f = null; }
     if (IS_STU) try { sg = await readSigner(); } catch (e) { sg = null; }
     if (st.aims !== a) return;
-    const signerId = sg ? sg.signerId : a.signerId; st.app = sg ? sg.app : a.app;
-    const rows = f && f.rows, s = rows && (signerId ? rows.find(r => r.id.toUpperCase() === signerId.toUpperCase()) : rows.filter(r => a.signer && sameStudent(r.name, a.signer)).length === 1 ? rows.find(r => sameStudent(r.name, a.signer)) : null);
+    const by = sg || (IS_STU ? { signerId: '', signer: '', app: '' } : a); st.app = by.app;
+    // by ID; the student profile's own list may show another kind of ID, so then by name, if exactly one person has it
+    const rows = f && f.rows, named = rows ? rows.filter(r => by.signer && sameStudent(r.name, by.signer)) : [], s = rows && (by.signerId && rows.find(r => r.id.toUpperCase() === by.signerId.toUpperCase()) || (rows.some(r => /^URID/i.test(r.id)) && by.signerId ? null : named.length === 1 ? named[0] : null)) || null;
     st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
-    if (was && rows && (!s || s.id !== was.id || s.mail !== was.mail)) startAfresh();
     if (st.family === 'ok' && !F.to.i.dataset.own) F.to.i.value = s.mail;
     if (st.preferred && !F.child.i.dataset.own) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
     cc.replaceChildren(...(rows || []).filter(r => r !== s && isMail(r.mail) && (!r.rel || /mother|father|parent|guardian/i.test(r.rel))).map(r => {
@@ -409,7 +443,7 @@
 
   // ---------- The PDFs ----------
   async function add(files) {
-    st.busy++; note.textContent = ''; refresh();
+    const run = st.run = st.run || {}; st.busy++; refresh();
     for (const f of files) {
       const d = { file: f.name };
       try {
@@ -418,6 +452,7 @@
         let rows; try { rows = await pdfText(b); } catch (e) { throw new Error('it can’t be read as a PDF'); }
         d.inv = parseInvoice(rows);
       } catch (e) { d.error = e && e.message || 'it can’t be read'; }
+      if (st.run !== run) return; // closed and cleared meanwhile
       st.docs.push(d);
     }
     st.busy--; refresh();
@@ -452,36 +487,94 @@
     const f = { greeting: clean(F.greeting.i.value) || 'Parent(s)/Guardian', child: clean(F.child.i.value) || titleCase(plan.student || ''), returning: isNew.value === 'old', name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value) };
     if (ready) setOnce(F.subject, subjectOf(plan, f)); else if (!F.subject.i.dataset.own) F.subject.i.value = '';
     if (ready && F.subject.i.dataset.own && !(F.subject.i.value.includes(money(plan.pays[0].total)) && F.subject.i.value.includes(dayMonth(plan.pays[0].due)))) checks.push('You typed the subject yourself. Check its amount and date.');
-    if (st.drafted) checks.push('You already made a draft for this student at ' + st.drafted + '. If you make another, delete the old one in Gmail.');
+    if (st.draft) checks.push('You made a draft at ' + st.draft + '. If you send from here, delete that draft in Gmail.');
     const html = ready ? render(plan, f) : ''; st.plan = plan;
     if (html !== st.html || !view.firstChild) { st.html = html; view.replaceChildren(html ? h('iframe', { title: 'Email preview', sandbox: '', srcdoc: '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">' + html }) : h('p', { class: 'none' }, st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.')); }
-    docs.replaceChildren(...st.docs.map(d => h('li', {}, h('span', { class: 'n' }, d.inv ? d.inv.no : d.file), h('span', { class: 'd' }, d.inv ? 'due ' + shortDate(d.inv.due) + ', ' + d.inv.student : 'not used'), d.inv ? h('span', {}, money(d.inv.total)) : null,
+    docs.replaceChildren(...st.docs.map(d => h('li', {}, h('span', { class: 'n' }, d.inv ? d.inv.no : d.file), h('span', { class: 'd' }, d.inv ? 'due ' + shortDate(d.inv.due) : 'not used'), d.inv ? h('span', {}, money(d.inv.total)) : null,
       h('button', { type: 'button', class: 'link', 'aria-label': 'Remove ' + (d.inv ? d.inv.no : d.file), onclick: () => { st.docs = st.docs.filter(x => x !== d); if (d.inv) delete st.accepted[d.inv.no]; refresh(); } }, 'Remove'))));
     const ok = st.docs.filter(d => d.inv).length; count.textContent = st.busy ? 'Reading the PDFs…' : ok ? ok + (ok === 1 ? ' PDF' : ' PDFs') + ' read, ' + money(st.docs.reduce((a, d) => a + (d.inv ? d.inv.total : 0), 0)) + ' in total. Is that every invoice and credit note?' : ''; count.hidden = !count.textContent;
     const fill = (el, head, list) => { const t = list.join('\n'); if (el.dataset.t === t) return; el.dataset.t = t; el.hidden = !list.length; el.replaceChildren(...(list.length ? [h('b', {}, head), h('ul', {}, list.map(x => h('li', {}, x)))] : [])); };
     fill(stop, 'Sort this out first', stops); fill(look, 'Please check', plan.empty ? checks.filter(c => !/wasn’t checked/.test(c)) : checks);
     waits.replaceChildren(...plan.waiting.map(i => { const b = h('input', { type: 'checkbox', onchange: () => { st.accepted[i.no] = b.checked; refresh(); } }); b.checked = !!st.accepted[i.no]; return h('label', { class: 'tick' }, b, h('span', {}, i.no + ' (' + money(i.total) + ') belongs to this student')); }));
-    const need = [!toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean), offline = /DEPLOYMENT_ID/.test(WEB_APP_URL) && !window.__issInvoiceToday;
-    st.missing = !toList.length || badMail.length ? F.to.i : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing;
-    copy.disabled = !ready; go.disabled = !ready || !!need.length || st.family === 'reading' || offline;
-    if (ready) note.textContent = st.done && st.done === st.html + F.to.i.value ? note.textContent : st.family === 'reading' ? 'Reading the family list in AIMS…' : offline ? 'Drafts aren’t connected yet. Use “Copy email” for now.' : need.length ? 'Still needed: ' + joinAnd(need) + '.' : 'Makes a draft in your Gmail with the PDFs attached. You check it and send it.'; else if (!plan.empty || stops.length) note.textContent = '';
+    if (ready && st.result && /^(already|unsure|silent)$/.test(st.result.state) && st.result.at && st.result.inv !== invoices().join()) { st.result = null; st.again = false; } // other invoices: the web app is asked again
+    const need = [!me.from && 'your Google account', !toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean);
+    st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing || !!st.wait;
+    const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = !!R && !!R.at && /^(already|unsure)$/.test(R.state) && !st.again;
+    save.disabled = !can; go.disabled = !can || isSent() || held;
+    showFrom(); showResult(toList);
+    note.textContent = st.wait ? (st.wait.kind === 'check' ? 'Checking your Google account in the small window…' : st.wait.kind === 'send' ? 'Sending in the small window…' : 'Making the draft in the small window…')
+      : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R && (R.state !== 'sent' || isSent()) ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
+      : TEST ? 'Test site: goes only to ' + me.from + ', not to the family.' : 'Goes to ' + joinAnd(toList) + (ccList.length ? ', with ' + ccList.length + ' in Cc' : '') + ', from ' + me.from + '.';
   }
 
-  // ---------- Handing over ----------
-  function draft() {
-    if (go.disabled) return;
-    const name = 'iss-invoice-' + Date.now(), tab = window.open('about:blank', name);
-    if (!tab) { note.textContent = 'Chrome blocked the new tab. Allow pop-ups for AIMS, then press again.'; return; }
-    const payload = { v: 1, aims: location.hostname, app: st.app || '', to: mails(F.to.i.value), cc: allCc(), subject: clean(F.subject.i.value), html: st.html, text: plainText(st.html), files: st.docs.filter(d => d.inv).map(d => ({ name: d.file, b64: d.b64 })) };
-    const form = h('form', { method: 'post', action: WEB_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true }, h('input', { type: 'hidden', name: 'payload', value: JSON.stringify(payload) }));
-    document.body.append(form); form.submit(); form.remove();
-    st.drafted = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); st.done = st.html + F.to.i.value; refresh(); note.textContent = 'Opened in a new tab. Check there that the draft was made, then send it from Gmail.';
+  // ---------- Google: which account, sending, drafts. Everything goes through a small window that answers with a message ----------
+  const timeOf = (ms) => { const d = new Date(ms), t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'at ' : 'on ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' at ') + t; };
+  const invoices = () => st.docs.filter(d => d.inv).map(d => d.inv.no.replace(' ', '')).sort();
+  function resultLine(R) {
+    if (R.state === 'sent') return 'Sent ' + timeOf(R.at) + ' from ' + R.from + (TEST ? '. Test site: it went only to ' + R.from + ', not to the family.' : ' to ' + joinAnd(R.to) + '.');
+    if (R.state === 'drafted') return 'The draft is in the Gmail drafts of ' + R.from + '. Nothing was sent.';
+    if (R.state === 'already') return 'Nothing was sent now. These invoices were already sent ' + timeOf(R.at) + '.';
+    if (R.state === 'unsure') return 'It may have been sent ' + timeOf(R.at) + '. Look in your Sent folder in Gmail first.';
+    if (R.state === 'silent') return R.kind === 'check' ? 'Google didn’t answer. Press “Check my Google account” again.' : R.kind === 'draft' ? 'No answer came from Google. Look in your Gmail drafts, then press again if it isn’t there. Nothing was sent.' : 'No answer came from Google. Your Sent folder shows whether it went. Pressing again won’t send it twice.';
+    if (R.state === 'wrongfrom') return 'Nothing was sent. Google is signed in as ' + R.from + ', not ' + R.wanted + '.';
+    if (R.state === 'badkey') return 'Nothing was sent. Google checked your account again, so please press once more.';
+    return 'Nothing was sent. ' + R.why;
   }
-  async function copyMail() {
-    const t = plainText(st.html);
-    try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([st.html], { type: 'text/html' }), 'text/plain': new Blob([t], { type: 'text/plain' }) })]); st.done = st.html + F.to.i.value; note.textContent = 'Copied. Paste it into a new Gmail message, then add the address, the subject and the PDFs.'; }
-    catch (e) { note.textContent = 'Copy didn’t work. Click in this window and try again.'; }
+  function showFrom() {
+    fromA.textContent = me.from || 'Not checked yet'; check.textContent = me.from ? 'Check again' : 'Check my Google account'; check.className = me.from ? 'link' : 'second'; check.disabled = !!st.wait;
+    const w = st.wrong, key = w ? w.from + me.from : ''; if (fromMore.dataset.k === key) return; fromMore.dataset.k = key;
+    fromMore.replaceChildren(...(w ? [h('p', {}, 'Google in this Chrome is signed in as ' + w.from + ', not ' + me.from + '. To send from ' + me.from + ', sign out of the other account in Google first.'),
+      h('button', { type: 'button', class: 'link', onclick: () => { setFrom(w.from, w.key); st.wrong = null; st.result = null; refresh(); go.focus(); } }, 'Use ' + w.from + ' instead')] : []));
   }
+  function setFrom(from, key) { if (!clean(F.email.i.value) || clean(F.email.i.value).toLowerCase() === me.from) F.email.i.value = from; me.from = from; me.key = key; remember(); }
+  function showResult() {
+    const R = st.result, on = !!R && /^(sent|drafted|already|unsure)$/.test(R.state) && (R.state !== 'sent' || isSent()) && !st.wait, k = on ? R.state + R.at : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
+    if (!on) { done.replaceChildren(); return; }
+    done.className = 'box done' + (/^(already|unsure)$/.test(R.state) ? ' stop' : ''); const mailbox = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from || me.from), a = (href, t) => h('p', {}, h('a', { href, target: '_blank', rel: 'noopener' }, t));
+    const tick = h('input', { type: 'checkbox', onchange: () => { st.again = tick.checked; refresh(); } }); tick.checked = st.again;
+    done.replaceChildren(h('b', {}, { sent: 'Sent', drafted: 'The draft is ready', already: 'Already sent', unsure: 'It may have been sent' }[R.state]), h('p', {}, resultLine(R)),
+      R.state === 'drafted' ? (R.link ? a(R.link, 'Open the draft in Gmail') : '') : a(mailbox + '#sent', 'Open Sent in Gmail'), /^(already|unsure)$/.test(R.state) ? h('label', { class: 'tick' }, tick, h('span', {}, 'Send it again anyway')) : '');
+    done.scrollIntoView({ block: 'nearest' });
+  }
+  const newRef = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  // The window opens within the press itself, or Chrome blocks it
+  function start(kind, extra, open) {
+    if (st.wait) return;
+    const ref = newRef(), name = 'iss-invoice-' + ref, w = Object.assign({ kind, ref, t: Date.now() }, extra), size = 'popup,width=560,height=620,left=' + Math.max(0, Math.round(screenX + (outerWidth - 560) / 2)) + ',top=' + Math.max(0, Math.round(screenY + 80));
+    st.blocked = false; st.result = null; st.wrong = null; w.tab = open(ref, name, size); if (!w.tab) { st.blocked = true; refresh(); return; }
+    st.refs = st.refs || {}; st.refs[ref] = w; st.wait = w; // a late answer still counts, until everything is cleared
+    let shut = 0; w.timer = setInterval(() => { let gone = false; try { gone = w.tab.closed; } catch (e) { gone = false; } shut = gone ? shut + 1 : 0; if (shut < 3 && Date.now() - w.t < WAIT_MS) return; if (st.wait === w) { stopWait(w); st.result = { state: 'silent', kind }; refresh(); } }, 500);
+    refresh();
+  }
+  function stopWait(w) { clearInterval(w.timer); if (st.wait === w) st.wait = null; }
+  function checkAccount() { start('check', {}, (ref, name, size) => window.open(WEB_APP_URL + '?check=1&ref=' + ref + '&aims=' + encodeURIComponent(location.hostname), name, size)); }
+  function submit(mode) {
+    if ((mode === 'send' ? go : save).disabled || st.wait) return;
+    const again = mode === 'send' && st.again && st.result ? st.result.at : 0, to = mails(F.to.i.value);
+    start(mode, { to, inv: invoices().join(), wanted: me.from }, (ref, name, size) => {
+      const tab = window.open('about:blank', name, size); if (!tab) return null;
+      const payload = { v: 2, mode, ref, key: me.key, from: me.from, again, aims: location.hostname, app: st.app || '', to, cc: allCc(), subject: clean(F.subject.i.value), html: st.html, text: plainText(st.html), invoices: invoices(), files: st.docs.filter(d => d.inv).map(d => ({ name: d.file, b64: d.b64 })) };
+      const form = h('form', { method: 'post', action: WEB_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true }, h('input', { type: 'hidden', name: 'payload', value: JSON.stringify(payload) }));
+      document.body.append(form); form.submit(); form.remove(); return tab;
+    });
+  }
+  window.addEventListener('message', (e) => {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iss-invoice' || !GOOGLE.test(e.origin || '') || typeof d.ref !== 'string' || !st.refs || !Object.prototype.hasOwnProperty.call(st.refs, d.ref)) return;
+    const w = st.refs[d.ref], at = Number(d.at) > 0 ? Number(d.at) : 0, from = typeof d.from === 'string' ? d.from.toLowerCase() : '', key = typeof d.key === 'string' && /^[A-Za-z0-9_-]{8,200}$/.test(d.key) ? d.key : '';
+    if (!(w.kind === 'check' ? /^(ready|refused)$/ : /^(sent|drafted|already|unsure|wrongfrom|badkey|refused)$/).test(d.state)) return;
+    if (/^(ready|wrongfrom|badkey)$/.test(d.state) && (!isMail(from) || !key)) return;
+    if (/^(already|unsure)$/.test(d.state) && !at) return;
+    delete st.refs[d.ref]; if (st.wait && st.wait !== w) return; // something newer is under way
+    stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ }
+    st.again = false; st.wrong = null;
+    if (d.state === 'ready') { setFrom(from, key); st.result = null; refresh(); return; }
+    const R = { state: d.state, kind: w.kind, at: at || Date.now(), from, to: w.to, inv: w.inv, wanted: w.wanted, why: clean(d.why).slice(0, 300) || 'Try again in a minute.', link: /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/.test(d.link || '') ? d.link : '' };
+    if (d.state === 'badkey') setFrom(from, key);
+    if (d.state === 'wrongfrom') st.wrong = { from, key };
+    if (d.state === 'drafted') st.draft = new Date(R.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    if (d.state === 'sent') st.sent = w.inv;
+    st.result = R; refresh();
+  });
   } // invoicePage
 })();
 /* ==== INVOICE EMAIL, end ==== */
@@ -3929,8 +4022,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   }
   function jumpToOth1() { const f = oth1(); if (f) jumpToCtl(f); }
   // D160: only where the invoice part above is switched on
-  const invoiceLink = (cls) => typeof window.__issInvoiceOpen === 'function' ? h('button', { type: 'button', class: 'iris-link iris-inv ' + cls, onclick: () => window.__issInvoiceOpen() }, 'Invoice email') : null;
-  const invoiceRow = () => { const b = invoiceLink('iris-pf-folder'); return b ? [h('dt', {}, 'Fees'), h('dd', {}, b)] : null; };
+  const invoiceOn = () => typeof window.__issInvoiceOpen === 'function', INVOICE_NAME = 'Generate Invoicing Email';
+  const invoiceBlock = () => invoiceOn() ? h('section', { class: 'iris-ci iris-inv', 'aria-label': 'Invoicing' }, h('h3', {}, 'Invoicing'), h('p', { class: 'iris-muted' }, 'Add SAP’s invoices, check the email, then send it.'),
+    h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', onclick: () => window.__issInvoiceOpen() }, gmailLogo(), INVOICE_NAME)) : null;
+  const canInvoice = (m) => !m.isNew && /^approved$/i.test(m.appr);
+  const invoiceMore = () => invoiceOn() ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => window.__issInvoiceOpen() }, INVOICE_NAME) : null;
   function profileEl(m, cur) {
     const age = ageOf(m.dob); const d = parseDate(m.dob);
     const born = d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
@@ -3940,7 +4036,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('dt', {}, 'Born'), dd(born), h('dt', {}, 'Nationality'), dd(m.nat), h('dt', {}, 'Resident'), dd(m.res),
       h('dt', {}, 'Parent'), dd(m.parent), h('dt', {}, 'E-mail'), dd(m.email, '', true), h('dt', {}, 'Mobile'), dd(m.mobile, '', true),
       h('dt', {}, 'Folder'), h('dd', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-pf-folder', onclick: () => jumpToTab('Folder') }, plur(m.docs, 'document')) : h('span', { class: 'iris-pf-none' }, '–')),
-      driveRow(m), invoiceRow());
+      driveRow(m));
     const newFacts = m.isNew ? h('dl', { class: 'iris-pf-facts' }, driveRow(m)) : null;
     const secGo = (s) => () => { const mm = readApp(); const g = !mm.missing && mm.isNew && mm._gapList.find(x => x.section === s.name); if (g) jumpToCtl(g.ctl); else jumpToRun(s.name); };
     const items = [...m.sections.map(s => ({ name: s.name, n: s.empty, go: secGo(s) })), ...(m.hasProg ? [{ name: 'Programme', n: m.progGap ? 1 : 0, go: jumpToProg }] : []),
@@ -4176,6 +4272,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       kids.push(ul);
     }
     if (SITE.contract && !m.isNew && /^approved$/i.test(m.appr)) kids.push(contractBlock(m));
+    if (canInvoice(m)) { const b = invoiceBlock(); if (b) kids.push(b); }
     const foot = h('div', { class: 'iris-rp-foot' });
     if (m.dirty) foot.append(h('p', { class: 'iris-unsaved', role: 'status' }, UNSAVED_NOTE));
     if (acts.length) foot.append(h('div', { class: 'iris-rp-acts' }, acts.map(x => actBtn(x, m, true))));
@@ -4395,13 +4492,13 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       h('div', { class: 'iris-ov1' }, h('h1', {}, m.name || m.appId), h('span', { class: 'iris-badge' }, m.appr || 'No approval status'), m.cond ? h('span', { class: 'iris-badge iris-orange' }, 'Conditional') : null, h('span', { class: 'iris-ov-step' }, stepLabel)),
       h('ul', { class: 'iris-ov2' }, h('li', {}, m.appId), ovFact(m.intake, 'Intake not set'), ovFact(born, 'Date of birth not set'), ovFact(m.nat, 'Nationality not set'), ovFact(m.res, 'Resident status not set'),
         ovFact(m.parent ? 'Parent: ' + m.parent : '', 'Parent not set', true), ovFact(m.email, 'E-mail not set', true), ovFact(m.mobile, 'Mobile not set'),
-        h('li', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-ov-folder', onclick: () => jumpToTab('Folder') }, 'Folder: ' + plur(m.docs, 'document')) : null), !m.isNew && invoiceLink('iris-ov-folder') ? h('li', {}, invoiceLink('iris-ov-folder')) : null));
+        h('li', {}, m.tabs.Folder !== undefined ? h('button', { type: 'button', class: 'iris-link iris-ov-folder', onclick: () => jumpToTab('Folder') }, 'Folder: ' + plur(m.docs, 'document')) : null)));
     const received = cur.id === 'received' && !cur.bad;
     const trk = trackEl(m, cur, ci); const pf = profileEl(m, cur); const rp = received ? submitEl(m) : stageEl(m, cur.id, cur);
     const gb = guardEl(); if (gb) { const t0 = rp.querySelector('.iris-rp-top'); if (t0) t0.after(gb); else rp.prepend(gb); }
     // narrow: one bar at the bottom
     const acts = stepActions(m, cur.id, cur);
-    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m, true).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn()]).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
+    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m, true).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn(), canInvoice(m) ? invoiceMore() : null].filter(Boolean)).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
     if (received) {
       const list = todo(m); const first = () => { const mm = readApp(); if (!mm.missing) goTo(todo(mm)[0]); };
       const bar2 = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' }, noticeEl(m),
@@ -4530,13 +4627,6 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
 .iris-btn[disabled] .iris-ci-logo{opacity:.55}
 .iris-pf-logo svg{width:16px;height:14px;display:block}
 .iris-pf-folder.iris-link{display:inline-flex;align-items:center;min-height:24px;margin:-3px 0}
-.iris-toc-i{font-weight:600}
-.iris-toc-i:hover:not([aria-current=location]):not(.iris-toc-off){background:rgba(35,55,70,.04);text-decoration:none}
-.iris-toc-i[aria-current=location]{background:#d3dbe3;color:var(--iss-navy);font-weight:700;outline:0;box-shadow:none}
-.iris-toc-i[aria-current=location] .iris-toc-c{background:var(--tint-orange);color:#7a3d00}
-.iris-pf-foot{border-top:1px solid var(--border-strong)}
-.iris-pf-un{display:block;margin:0 0 8px;font:700 12px/16px var(--iss-font);color:var(--iss-orange-text)}
-.iris-pf-r1 .iris-btn.iris-save{flex:1 1 0}
 ` }));
 
   document.head.append(h('style', { id: 'iris-skin-r10', text: `/* ===== D102: the record fits a laptop screen (Liang's MacBook, 1470 x 712) ===== */
@@ -4750,7 +4840,7 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     const facts = h('dl', { class: 'iris-pf-facts' },
       h('dt', {}, 'Student ID'), m.sid ? dd(m.sid) : h('dd', {}, h('span', { class: 'iris-pf-none' }, 'Not given yet')), h('dt', {}, 'ID'), dd(m.urid), h('dt', {}, 'Born'), dd(born),
       h('dt', {}, 'Nationality'), dd(m.nat), h('dt', {}, 'Resident'), dd(m.res), h('dt', {}, 'Parent'), dd(m.parent),
-      h('dt', {}, 'E-mail'), dd(m.email, 'not set'), h('dt', {}, 'Mobile'), dd(m.mobile, 'not set'), h('dt', {}, 'Folder'), h('dd', {}, folder), invoiceRow());
+      h('dt', {}, 'E-mail'), dd(m.email, 'not set'), h('dt', {}, 'Mobile'), dd(m.mobile, 'not set'), h('dt', {}, 'Folder'), h('dd', {}, folder));
     const toc = h('ul', { class: 'iris-toc' }, m.sections.map(s => h('li', {}, h('button', { type: 'button', class: 'iris-toc-i', 'data-toc': s.name, onclick: () => stuJump(s.name) },
       h('span', { class: 'iris-toc-n' }, s.name), s.empty ? h('span', { class: 'iris-toc-c', title: plur(s.empty, 'required field') + ' to fill' }, String(s.empty)) : null))));
     const saveWhy = offWhy(SP('BnSaveT')());
@@ -4774,15 +4864,15 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     const rp = h('aside', { class: 'iris-rp iris-stu-rp', 'aria-label': 'Enrolments and applications' },
       h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, 'Enrolments and applications')),
       h('div', { class: 'iris-stu-body' }, ...group('Enrolments', m.enrols), ...group('Applications', m.apps),
-        histTab !== undefined ? h('button', { type: 'button', class: 'iris-link iris-stu-all', onclick: () => stuTab('Application/ Enrol History') }, 'All in Application/ Enrol History' + more) : null),
+        histTab !== undefined ? h('button', { type: 'button', class: 'iris-link iris-stu-all', onclick: () => stuTab('Application/ Enrol History') }, 'All in Application/ Enrol History' + more) : null), invoiceBlock(),
       h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: enrolWhy ? true : null, title: enrolWhy, onclick: () => stuEnrol(m) }, 'Save and create new enrolment'))));
     const ov = h('div', { class: 'iris-ov', role: 'region', 'aria-label': 'Student summary' },
       h('div', { class: 'iris-ov1' }, h('h1', {}, m.name), h('span', { class: 'iris-badge' }, latest ? latest.status || 'Enrolment' : 'No enrolment'), h('span', { class: 'iris-ov-step' }, m.sid ? 'Student ID ' + m.sid : 'No Student ID yet')),
       h('ul', { class: 'iris-ov2' }, h('li', {}, m.urid), ovFact(born ? 'Born ' + born : '', 'Date of birth not set'), ovFact(m.nat, 'Nationality not set'), ovFact(m.parent ? 'Parent: ' + m.parent : '', 'Parent not set', true),
-        latest ? h('li', {}, h('button', { type: 'button', class: 'iris-link', onclick: openEnrol }, 'Enrolment ' + latest.id)) : null, invoiceLink('iris-ov-folder') ? h('li', {}, invoiceLink('iris-ov-folder')) : null));
+        latest ? h('li', {}, h('button', { type: 'button', class: 'iris-link', onclick: openEnrol }, 'Enrolment ' + latest.id)) : null));
     const mm = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' },
       [h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: stuBack }, BACK_LABEL), ...stuItems(m).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: it.run }, it.label)),
-        m.canEnrol ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => stuEnrol(m) }, 'Save and create new enrolment…') : null].filter(Boolean)
+        m.canEnrol ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => stuEnrol(m) }, 'Save and create new enrolment…') : null, invoiceMore()].filter(Boolean)
         .map(b => { b.addEventListener('click', () => { try { mm.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
     const empty = m.sections.reduce((a, s) => a + s.empty, 0);
     const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Student actions' },
