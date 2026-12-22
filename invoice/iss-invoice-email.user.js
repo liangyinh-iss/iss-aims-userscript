@@ -17,7 +17,7 @@
    Any doubt about an amount or a student stops the email; it never guesses an address. */
 (function () {
   'use strict';
-  const WEB_APP_URL = 'https://script.google.com/macros/s/DEPLOYMENT_ID/exec';
+  const WEB_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/AKfycby-dQjb3-6rVwcmD4F14yD-Pk1eWanLYtqxyPX_DPLwxhDCfarirttKOw7WzwNDMFsWkQ/exec';
   const HOSTS = { 'isstest.aimsapp.com': true }; // live waits for Liang's say
   const PROFILE = '/AIMSWEB/admin/userdatabase/applicantV12/frmApplicantProfile.aspx?strID=';
   const MAX_BYTES = 8 * 1024 * 1024;
@@ -212,7 +212,7 @@
     const space = '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td height="12" style="height:12px;font-size:0;line-height:0">&nbsp;</td></tr></tbody></table>';
     const LAB = 'width="170" valign="top" style="width:170px;box-sizing:border-box;padding:14px 20px 14px 0;', LAB2 = 'font-size:11px;letter-spacing:0.08em;font-weight:700;color:#6b6b6b;line-height:22px"';
     return '<div dir="ltr"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#faf7f5" style="background-color:#faf7f5"><tbody><tr><td align="center" style="padding:20px 8px"><table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#262626"><tbody>'
-      + '<tr><td style="padding:4px 8px 16px 8px"><img src="https://www.iss.edu.sg/wp-content/uploads/2026/08/email-signature_iss45.png" width="86" height="120" alt="ISS International School, 45 years" style="display:block;width:86px;height:120px;border:0"></td></tr>'
+      + '<tr><td style="padding:4px 8px 16px 8px"><img src="https://www.iss.edu.sg/wp-content/uploads/2024/07/iss-logo.png" width="170" height="80" alt="ISS International School, Singapore Campus" style="display:block;width:170px;height:80px;border:0"></td></tr>'
       + CARD + '<p style="margin:0 0 10px 0;font-size:12px;letter-spacing:0.1em;font-weight:600;color:#6b6b6b">' + (plan.ay ? 'AY' + plan.ay + ' ' : '') + 'SCHOOL FEES' + (g ? '&nbsp; |&nbsp; ' + g.toUpperCase() : '') + '</p>'
       + '<p style="margin:0 0 12px 0;font-size:24px;line-height:1.25;font-weight:700;color:#700830">' + child + '’s fees' + (plan.ay ? ' for ' + plan.ay : '') + ', in ' + steps + ' simple steps</p>'
       + '<p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#262626">Dear ' + esc(f.greeting) + ', we are delighted that ' + child + (f.returning ? ' is continuing with us' : ' is joining us') + (g ? ' in ' + g : '') + (plan.ay ? ' for the ' + plan.ay + ' academic year' : '') + '.</p>'
