@@ -13,7 +13,7 @@
 // @run-at       document-idle
 // ==/UserScript==
 /* Decision D160. The PDFs are read in this browser and go only to the ISS web app (apps-script/Code.gs), which puts one draft in the
-   mailbox of whoever is signed in to Google. Kept in this browser: the sender's own name, email, phone and usual Cc, nothing about families.
+   mailbox of whoever is signed in to Google. Kept in this browser: the sender's own name, email and phone, nothing about families.
    Any doubt about an amount or a student stops the email; it never guesses an address. */
 (function () {
   'use strict';
@@ -261,9 +261,10 @@
     + 'ul{list-style:none;margin:10px 0 0;padding:0}.docs li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid #f0eaec;font-variant-numeric:tabular-nums}.docs .n{font-weight:600}.docs .d{flex:1;color:#6b6b6b;font-size:13px}.link{border:0;background:none;padding:4px 0;color:#8B1B3F;font-weight:600;text-decoration:underline;cursor:pointer}.link:disabled{color:#a39ba0;text-decoration:none;cursor:default}'
     + '.box{border-radius:10px;padding:12px 14px;margin-top:14px}.box p,.box li{margin:0;padding:3px 0}.box ul{margin:4px 0 0}.stop{background:#fdecec;color:#8a1c1c}.look{background:#fef0e5;color:#7a3e00}.box b{font-weight:700}label.f{display:block;margin-top:12px;font-weight:600;font-size:13px;color:#233746}label.f input,label.f select{display:block;width:100%;height:40px;margin-top:4px;padding:0 12px;border:1px solid #cdbfc6;border-radius:8px;background:#fff;font-weight:400;font-size:14px;color:#262626}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.tick{display:flex;gap:8px;align-items:flex-start;margin-top:8px}.tick input{width:16px;height:16px;margin:2px 0 0;accent-color:#8B1B3F}'
     + '.go{border:0;border-radius:999px;background:#8B1B3F;color:#fff;font-weight:600;padding:11px 22px;cursor:pointer}.go:disabled{background:#e9e2e5;color:#6b6b6b;cursor:default}:focus-visible{outline:2px solid #233746;outline-offset:2px}[hidden]{display:none!important}@media(max-width:900px){dialog[open]{grid-template:auto auto minmax(300px,1fr) auto/1fr;overflow:auto}.form{border:0}}';
+  const CC = 'meiso@iss.edu.sg, admissions@iss.edu.sg'; // Liang, 22 Dec 2026: in every new email; Finance can remove them
   const inp = (label, at) => { const i = h('input', Object.assign({ type: 'text', autocomplete: 'off', oninput: () => { i.dataset.own = '1'; refresh(); } }, at)); return { el: h('label', { class: 'f' }, label, i), i }; };
-  const F = { to: inp('To'), cc: inp('Cc'), subject: inp('Subject'), greeting: inp('Greeting', { value: 'Parent(s)/Guardian' }), child: inp('Child’s name in the email'), paid: inp('Already paid (S$)', { inputmode: 'decimal', placeholder: '0.00' }),
-    name: inp('Your name', { value: me.name || '' }), email: inp('Your email', { value: me.email || '', type: 'email' }), phone: inp('Your phone', { value: me.phone || '' }), team: inp('Colleagues to copy every time', { value: me.team || '' }) };
+  const F = { to: inp('To'), cc: inp('Cc', { value: CC }), subject: inp('Subject'), greeting: inp('Greeting', { value: 'Parent(s)/Guardian' }), child: inp('Child’s name in the email'), paid: inp('Already paid (S$)', { inputmode: 'decimal', placeholder: '0.00' }),
+    name: inp('Your name', { value: me.name || '' }), email: inp('Your email', { value: me.email || '', type: 'email' }), phone: inp('Your phone', { value: me.phone || '' }) };
   const isNew = h('select', { onchange: () => refresh() }, h('option', { value: 'new' }, 'New to ISS'), h('option', { value: 'old' }, 'Returning'));
   const takeOff = h('select', { onchange: () => { if (takeOff.value) st.paidDue = takeOff.value; refresh(); } });
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Invoice PDFs', onchange: () => { const l = Array.from(file.files); file.value = ''; add(l); } });
@@ -272,15 +273,15 @@
   const view = h('div', { class: 'view' }), note = h('p', { role: 'status' }), who = h('p', {});
   const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: draft }, 'Make the draft'), copy = h('button', { type: 'button', class: 'link', disabled: true, onclick: copyMail }, 'Copy email'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
   const dlg = h('dialog', { 'aria-label': 'Invoice email' }, h('header', {}, h('h2', {}, 'Invoice email'), who, h('button', { type: 'button', class: 'link', onclick: () => dlg.close() }, 'Close')),
-    h('div', { class: 'form' }, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), F.to.el, signer, cc, F.cc.el, F.team.el,
+    h('div', { class: 'form' }, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), F.to.el, signer, cc, F.cc.el,
       h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
-      h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser, with the colleagues you copy.')),
+      h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.')),
     view, h('footer', {}, note, goTo, copy, go));
   root.append(h('style', {}, CSS), h('button', { type: 'button', class: 'open', onclick: openPanel }, 'Invoice email'), dlg); document.body.append(host);
   ['dragover', 'dragenter'].forEach(n => dlg.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
   dlg.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
   dlg.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(Array.from(e.dataTransfer.files || [])); });
-  ['name', 'email', 'phone', 'team'].forEach(k => F[k].i.addEventListener('change', () => { try { localStorage.setItem(ME, JSON.stringify({ name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value), team: clean(F.team.i.value) })); } catch (e) { /* private window: typed again next time */ } }));
+  ['name', 'email', 'phone'].forEach(k => F[k].i.addEventListener('change', () => { try { localStorage.setItem(ME, JSON.stringify({ name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value) })); } catch (e) { /* private window: typed again next time */ } }));
 
   // ---------- What AIMS knows ----------
   function readAims() {
@@ -302,7 +303,7 @@
   // Everything that belongs to one family's email. Called whenever the AIMS student, the signer or the invoices' student changes.
   function startAfresh() {
     [F.to, F.cc, F.subject, F.child, F.paid, F.greeting].forEach(x => { x.i.value = ''; delete x.i.dataset.own; delete x.i.dataset.aims; });
-    F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.drafted = ''; note.textContent = '';
+    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.drafted = ''; note.textContent = '';
     if (st.family === 'ok') F.to.i.value = st.signer.mail;
     if (st.preferred) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
   }
@@ -344,7 +345,7 @@
   function b64(u) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 
   // ---------- Keeping the panel true to its inputs ----------
-  const allCc = () => mails(F.cc.i.value).concat(mails(F.team.i.value)).filter((m, i, a) => a.findIndex(x => x.toLowerCase() === m.toLowerCase()) === i);
+  const allCc = () => mails(F.cc.i.value).filter((m, i, a) => a.findIndex(x => x.toLowerCase() === m.toLowerCase()) === i);
   const setOnce = (f, v) => { if (!f.i.dataset.own) f.i.value = v; };
   function refresh() {
     const paidRaw = clean(F.paid.i.value).replace(/^S?\$ ?/i, ''), paidOk = !paidRaw || /^\d[\d,]*(\.\d{1,2})?$/.test(paidRaw), paid = paidRaw && paidOk ? cents(paidRaw) : 0;
