@@ -270,12 +270,12 @@
   const drop = h('label', { class: 'drop' }, file, h('b', {}, 'Choose the invoice PDFs'), ' or drop them here', h('span', {}, 'All of this student’s invoices and credit notes'));
   const docs = h('ul', { class: 'docs' }), count = h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }), stop = h('div', { class: 'box stop', role: 'alert', hidden: true }), waits = h('div', {}), look = h('div', { class: 'box look', hidden: true }), cc = h('div', {}), signer = h('p', { style: 'margin:4px 0 0;color:#6b6b6b', hidden: true });
   const view = h('div', { class: 'view' }), note = h('p', { role: 'status' }), who = h('p', {});
-  const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: draft }, 'Make the draft'), copy = h('button', { type: 'button', class: 'link', disabled: true, onclick: copyMail }, 'Copy email'), fill = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
+  const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: draft }, 'Make the draft'), copy = h('button', { type: 'button', class: 'link', disabled: true, onclick: copyMail }, 'Copy email'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
   const dlg = h('dialog', { 'aria-label': 'Invoice email' }, h('header', {}, h('h2', {}, 'Invoice email'), who, h('button', { type: 'button', class: 'link', onclick: () => dlg.close() }, 'Close')),
     h('div', { class: 'form' }, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), F.to.el, signer, cc, F.cc.el, F.team.el,
       h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
       h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser, with the colleagues you copy.')),
-    view, h('footer', {}, note, fill, copy, go));
+    view, h('footer', {}, note, goTo, copy, go));
   root.append(h('style', {}, CSS), h('button', { type: 'button', class: 'open', onclick: openPanel }, 'Invoice email'), dlg); document.body.append(host);
   ['dragover', 'dragenter'].forEach(n => dlg.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
   dlg.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
@@ -381,7 +381,7 @@
     fill(stop, 'Sort this out first', stops); fill(look, 'Please check', plan.empty ? checks.filter(c => !/wasn’t checked/.test(c)) : checks);
     waits.replaceChildren(...plan.waiting.map(i => { const b = h('input', { type: 'checkbox', onchange: () => { st.accepted[i.no] = b.checked; refresh(); } }); b.checked = !!st.accepted[i.no]; return h('label', { class: 'tick' }, b, h('span', {}, i.no + ' (' + money(i.total) + ') belongs to this student')); }));
     const need = [!toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean), offline = /DEPLOYMENT_ID/.test(WEB_APP_URL) && !window.__issInvoiceToday;
-    st.missing = !toList.length || badMail.length ? F.to.i : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; fill.hidden = !ready || !st.missing;
+    st.missing = !toList.length || badMail.length ? F.to.i : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing;
     copy.disabled = !ready; go.disabled = !ready || !!need.length || st.family === 'reading' || offline;
     if (ready) note.textContent = st.done && st.done === st.html + F.to.i.value ? note.textContent : st.family === 'reading' ? 'Reading the family list in AIMS…' : offline ? 'Drafts aren’t connected yet. Use “Copy email” for now.' : need.length ? 'Still needed: ' + joinAnd(need) + '.' : 'Makes a draft in your Gmail with the PDFs attached. You check it and send it.'; else if (!plan.empty || stops.length) note.textContent = '';
   }
