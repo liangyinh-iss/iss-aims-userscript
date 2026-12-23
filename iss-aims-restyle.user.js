@@ -205,6 +205,7 @@
     if (!opts.student) check.push('This student wasn’t checked against AIMS. Check the name and the address yourself.');
     // Fee lines
     const unknown = []; invs.forEach(i => i.items.forEach(x => { x.fee = feeName(x, i.cn); if (!x.fee.known && !unknown.includes(x.fee.long)) unknown.push(x.fee.long); }));
+    namePartWaivers(invs.flatMap(i => i.items));
     unknown.forEach(u => check.push('“' + u + '” is shown in SAP’s words, because this tool doesn’t know that fee.'));
     // Year and grade, taken from the charges (a credit note may name last year)
     const count = (re, from) => { const n = {}; let m; const s = from.map(i => i.items.map(x => x.text).join(' ')).join(' '); while ((m = re.exec(s))) { const k = m[1].toUpperCase() + (m[2] ? '/' + m[2] : ''); n[k] = (n[k] || 0) + 1; } return Object.keys(n).sort((a, b) => n[b] - n[a]); };
@@ -220,7 +221,7 @@
     // One payment per due date
     const now = opts.today || today(); const pays = [];
     [...new Set(invs.map(i => i.due))].sort().forEach(due => {
-      const g = invs.filter(i => i.due === due); const lines = []; namePartWaivers(g.flatMap(i => i.items));
+      const g = invs.filter(i => i.due === due); const lines = [];
       g.forEach(i => i.items.forEach(x => { const l = lines.find(y => y.name === x.fee.long); if (l) l.amt += x.amt; else lines.push({ name: x.fee.long, amt: x.amt, rank: x.fee.rank }); }));
       const ebs = g.filter(i => i.eb).map(i => i.eb); let eb = null;
       if (ebs.length > 1 && ebs.some(e => e.by !== ebs[0].by || e.pct !== ebs[0].pct)) stop.push('The payment due ' + longDate(due) + ' has two different early-bird offers. Send this one by hand.');
