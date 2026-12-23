@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.33.0
+// @version      1.35.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @description  Shows live AIMS in the ISS Design System, arranged around the next step (decisions D84, D88, D104). Released only by tools/promote.js after the same code ran on the test site.
 // @match        https://iss.aimsapp.com/aimsweb/*
 // @match        https://iss.aimsapp.com/AIMSWEB/*
+// @require      https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/4f8de6a922473aad21aedfc188146edddc13896e/invoice/vendor/pdfjs.lazy.js
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -60,9 +61,568 @@
      Exception 8 (D133, Liang 15 Dec 2026): in an applicant's Folder dialog, "Upload files" (Liang's press, then a file pick) presses AIMS's
      own Save before Uploading, posts each picked file to AIMS's own upload page (same-origin GET of its form, then that form with the file),
      and calls AIMS's ReloadUpload() and Close. Nothing runs without the press.
+     Exception 9 (D160, Liang 22 Dec 2026; live 23 Dec 2026): "Invoice email" reads the SAP invoice PDFs the person drops in, reads AIMS's own family
+     list and application (same-origin GETs), and posts the finished email to the "ISS invoice email" web app on their press only. Nothing in AIMS changes.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
    - If AIMS's page is not as expected, leave it as AIMS drew it and warn once. */
+/* ==== INVOICE EMAIL (D160), start. Independent of the restyle below; tests/invoice cuts this part out by these two lines. ==== */
+/* Decision D160. The PDFs are read in this browser and go only to the ISS web app (apps-script/Code.gs), which sends one
+   email, or puts it in Gmail's drafts, for whoever is signed in to Google. The person sees that address before anything can be pressed,
+   the web app refuses any other account, and it never sends the same invoices twice unless asked to. Kept in this browser: the sender's
+   own name, email, phone and Google account, nothing about families. Any doubt about an amount or a student stops the email; it never
+   guesses an address. */
+(function () {
+  'use strict';
+  const WEB_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/AKfycby-dQjb3-6rVwcmD4F14yD-Pk1eWanLYtqxyPX_DPLwxhDCfarirttKOw7WzwNDMFsWkQ/exec';
+  const INVOICE_HOSTS = { 'isstest.aimsapp.com': true, 'iss.aimsapp.com': true }; // live since 23 Dec 2026 (Liang). Code.gs has its own list, SITES: both must name a host
+  const PROFILE = '/AIMSWEB/admin/userdatabase/applicantV12/frmApplicantProfile.aspx?strID=', APPLICATION = '/AIMSWEB/admin/custom/ISS/app/frmAppACA.aspx?strID=';
+  const MAX_BYTES = 8 * 1024 * 1024, WAIT_MS = 90000, GOOGLE = /^https:\/\/(script\.google\.com|[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com)$/, TITLE = 'Generate Invoicing Email';
+  const GMAIL = '<svg viewBox="3 8 42 32" aria-hidden="true" focusable="false"><path d="M45 16.2l-5 2.75-5 4.75L35 40h7c1.657 0 3-1.343 3-3z" fill="#4caf50"/><path d="M3 16.2l3.614 1.71L13 23.7V40H6c-1.657 0-3-1.343-3-3z" fill="#1e88e5"/><path d="M35 11.2L24 19.45 13 11.2 12 17l1 6.7 11 8.25 11-8.25L36 17z" fill="#e53935"/><path d="M3 12.298V16.2l10 7.5V11.2L9.876 8.859A4.3 4.3 0 0 0 7.298 8C4.924 8 3 9.924 3 12.298z" fill="#c62828"/><path d="M45 12.298V16.2l-10 7.5V11.2l3.124-2.341A4.3 4.3 0 0 1 40.702 8C43.076 8 45 9.924 45 12.298z" fill="#fbc02d"/></svg>'; // Google's Gmail logo, unaltered
+
+  // ---------- Small helpers ----------
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cents = (s) => Math.round(parseFloat(String(s).replace(/,/g, '')) * 100); // money is whole cents throughout
+  const money = (c) => (c < 0 ? '-' : '') + 'S$' + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const iso = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : ''; };
+  const dayMonth = (i) => Number(i.slice(8)) + ' ' + MONTHS[Number(i.slice(5, 7)) - 1];
+  const longDate = (i) => dayMonth(i) + ' ' + i.slice(0, 4);
+  const shortDate = (i) => Number(i.slice(8)) + ' ' + MONTHS[Number(i.slice(5, 7)) - 1].slice(0, 3) + ' ' + i.slice(0, 4);
+  const calendar = (i) => i.replace(/-/g, '') + '/' + new Date(Date.parse(i) + 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+  const today = () => window.__issInvoiceToday || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore' }).format(new Date());
+  const joinAnd = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const isMail = (s) => /^[^\s@<>"',;:()\\]+@[^\s@<>"',;:()\\]+\.[^\s@<>"',;:()\\]+$/.test(s);
+  const mails = (s) => String(s || '').split(/[,;\s]+/).filter(Boolean);
+  const words = (s) => clean(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').sort().join(' ');
+  const sameStudent = (a, b) => !!words(a) && words(a) === words(b);
+  const noSuffix = (s) => clean(s).replace(/\s*-\s*\d+\s*(?:ST|ND|RD|TH)\s+C(?:HILD)?\.?$/i, '');
+  const titleCase = (s) => clean(s).toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+
+  // ---------- Reading one SAP PDF ----------
+  async function pdfText(bytes) {
+    if (!window.IssPdfjs) window.IssPdfjsLoad(); // invoice/vendor/pdfjs.lazy.js: parsed only when a PDF is dropped in
+    // SAP prints a long student name past the page's right edge, and pdf.js leaves out text that is off the page: read a copy whose page is wider
+    const wide = bytes.slice(), head = Array.from('/MediaBox', c => c.charCodeAt(0));
+    for (let i = wide.indexOf(47); i >= 0; i = wide.indexOf(47, i + 1)) if (head.every((c, k) => wide[i + k] === c)) { const m = /^\/MediaBox\s*\[\s*0 0 (?=\d{3}\b)/.exec(String.fromCharCode(...wide.subarray(i, i + 40))); if (m) wide[i + m[0].length] = 57; }
+    const task = window.IssPdfjs.getDocument({ data: wide, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false });
+    try {
+      const doc = await task.promise; const out = [];
+      for (let p = 1; p <= doc.numPages; p++) {
+        const items = (await (await doc.getPage(p)).getTextContent()).items.filter(i => i.str && i.str.trim());
+        items.sort((a, b) => b.transform[5] - a.transform[5]);
+        const rows = []; // SAP prints labels and values up to 2 points apart, so a row is anything within 4 points
+        for (const i of items) { const r = rows[rows.length - 1]; if (r && r.y - i.transform[5] < 4) r.i.push(i); else rows.push({ y: i.transform[5], i: [i] }); }
+        for (const r of rows) out.push(clean(r.i.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' ')));
+      }
+      return out;
+    } finally { task.destroy(); }
+  }
+  const ITEM = /^(\d{1,2} |\d{4,8}-\d{3} ?)(.+?) SGD ?(-?[\d,]+\.\d\d) SGD ?(-?[\d,]+\.\d\d) SGD ?(-?[\d,]+\.\d\d)$/;
+  // Returns the invoice, or throws an Error whose message says what is wrong
+  function parseInvoice(rows) {
+    const all = rows.join('\n'), flat = clean(all);
+    const no = /\b(IN|CN) ?(\d{9})\b/.exec(all), due = /DUE DATE ?: ?(\d\d)\.(\d\d)\.(\d{4})/.exec(all);
+    const adm = /ADMISSION NO\. ?: ?(.+)/.exec(all), stu = /STUDENT NAME ?: ?(.+)/.exec(all);
+    const totals = rows.filter(r => /GST\/TOTAL/.test(r)).map(r => /(-?[\d,]+\.\d\d)$/.exec(r)).filter(Boolean);
+    const dueIso = due ? iso(Number(due[3]), Number(due[2]), Number(due[1])) : '';
+    const missing = [!no && 'invoice number', !dueIso && 'due date', !adm && 'admission number', !stu && 'student name', !totals.length && 'total'].filter(Boolean);
+    if (missing.length) throw new Error('no ' + missing.join(', no ') + ' found');
+    const sign = no[1] === 'CN' ? -1 : 1, items = []; let on = false;
+    for (const r of rows) {
+      if (/\bDESCRIPTION\b/.test(r) && /\bAMOUNT\b/.test(r)) { on = true; continue; }
+      if (/GST\/TOTAL|^ISS INTERNATIONAL SCHOOL|^This is a computer|^\d\) |^\d\. /.test(r)) { on = false; continue; }
+      const m = ITEM.exec(r); if (m) on = true; else if (!on) continue; // page 2 of a long invoice starts with no column headings
+      if (m) items.push({ text: m[2], amt: sign * cents(m[5]) }); else if (/SGD ?-?[\d,]+\.\d\d/.test(r)) throw new Error('a line can’t be read'); else if (items.length) items[items.length - 1].text += ' ' + r;
+    }
+    const total = sign * cents(totals[totals.length - 1][1]);
+    if (!items.length) throw new Error('no fee lines found');
+    if (sign < 0 ? total >= 0 : total < 0) throw new Error(sign < 0 ? 'this credit note doesn’t take anything off' : 'this invoice’s total is below zero');
+    if (items.reduce((a, i) => a + i.amt, 0) !== total) throw new Error('its lines don’t add up to its total');
+    let eb = null;
+    if (/early bird/i.test(flat)) {
+      const e = /pay by (\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4}) to enjoy an early bird discount of (\d+(?:\.\d+)?) ?%.{0,60}?\(S\$ ?([\d,]+\.\d\d)/i.exec(flat);
+      const mi = e ? MONTHS.findIndex(m => m.slice(0, 3).toLowerCase() === e[2].toLowerCase()) : -1; const by = mi >= 0 ? iso(Number(e[3]), mi + 1, Number(e[1])) : '';
+      if (!by) throw new Error('its early-bird discount can’t be read');
+      eb = { by, pct: e[4], off: cents(e[5]) };
+      if (!(eb.off > 0 && eb.off < total) || eb.by > dueIso) throw new Error('its early-bird discount doesn’t make sense');
+    }
+    return { no: no[1] + ' ' + no[2], cn: no[1] === 'CN', adm: clean(adm[1]).toUpperCase(), student: noSuffix(stu[1]), due: dueIso, items, total, eb };
+  }
+
+  // ---------- Plain fee names (long for the fee lines, short for the invoice list) ----------
+  // A name is used only when, without year, grade and instalment, nothing is left of SAP's text but that fee. Order = order in the email.
+  const FEES = [
+    [/^PLACEMENT TEST( FEE)?$/, 'Placement test', 'placement test'],
+    [/^ENROLL?MENT FEE$/, 'Enrolment fee (one time only)', 'enrolment fee'],
+    [/^(T F|TUITION( FEES?)?)$/, 'Tuition', 'tuition'],
+    [/^(DEVT|DEVELOPMENT) FEE$/, 'Development fee', 'development fee'],
+    [/^(FPS|FEE PROTECTION SCHEME)( FEE)?$/, 'Fee Protection Scheme (compulsory)', 'FPS'],
+    [/^(ENGLISH AS AN ADDITIONAL LANGUAGE( EAL)?|EAL)( FEE| SUPPORT)?$/, 'English as an Additional Language (EAL) support', 'EAL'],
+    [/^TECHNOLOGY( FEE)?$/, 'Technology', 'technology'],
+    [/^(SALE OF )?YEARBOOK( FEE)?$/, 'Yearbook', 'yearbook'],
+    [/^(PTA|PARENT TEACHER ASSOCIATION)( MEMBERSHIP)?( ANNUAL)?( SUBSCRIPTION)?( FEE)?( PER STUDENT)?$/, 'Parent Teacher Association membership', 'PTA']];
+  const DATE = /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g, YEAR = /(?<![\d\/])(?:20)?(\d\d)\/(?:20)?(\d\d)(?![\d\/])/g;
+  const bareFee = (t) => clean(t.toUpperCase().replace(DATE, ' DATE ').replace(YEAR, ' ').replace(/NON-REFUNDABLE/g, ' ').replace(/\b[GK] ?\d{1,2}\b/g, ' ')
+    .replace(/\b(1ST|2ND) INSTALMENT\b/g, ' ').replace(/\(?\bTERM \d\b\)?/g, ' ').replace(/\bACAD\.? YEAR\b|\bAY\b|\bYR\b/g, ' ').replace(/[^A-Z0-9%]+/g, ' '));
+  function feeName(item, cn) {
+    const raw = () => ({ long: clean(item.text), short: clean(item.text), rank: 90, known: false });
+    const find = (x) => FEES.findIndex(f => f[0].test(clean(x)));
+    let t = bareFee(item.text), i;
+    if (cn || /\bREBATE\b/.test(t)) { // "ENROLMENT FEE REBATE (IN35809-126004) - …": what follows REBATE is SAP's own note
+      const m = /^(.+?) REBATE\b/.exec(t); i = m ? find(m[1]) : -1; if (i < 0 || item.amt > 0) return raw();
+      const n = FEES[i][2] + ' credit'; return { long: n[0].toUpperCase() + n.slice(1), short: n, rank: 80 + i, known: true };
+    }
+    const family = /\bFAMILY SCHEME\b/.test(t); t = clean(t.replace(/\bFAMILY SCHEME\b/, ' '));
+    const cut = /^(\d+)% (?:(DISC|SCHOLARSHIP) )?(.+)$/.exec(t);
+    if (cut) { i = find(cut[3]); if (i < 0 || item.amt > 0 || (!cut[2] && !family)) return raw(); const n = cut[1] + '% ' + (cut[2] === 'SCHOLARSHIP' ? 'scholarship' : family ? 'sibling discount' : 'discount') + ' on ' + FEES[i][2]; return { long: n, short: n, rank: i + 0.5, known: true }; }
+    const w = /^WAIVER OF (.+?)( SCHOLARSHIP)?$/.exec(t) || /^(.+) WAIVED$/.exec(t);
+    if (w) { i = find(w[1]); if (i < 0 || item.amt > 0) return raw(); return { long: FEES[i][1].replace(/ \(.*\)$/, '') + ' waived', short: FEES[i][2] + ' waived', rank: i + 0.6, known: true }; }
+    i = find(t); if (i < 0 || family || item.amt < 0) return raw();
+    return { long: FEES[i][1], short: FEES[i][2], rank: i, known: true };
+  }
+
+  // SAP waives a fee one instalment at a time. “Tuition waived” would then read as all of it, so a waiver smaller than its fee is named “Part of”.
+  function namePartWaivers(items) {
+    const fee = (x) => Math.floor(x.fee.rank), part = (x) => x.fee.known && x.fee.rank < 80 && / waived$/.test(x.fee.short) && items.filter(y => y.fee.known && fee(y) === fee(x)).reduce((a, y) => a + y.amt, 0) !== 0;
+    items.filter(part).forEach(x => { const l = x.fee.long; x.fee = Object.assign({}, x.fee, { long: 'Part of ' + (/^(English|Fee P|Parent)/.test(l) ? l : l[0].toLowerCase() + l.slice(1)), short: 'part of ' + x.fee.short }); });
+  }
+
+  // ---------- From invoices to payments: what stops the email, what to check ----------
+  // docs: [{file, inv | error}]; opts: {student, intake, accepted:{no:true}, paid:{amt, due}, today}
+  function makePlan(docs, opts) {
+    const stop = [], check = [], waiting = []; opts = opts || {};
+    docs.filter(d => d.error).forEach(d => stop.push(d.file + ' can’t be used: ' + d.error + (/^the PDF reader/.test(d.error) ? '.' : '. Remove it, or export it again from SAP.')));
+    const invs = docs.filter(d => d.inv).map(d => d.inv);
+    if (!invs.length) return { stop, check, waiting, empty: true };
+    const seen = {}; invs.forEach(i => { if (seen[i.no] === 1) stop.push(i.no + ' is here twice. Remove one.'); seen[i.no] = (seen[i.no] || 0) + 1; });
+    const isWait = (i) => /^WAITING/.test(i.adm); const real = invs.filter(i => !isWait(i)); const main = real[0] || invs[0];
+    const other = (real.length ? real : invs).find(i => i.adm !== main.adm || !sameStudent(i.student, main.student));
+    if (other) stop.push('These invoices are for two students: ' + main.student + ' (' + main.adm + ') and ' + other.student + ' (' + other.adm + '). Make one email for each.');
+    if (real.length) invs.filter(isWait).forEach(i => { waiting.push(i); if (!(opts.accepted || {})[i.no]) stop.push(i.no + ' is under “' + i.adm + '” (' + i.student + '), not ' + main.adm + '. Tick it below if it belongs to this student, or remove it.'); });
+    if (opts.student && !sameStudent(main.student, opts.student)) stop.push('The invoices are for ' + main.student + ', but this AIMS page is ' + opts.student + '. Open the right student, or remove these PDFs.');
+    if (!opts.student) check.push('This student wasn’t checked against AIMS. Check the name and the address yourself.');
+    // Fee lines
+    const unknown = []; invs.forEach(i => i.items.forEach(x => { x.fee = feeName(x, i.cn); if (!x.fee.known && !unknown.includes(x.fee.long)) unknown.push(x.fee.long); }));
+    namePartWaivers(invs.flatMap(i => i.items));
+    unknown.forEach(u => check.push('“' + u + '” is shown in SAP’s words, because this tool doesn’t know that fee.'));
+    // Year and grade, taken from the charges (a credit note may name last year)
+    const count = (re, from) => { const n = {}; let m; const s = from.map(i => i.items.map(x => x.text).join(' ')).join(' '); while ((m = re.exec(s))) { const k = m[1].toUpperCase() + (m[2] ? '/' + m[2] : ''); n[k] = (n[k] || 0) + 1; } return Object.keys(n).sort((a, b) => n[b] - n[a]); };
+    const charges = invs.some(i => !i.cn) ? invs.filter(i => !i.cn) : invs;
+    const years = count(YEAR, charges.map(i => ({ items: i.items.map(x => ({ text: x.text.replace(DATE, ' ') })) }))).filter(y => (Number(y.slice(0, 2)) + 1) % 100 === Number(y.slice(3))), grades = count(/\((G ?\d{1,2}|K ?\d)\)/gi, charges).map(g => g.replace(' ', ''));
+    const ay = years[0] ? '20' + years[0] : '', grade = grades[0] || '';
+    if (years.length > 1) check.push('The invoices name more than one school year (' + years.map(y => '20' + y).join(', ') + '). The email says ' + ay + '.');
+    if (grades.length > 1) check.push('The invoices name more than one grade (' + grades.join(', ') + '). The email says ' + grade + '.');
+    if (!ay || !grade) check.push('The invoices don’t say the ' + (!ay && !grade ? 'school year or grade' : !ay ? 'school year' : 'grade') + ', so the email leaves it out.');
+    const ig = /-(G\d{1,2}|K\d)\b/i.exec(opts.intake || ''), iy = /AY(\d\d)-(\d\d)/i.exec(opts.intake || '');
+    if (ig && grade && ig[1].toUpperCase() !== grade) check.push('The invoices say ' + grade + ', but AIMS says ' + ig[1].toUpperCase() + '.');
+    if (iy && ay && ay !== '20' + iy[1] + '/' + iy[2]) check.push('The invoices are for ' + ay + ', but AIMS says 20' + iy[1] + '/' + iy[2] + '.');
+    // One payment per due date
+    const now = opts.today || today(); const pays = [];
+    [...new Set(invs.map(i => i.due))].sort().forEach(due => {
+      const g = invs.filter(i => i.due === due); const lines = [];
+      g.forEach(i => i.items.forEach(x => { const l = lines.find(y => y.name === x.fee.long); if (l) l.amt += x.amt; else lines.push({ name: x.fee.long, amt: x.amt, rank: x.fee.rank }); }));
+      const ebs = g.filter(i => i.eb).map(i => i.eb); let eb = null;
+      if (ebs.length > 1 && ebs.some(e => e.by !== ebs[0].by || e.pct !== ebs[0].pct)) stop.push('The payment due ' + longDate(due) + ' has two different early-bird offers. Send this one by hand.');
+      else if (ebs.length) { eb = { by: ebs[0].by, pct: ebs[0].pct, off: ebs.reduce((a, e) => a + e.off, 0) }; if (eb.by < now) { check.push('The early-bird date (' + longDate(eb.by) + ') has passed, so the email leaves the discount out.'); eb = null; } }
+      const p = { due, total: g.reduce((a, i) => a + i.total, 0), lines: lines.sort((a, b) => a.rank - b.rank), eb, credit: g.filter(i => i.cn).reduce((a, i) => a + i.total, 0) };
+      const paid = opts.paid && opts.paid.amt > 0 && opts.paid.due === due ? opts.paid.amt : 0;
+      if (paid) { p.paid = paid; check.push(money(paid) + ' already paid is taken off the payment due ' + longDate(due) + '.'); p.lines.push({ name: 'Already paid', amt: -paid, rank: 99 }); p.total -= paid; if (p.total <= 0) stop.push('“Already paid” is as much as the whole payment due ' + longDate(due) + '.'); }
+      if (p.total < 0 && !paid) stop.push('The payment due ' + longDate(due) + ' comes to ' + money(p.total) + '. A credit can’t be bigger than its payment here, so send this one by hand.');
+      if (p.eb && p.total - p.eb.off <= 0 && p.total > 0) stop.push('The early-bird discount is as much as the payment due ' + longDate(due) + '.');
+      if (p.total !== 0 || paid) { if (due < now) check.push('The payment due ' + longDate(due) + ' is already past its date.'); else if (due === now) check.push('The payment due ' + longDate(due) + ' is due today. If the family should have longer, change the date in SAP and export it again.'); pays.push(p); }
+      else if (p.credit) check.push('The credit note cancels everything due ' + longDate(due) + ', so that isn’t shown as a payment.');
+    });
+    if (!pays.length) stop.push('These invoices come to zero, so there is nothing to ask the family to pay.');
+    const half = (n) => invs.filter(i => !i.cn).flatMap(i => i.items).filter(x => x.amt > 0 && x.fee.short === 'tuition' && x.fee.known && new RegExp(n + ' INSTALMENT', 'i').test(x.text)).map(x => { YEAR.lastIndex = 0; const m = YEAR.exec(x.text); return m ? m[1] : ''; });
+    const fullYear = half('1ST').some(y => half('2ND').includes(y));
+    const nonRef = []; invs.forEach(i => { if (!i.cn) i.items.forEach(x => { if (/NON-REFUNDABLE/i.test(x.text) && x.amt > 0 && !nonRef.some(n => n.s === x.fee.short)) nonRef.push({ s: x.fee.short, r: x.fee.rank }); }); });
+    return { stop, check, waiting, ay, grade, pays, invs: invs.slice().sort((a, b) => (a.cn - b.cn) || (a.no < b.no ? -1 : 1)), student: main.student, adm: main.adm,
+      nonRef: nonRef.sort((a, b) => a.r - b.r).map(n => n.s), fullYear, paid: pays.some(p => p.paid) };
+  }
+
+  // ---------- The approved email ----------
+  const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const gradeWords = (g) => g ? (g[0] === 'K' ? 'Kindergarten ' : 'Grade ') + g.slice(1) : '';
+  const GAP = '<tr><td height="14" style="height:14px;font-size:0;line-height:0">&nbsp;</td></tr>';
+  const CARD = '<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #ead9e0;border-radius:20px;padding:24px 22px">';
+  const H2 = (t) => '<p style="margin:0 0 16px 0;font-size:19px;line-height:1.2;font-weight:700;color:#700830">' + t + '</p>';
+  const cal = (label, name, date) => '<a href="https://calendar.google.com/calendar/render?action=TEMPLATE&amp;text=' + encodeURIComponent('ISS school fees: ' + name) + '&amp;dates=' + calendar(date) + '" style="color:#700830;font-weight:600" target="_blank">' + label + '</a>';
+  const subjectOf = (plan, f) => { const p = plan.pays[0]; return f.child + '’s fees' + (plan.ay ? ' for ' + plan.ay : '') + ': ' + money(p.total) + ' due ' + dayMonth(p.due); };
+  function step(n, last, title, body) {
+    return '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td width="42" valign="top" style="padding-top:1px"><table cellpadding="0" cellspacing="0" border="0"><tbody><tr><td width="28" height="28" align="center" valign="middle" bgcolor="#700830" style="background-color:#700830;width:28px;height:28px;border-radius:14px;color:#ffffff;font-size:14px;font-weight:700;line-height:28px;text-align:center">' + n + '</td></tr></tbody></table></td>'
+      + '<td valign="top" style="padding-bottom:' + (last ? '0' : '22px') + '"><p style="margin:3px 0 6px 0;font-size:16px;font-weight:700;color:#262626">' + title + '</p>' + body + '</td></tr></tbody></table>';
+  }
+  function payCard(p, i, cls) {
+    return '<td ' + cls + '><p style="margin:0 0 6px 0;font-size:13px;color:#6b6b6b">Payment ' + (i + 1) + (i ? '' : '&nbsp; <span style="background-color:#700830;color:#ffffff;font-size:10px;font-weight:700;letter-spacing:0.1em;padding:2px 7px;border-radius:999px">NEXT</span>') + '</p>'
+      + '<p style="margin:0;font-size:24px;line-height:1.15;font-weight:700;color:' + (i ? '#262626' : '#700830') + '">' + money(p.total) + '</p><p style="margin:4px 0 0 0;font-size:14px;color:#182830">due <b>' + longDate(p.due) + '</b></p>'
+      + (p.eb ? '<p style="margin:8px 0 0 0;font-size:13px;line-height:1.5;color:#a33f00;font-weight:700">or ' + money(p.total - p.eb.off) + ' if paid by ' + dayMonth(p.eb.by) + ', saving ' + money(p.eb.off) + '</p>' : '') + '</td>';
+  }
+  // f: {greeting, child, returning, name, email, phone}
+  function render(plan, f) {
+    const P = plan.pays, n = P.length, steps = NUM[n + 1] || String(n + 1), g = gradeWords(plan.grade), child = esc(f.child);
+    const full = P.reduce((a, p) => a + p.total, 0), off = P.reduce((a, p) => a + (p.eb ? p.eb.off : 0), 0);
+    let cards = '';
+    for (let i = 0; i < n; i += 2) {
+      const line = i ? 'border-top:1px solid #ead9e0;' : '';
+      cards += '<tr>' + (i + 1 < n ? payCard(P[i], i, 'width="50%" valign="top" style="' + line + 'padding:14px 10px 14px 0"') + payCard(P[i + 1], i + 1, 'width="50%" valign="top" style="' + line + 'padding:14px 0 14px 10px;border-left:1px solid #ead9e0"')
+        : payCard(P[i], i, 'colspan="2" valign="top" style="' + line + 'padding:14px 0"')) + '</tr>';
+    }
+    const list = P.map((p, i) => step(i + 2, i === n - 1, 'Pay ' + money(p.total) + ' by ' + dayMonth(p.due),
+      (p.eb ? '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px 0"><tbody><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:2px solid #fa6308;border-radius:12px;padding:12px 14px"><p style="margin:0 0 2px 0;font-size:12px;letter-spacing:0.1em;font-weight:700;color:#a33f00">EARLY-BIRD DISCOUNT</p><p style="margin:0;font-size:15px;line-height:1.5;color:#262626"><b>Pay ' + money(p.total - p.eb.off) + ' by ' + dayMonth(p.eb.by) + ' and save ' + money(p.eb.off) + '</b>, ' + esc(p.eb.pct) + '% off tuition.</p><p style="margin:6px 0 0 0;font-size:13px">' + cal('Add the early-bird date to my calendar', 'payment ' + (i + 1) + ' (early-bird)', p.eb.by) + '</p></td></tr></tbody></table>' : '')
+      + '<p style="margin:0;font-size:13px;line-height:1.8;color:#555555">' + p.lines.map(l => esc(l.name) + ': ' + (l.amt === 0 ? 'S$0.00' : money(l.amt))).join('<br>') + '</p>'
+      + '<p style="margin:8px 0 0 0;font-size:13px">' + cal('Add to my calendar', 'payment ' + (i + 1), p.due) + '</p>')).join('');
+    const note = (t) => '<p style="margin:0 0 10px 0;font-size:14px;line-height:1.6;color:#262626">' + t + '</p>';
+    const credits = P.map((p, i) => p.credit < 0 ? note('<b>Credit note.</b> Your credit of ' + money(-p.credit) + ' is already taken off Payment ' + (i + 1) + '. It can only be used for that payment and can’t be refunded.') : '').join('');
+    const later = P.map((p, i) => p.eb ? 'Payment ' + (i + 1) + ' is ' + money(p.total - p.eb.off) + ' until ' + dayMonth(p.eb.by) + ', and ' + money(p.total) + ' after that.' : (i ? 'Payment ' + (i + 1) + ' is ' + money(p.total) + '.' : '')).filter(Boolean).join(' ');
+    const invs = plan.invs.map(v => { const s = [...new Set(v.items.map(x => x.fee.short))].join(', '); return '<b style="color:#262626">' + v.no + '</b>&nbsp; ' + esc(s.charAt(0).toUpperCase() + s.slice(1)) + ', ' + money(v.total); }).join('<br>');
+    const box = (a, b) => '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:' + a + '">' + b + '</td></tr></tbody></table>';
+    const space = '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td height="12" style="height:12px;font-size:0;line-height:0">&nbsp;</td></tr></tbody></table>';
+    const LAB = 'width="170" valign="top" style="width:170px;box-sizing:border-box;padding:14px 20px 14px 0;', LAB2 = 'font-size:11px;letter-spacing:0.08em;font-weight:700;color:#6b6b6b;line-height:22px"';
+    return '<div dir="ltr"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#faf7f5" style="background-color:#faf7f5"><tbody><tr><td align="center" style="padding:20px 8px"><table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#262626"><tbody>'
+      + '<tr><td style="padding:4px 8px 16px 8px"><img src="https://www.iss.edu.sg/wp-content/uploads/2024/07/iss-logo.png" width="170" height="80" alt="ISS International School, Singapore Campus" style="display:block;width:170px;height:80px;border:0"></td></tr>'
+      + CARD + '<p style="margin:0 0 10px 0;font-size:12px;letter-spacing:0.1em;font-weight:600;color:#6b6b6b">' + (plan.ay ? 'AY' + plan.ay + ' ' : '') + 'SCHOOL FEES' + (g ? '&nbsp; |&nbsp; ' + g.toUpperCase() : '') + '</p>'
+      + '<p style="margin:0 0 12px 0;font-size:24px;line-height:1.25;font-weight:700;color:#700830">' + child + '’s fees' + (plan.ay ? ' for ' + plan.ay : '') + ', in ' + steps + ' simple steps</p>'
+      + '<p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#262626">Dear ' + esc(f.greeting) + ', we are delighted that ' + child + (f.returning ? ' is continuing with us' : ' is joining us') + (g ? ' in ' + g : '') + (plan.ay ? ' for the ' + plan.ay + ' academic year' : '') + '.</p>'
+      + '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid #700830"><tbody>' + cards + '</tbody></table>'
+      + ('<p style="margin:16px 0 0 0;font-size:13px;color:#6b6b6b">' + (plan.paid ? 'Still to pay' : plan.fullYear ? 'Total for the year' : 'Total of these invoices') + ': ' + money(full) + (off ? '&nbsp; (or ' + money(full - off) + ' with the early-bird saving)' : '') + '</p>') + '</td></tr>' + GAP
+      + CARD + H2(steps.charAt(0).toUpperCase() + steps.slice(1) + ' steps')
+      + step(1, false, 'Sign your e-contract', '<p style="margin:0;font-size:14px;line-height:1.6">We can only accept fees once it is signed. Did not receive it? <a href="mailto:admissions@iss.edu.sg?subject=E-contract%20request" style="color:#700830;font-weight:600" target="_blank">Ask our Admissions Team</a>.</p>')
+      + list + '<p style="margin:16px 0 0 0;font-size:12px;color:#6b6b6b">All amounts include 9% GST where it applies.</p></td></tr>' + GAP
+      + CARD + H2('Please note before you pay') + note('<b>Fees are payable for the full year.</b> The year’s fees are due in full on enrolment, even if a student leaves during the year.')
+      + (plan.nonRef.length ? note('<b>Some fees are non-refundable:</b> ' + esc(joinAnd(plan.nonRef)) + '.') : '') + credits
+      + note('<b>Late payment.</b> Interest of 8% per month applies to payments received after the due date, as set out on the invoices.')
+      + '<p style="margin:0;font-size:14px;line-height:1.6;color:#262626"><b>Already paid?</b> Thank you. You only need to complete the steps still outstanding.</p></td></tr>' + GAP
+      + CARD + H2('How to pay') + '<p style="margin:0 0 10px 0;font-size:14px;line-height:1.6">Please quote this reference with every payment:</p>'
+      + '<table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0"><tbody><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px dashed #c9a3b2;border-radius:10px;padding:10px 16px;font-family:&#39;Courier New&#39;,Courier,monospace;font-size:17px;font-weight:700;letter-spacing:0.04em;color:#182830">' + esc(plan.adm + ' ' + plan.student.toUpperCase()) + '</td></tr></tbody></table>'
+      + box('2px solid #700830;border-radius:14px;padding:16px', '<p style="margin:0 0 2px 0;font-size:11px;letter-spacing:0.1em;font-weight:700;color:#700830">RECOMMENDED&nbsp; |&nbsp; INSTANT, FROM A SINGAPORE BANK</p><p style="margin:0 0 14px 0;font-size:17px;font-weight:700;color:#262626">PayNow</p><p style="margin:0;font-size:13px;line-height:1.6">In your banking app, choose PayNow, then UEN. Pay to UEN <b>201316975E</b> and enter the reference above.' + (later ? ' ' + later : '') + '</p>') + space
+      + box('1px solid #ead9e0;border-radius:14px;padding:14px 16px', '<p style="margin:0 0 4px 0;font-size:15px;font-weight:700;color:#262626">Credit card</p><p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:#555555">Through our partner CardUp. Any CardUp fee is shown before you confirm.</p><table cellpadding="0" cellspacing="0" border="0"><tbody><tr><td style="border:2px solid #700830;border-radius:999px"><a href="https://www.cardup.co/personal/discover/make/iss" style="display:inline-block;padding:8px 18px;font-size:13px;font-weight:700;color:#700830;text-decoration:none" target="_blank">Pay by card with CardUp</a></td></tr></tbody></table>') + space
+      + box('1px solid #ead9e0;border-radius:14px;padding:14px 16px', '<p style="margin:0 0 8px 0;font-size:15px;font-weight:700;color:#262626">Bank transfer, including from overseas</p><p style="margin:0;font-size:13px;line-height:1.8;color:#555555">Account name: <span style="color:#262626">ISS International School Pte. Ltd.</span><br>Bank: <span style="color:#262626">DBS Bank</span><br>Account number: <span style="color:#262626">003-922508-3</span><br>Bank code: <span style="color:#262626">7171</span>&nbsp; |&nbsp; Branch code: <span style="color:#262626">003</span><br>SWIFT: <span style="color:#262626">DBSSSGSG</span></p>') + '</td></tr>' + GAP
+      + '<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #ead9e0;border-radius:20px;padding:20px 22px"><p style="margin:0 0 10px 0;font-size:11px;letter-spacing:0.1em;font-weight:700;color:#6b6b6b">YOUR INVOICES (ATTACHED)</p><p style="margin:0;font-size:13px;line-height:1.9;color:#555555">' + invs + '</p>'
+      + '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;border-top:2px solid #700830"><tbody><tr><td style="padding:16px 0 4px 0"><p style="margin:0;font-size:17px;font-weight:700;color:#700830">Questions?</p><p style="margin:2px 0 0 0;font-size:14px;line-height:1.6;color:#555555">Reply to this email, or contact the right team directly.</p></td></tr></tbody></table>'
+      + '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody>' + (f.name || f.email || f.phone ? '<tr><td ' + LAB + 'border-bottom:1px solid #ead9e0;' + LAB2 + '>FEES AND PAYMENTS</td><td valign="top" style="padding:14px 0;border-bottom:1px solid #ead9e0;font-size:14px;line-height:22px;color:#262626">'
+        + [f.name ? '<b>Finance, ' + esc(f.name) + '</b>' : '<b>Finance</b>', f.email ? '<a href="mailto:' + esc(f.email) + '" style="color:#700830;text-decoration:none;font-weight:600" target="_blank">' + esc(f.email) + '</a>' : '', f.phone ? '<span style="color:#700830;font-weight:600">' + esc(f.phone) + '</span>' : ''].filter(Boolean).join('<br>') + '</td></tr>' : '')
+      + '<tr><td ' + LAB + LAB2 + '>E-CONTRACT AND JOINING ISS</td><td valign="top" style="padding:14px 0;font-size:14px;line-height:22px;color:#262626"><b>Admissions Team</b><br><a href="mailto:admissions@iss.edu.sg" style="color:#700830;text-decoration:none;font-weight:600" target="_blank">admissions@iss.edu.sg</a></td></tr></tbody></table></td></tr>' + GAP
+      + '<tr><td style="padding:4px 12px 8px 12px;font-size:11px;line-height:1.6;color:#6b6b6b"><p style="margin:0 0 2px 0;font-weight:700;font-style:italic;color:#700830">Educating to Make a Difference</p><p style="margin:0">ISS International School, 21 Preston Road, Singapore 109355&nbsp; |&nbsp; <a href="tel:+6564754188" style="color:#6b6b6b" target="_blank">+65 6475 4188</a></p></td></tr></tbody></table></td></tr></tbody></table></div>';
+  }
+  function plainText(html) {
+    const d = new DOMParser().parseFromString(html.replace(/<br>/g, '\n').replace(/<\/(p|tr|table)>/g, '\n</$1>'), 'text/html');
+    return (d.body.textContent || '').replace(/\u00a0/g, ' ').split('\n').map(clean).filter((l, i, a) => l || a[i - 1]).join('\n').trim();
+  }
+  if (typeof module === 'object' && module && module.exports) { module.exports = { parseInvoice, makePlan, render, subjectOf, sameStudent, money }; return; }
+
+  // ---------- The page: an application record or a student profile, on a host switched on above ----------
+  const IS_APP = /\/frmAppACA\.aspx$/i.test(location.pathname), IS_STU = /\/frmCustProfile\.aspx$/i.test(location.pathname);
+  if (!Object.prototype.hasOwnProperty.call(INVOICE_HOSTS, location.hostname) || !INVOICE_HOSTS[location.hostname] || !/^\/aimsweb\//i.test(location.pathname) || window.top !== window.self || !(IS_APP || IS_STU)) return;
+  const begin = () => { try { invoicePage(); } catch (e) { console.warn('ISS invoice email: could not start', e); } };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', begin, { once: true }); else begin();
+
+  function invoicePage() {
+  if (document.getElementById('iss-invoice')) return;
+  const q = (s) => document.querySelector(s), field = (id) => q('[id$="' + (IS_APP ? '_CtrlAppACA1_' : '_ContentPlaceHolder1_') + id + '"]'), valOf = (e) => e ? clean(e.value) : '';
+  if (!field('txtFullname')) return;
+
+  const h = (tag, at, ...kids) => { const e = document.createElement(tag); Object.keys(at || {}).forEach(k => { const v = at[k]; if (v == null || v === false) return; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }); e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
+  const ME = 'iss-invoice-sender', TEST = location.hostname === 'isstest.aimsapp.com'; let me = {}; try { me = JSON.parse(localStorage.getItem(ME) || '{}') || {}; } catch (e) { me = {}; }
+  const st = { docs: [], accepted: {}, busy: 0, plan: null, html: '', family: 'none', preferred: '', paidDue: '', adm: '', aims: {}, wait: null, result: null, went: null, again: false, wrong: null, draft: '', last: {} };
+  const host = h('div', { id: 'iss-invoice' }); const root = host.attachShadow({ mode: 'open' });
+  const CSS = ':host{all:initial}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit}.open{display:var(--iss-inv-open,block);position:fixed;right:24px;bottom:24px;z-index:2147483000;background:#8B1B3F;color:#fff;border:0;border-radius:999px;padding:12px 22px;font:600 14px/20px Montserrat,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(35,55,70,.28);cursor:pointer}.open:hover,.go:hover:enabled{background:#721634}'
+    + 'dialog{overscroll-behavior:contain;width:min(1240px,calc(100vw - 48px));height:min(900px,calc(100vh - 48px));max-width:none;max-height:none;padding:0;border:0;border-radius:16px;background:#fff;color:#262626;font:400 14px/20px Montserrat,"Segoe UI",sans-serif;overflow:hidden}dialog[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(380px,440px) minmax(0,1fr)}dialog::backdrop{background:rgba(35,55,70,.45)}'
+    + 'header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:16px 24px;border-bottom:1px solid #e9e2e5}h2{margin:0;font-size:20px;line-height:28px;color:#8B1B3F}header p{margin:0;color:#6b6b6b;flex:1}.form{overflow:auto;padding:20px 24px;border-right:1px solid #e9e2e5}.view{background:#faf7f5;overflow:hidden;display:grid}iframe{width:100%;height:100%;border:0}.none{align-self:center;justify-self:center;max-width:320px;text-align:center;color:#6b6b6b;padding:24px}'
+    + 'footer{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:20px;padding:14px 24px;border-top:1px solid #e9e2e5}footer p{margin:0;flex:1;color:#233746}h3{margin:24px 0 10px;font-size:15px;line-height:22px;color:#233746}h3:first-child,[hidden]+h3:nth-child(2){margin-top:0}.drop{display:block;border:1.5px dashed #cdbfc6;border-radius:12px;padding:18px;text-align:center;cursor:pointer;background:#faf7f5}.drop.over,.drop:focus-within{border-color:#8B1B3F;background:#f7edf1}.drop b{color:#8B1B3F;text-decoration:underline}.drop input{position:absolute;width:1px;height:1px;opacity:0}.drop span{display:block;color:#6b6b6b;font-size:13px}'
+    + 'ul{list-style:none;margin:10px 0 0;padding:0}.docs li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid #f0eaec;font-variant-numeric:tabular-nums}.docs .n{font-weight:600}.docs .d{flex:1;color:#6b6b6b;font-size:13px}.link{border:0;background:none;padding:4px 0;color:#8B1B3F;font-weight:600;text-decoration:underline;cursor:pointer}.link:disabled{color:#a39ba0;text-decoration:none;cursor:default}'
+    + '.box{border-radius:10px;padding:12px 14px;margin-top:14px}.box p,.box li{margin:0;padding:3px 0}.box ul{margin:4px 0 0}.stop{background:#fdecec;color:#8a1c1c}.look{background:#fef0e5;color:#7a3e00}.box b{font-weight:700}label.f{display:block;margin-top:12px;font-weight:600;font-size:13px;color:#233746}label.f input,label.f select{display:block;width:100%;height:40px;margin-top:4px;padding:0 12px;border:1px solid #cdbfc6;border-radius:8px;background:#fff;font-weight:400;font-size:14px;color:#262626}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.tick{display:flex;gap:8px;align-items:flex-start;margin-top:8px}.tick input{width:16px;height:16px;margin:2px 0 0;accent-color:#8B1B3F}'
+    + '.gm{display:inline-flex;margin-right:8px;padding:3px;background:#fff;border-radius:4px;vertical-align:middle}.gm svg{width:18px;height:14px}'
+    + '.second{border:1.5px solid #8B1B3F;border-radius:999px;background:#fff;color:#8B1B3F;font-weight:600;padding:9.5px 20px;cursor:pointer;white-space:nowrap}.second:hover:enabled{background:#f7edf1}.second:disabled{border-color:#e9e2e5;background:#faf7f5;color:#6b6b6b;cursor:default}.from{margin:0;padding:12px 14px;border:1px solid #e9e2e5;border-radius:10px;background:#faf7f5}.from .l{display:block;font-weight:600;font-size:13px;color:#233746}.from .row{display:flex;align-items:center;gap:12px;margin-top:4px}.from .a{flex:1;overflow-wrap:anywhere}.from p{margin:8px 0 0}.done{margin-top:0}.done:not(.stop){background:#e9f4ec;color:#1d4d2b}.done a{color:inherit;font-weight:600}'
+    + '.end{grid-column:1/-1;grid-row:2/-1;position:relative;overflow:auto;display:grid;place-items:center;padding:24px;background:#faf7f5}.end .card{position:relative;width:min(520px,100%);background:#fff;border:1px solid #e9e2e5;border-radius:16px;padding:32px;text-align:center}.end h3{margin:16px 0 4px;font-size:24px;line-height:32px;color:#233746}.end h3:focus{outline:0}.end p{margin:0}.end .t{margin-top:12px;padding:10px 14px;border-radius:10px;background:#fef0e5;color:#7a3e00}.end .m{width:56px;height:56px;display:block;margin:0 auto}'
+    + '.end dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:20px 0 0;padding-top:20px;border-top:1px solid #e9e2e5;text-align:left}.end dt{color:#6b6b6b}.end dd{margin:0;overflow-wrap:anywhere}.end .acts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}.end a.go{text-decoration:none}.end a.go:hover{background:#721634}'
+    + '.confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}.confetti i{position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;opacity:0;animation:fall var(--d) var(--w) cubic-bezier(.25,.6,.6,1) 1}@keyframes fall{0%{opacity:1;transform:translate(0,0) rotate(0)}80%{opacity:1}100%{opacity:0;transform:translate(var(--x),min(860px,90vh)) rotate(var(--r))}}@media(prefers-reduced-motion:reduce){.confetti{display:none}}'
+    + '.ask{width:min(440px,calc(100vw - 48px));height:fit-content;padding:24px}.ask[open]{display:block}.ask h2{color:#233746}.ask p{margin:8px 0 20px}.ask div{display:flex;justify-content:flex-end;gap:12px}'
+    + '.go{white-space:nowrap;border:0;border-radius:999px;background:#8B1B3F;color:#fff;font-weight:600;padding:11px 22px;cursor:pointer}.go:disabled{background:#e9e2e5;color:#6b6b6b;cursor:default}:focus-visible{outline:2px solid #233746;outline-offset:2px}[hidden]{display:none!important}@media(max-width:900px){dialog[open]{grid-template:auto auto minmax(300px,1fr) auto/1fr;overflow:auto}.form{border:0}}';
+  const CC = 'meiso@iss.edu.sg, admissions@iss.edu.sg'; // Liang, 22 Dec 2026: in every new email; Finance can remove them
+  const inp = (label, at) => { const i = h('input', Object.assign({ type: 'text', autocomplete: 'off', oninput: () => { i.dataset.own = '1'; refresh(); } }, at)); return { el: h('label', { class: 'f' }, label, i), i }; };
+  const F = { to: inp('To'), cc: inp('Cc', { value: CC }), subject: inp('Subject'), greeting: inp('Greeting', { value: 'Parent(s)/Guardian' }), child: inp('Child’s name in the email'), paid: inp('Already paid (S$)', { inputmode: 'decimal', placeholder: '0.00' }),
+    name: inp('Your name', { value: me.name || '' }), email: inp('Your email', { value: me.email || '', type: 'email' }), phone: inp('Your phone', { value: me.phone || '' }) };
+  const isNew = h('select', { onchange: () => refresh() }, h('option', { value: 'new' }, 'New to ISS'), h('option', { value: 'old' }, 'Returning'));
+  const takeOff = h('select', { onchange: () => { if (takeOff.value) st.paidDue = takeOff.value; refresh(); } });
+  const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Invoice PDFs', onchange: () => { const l = Array.from(file.files); file.value = ''; add(l); } });
+  const drop = h('label', { class: 'drop' }, file, h('b', {}, 'Choose the invoice PDFs'), ' or drop them here', h('span', {}, 'All of this student’s invoices and credit notes'));
+  const docs = h('ul', { class: 'docs' }), count = h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }), stop = h('div', { class: 'box stop', role: 'alert', hidden: true }), waits = h('div', {}), look = h('div', { class: 'box look', hidden: true }), cc = h('div', {}), signer = h('p', { style: 'margin:4px 0 0;color:#6b6b6b', hidden: true });
+  // AIMS's own rules block pictures from other sites, so the preview borrows the same logo from AIMS's header. The email keeps the web one.
+  const forPreview = (html) => { const l = document.querySelector('img[id$="ImgSystemLogoV4"]'); return l && l.src ? html.replace(/(<img src=")[^"]*("[^>]*style=")/, (m, a, b) => a + esc(l.src) + b + 'object-fit:contain;object-position:left;') : html; };
+  const view = h('div', { class: 'view' }), note = h('p', { role: 'status' }), who = h('p', {});
+  const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: () => submit('send') }, 'Send & Issue Invoice'), save = h('button', { type: 'button', class: 'second', disabled: true, onclick: () => submit('draft') }, 'Generate Draft in Gmail'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
+  const fromA = h('span', { class: 'a' }), check = h('button', { type: 'button', class: 'second', onclick: checkAccount }), fromMore = h('div', {}), from = h('div', { class: 'from', role: 'group', 'aria-label': 'From' }, h('span', { class: 'l', 'aria-hidden': 'true' }, 'From'), h('div', { class: 'row' }, fromA, check), fromMore);
+  const done = h('div', { class: 'box done', hidden: true });
+  const end = h('div', { class: 'end', hidden: true });
+  const form = h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, cc, F.cc.el,
+      h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
+      h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.'));
+  const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
+    form,
+    view, h('footer', {}, note, goTo, save, go), end);
+  const mail = h('span', { class: 'gm', 'aria-hidden': 'true' }); mail.innerHTML = GMAIL;
+  const askText = h('p', { id: 'ask-t' }), keep = h('button', { type: 'button', class: 'second', autofocus: true, onclick: () => ask.close() }, 'Keep working');
+  const ask = h('dialog', { class: 'ask', role: 'alertdialog', 'aria-labelledby': 'ask-h', 'aria-describedby': 'ask-t' }, h('h2', { id: 'ask-h' }, 'Close and clear everything?'), askText, h('div', {}, keep, h('button', { type: 'button', class: 'go', onclick: clearAndClose }, 'Clear and close')));
+  root.append(h('style', {}, CSS), h('button', { type: 'button', class: 'open', onclick: openPanel }, mail, TITLE), dlg, ask); document.body.append(host);
+  window.__issInvoiceOpen = openPanel; // the restyle's button calls it
+
+  // ---------- Closing clears everything about this email, after asking ----------
+  let leaving = false;
+  const typed = () => st.docs.length > 0 || st.busy > 0 || !!st.wait || isNew.value !== 'new' || F.cc.i.value !== CC || [F.to, F.cc, F.subject, F.greeting, F.child, F.paid].some(x => x.i.dataset.own);
+  const isSent = () => !!st.sent && st.sent === invoices().join(); // these invoices went: nothing more to send here
+  const ended = () => !end.hidden; // sent, or the draft is in Gmail: nothing left to lose
+  function askClose() {
+    if (!typed() || ended()) return clearAndClose();
+    const n = st.docs.length;
+    askText.textContent = (st.wait && st.wait.kind !== 'check' ? 'Google is still working on this email, and closing doesn’t stop it. ' : st.went ? (st.went.sure ? 'The email you sent stays sent. ' : 'The email may have been sent, so look in your Sent folder. ') + (st.draft ? 'The draft stays in Gmail. ' : '') : st.draft ? 'The draft stays in Gmail. Nothing has been sent. ' : 'Nothing has been sent. ')
+      + (n ? 'The ' + (n === 1 ? 'invoice' : n + ' invoices') + ' you added and everything' : 'Everything') + ' you typed for this email will be cleared.';
+    if (!ask.open) ask.showModal(); keep.focus();
+  }
+  function clearAndClose() {
+    leaving = true; ask.close(); dlg.close(); leaving = false;
+    if (st.wait) { clearInterval(st.wait.timer); st.wait = null; }
+    st.run = {}; st.refs = {}; st.busy = 0; st.docs = []; st.adm = ''; st.aims = {}; st.family = 'none'; st.signer = null; st.preferred = ''; st.wrong = null; cc.replaceChildren(); startAfresh(); refresh();
+  }
+  // Chrome closes a dialog on a second Escape whatever a page says, so the key is taken here; if it is closed some other way, it asks all the same
+  dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(); } });
+  ask.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ask.close(); } });
+  dlg.addEventListener('cancel', e => { if (e.target === dlg) { e.preventDefault(); askClose(); } });
+  dlg.addEventListener('close', e => { if (e.target === dlg && !leaving && !dlg.open) { dlg.showModal(); askClose(); } });
+  window.addEventListener('beforeunload', e => { if (dlg.open && typed() && !ended()) { e.preventDefault(); e.returnValue = ''; } });
+  ['dragover', 'dragenter'].forEach(n => dlg.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
+  dlg.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
+  dlg.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(Array.from(e.dataTransfer.files || [])); });
+  function remember() { me = { name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value), from: me.from || '', key: me.key || '' }; try { localStorage.setItem(ME, JSON.stringify(me)); } catch (e) { /* private window: typed again next time */ } }
+  if (!isMail(me.from || '') || !me.key) { me.from = ''; me.key = ''; }
+  ['name', 'email', 'phone'].forEach(k => F[k].i.addEventListener('change', remember));
+
+  // ---------- What AIMS knows ----------
+  function readAims() {
+    if (IS_STU) return { student: valOf(field('txtFullname')), app: '', urid: valOf(field('txtURID')), intake: '', signerId: '', signer: '' };
+    const s = field('cboPURID'), o = s && s.selectedIndex >= 0 ? s.options[s.selectedIndex] : null, intake = q('[id$="_ASPxPageTabMain_lblIntakeID"]');
+    return { student: valOf(field('txtFullname')), app: valOf(field('txtAppID')), urid: valOf(field('txtURID')), intake: intake ? clean(intake.textContent) : '', signerId: o && /^URID?\d+$/i.test(o.value) ? o.value : '', signer: o && o.value && !/^-/.test(o.text) ? clean(o.text) : '' };
+  }
+  async function getPage(url) {
+    const r = await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(15000) }); if (!r.ok) return null;
+    return new DOMParser().parseFromString(await r.text(), 'text/html');
+  }
+  // The student profile doesn't say who signs: its newest application that isn't cancelled does. Read only.
+  async function readSigner() {
+    const g = q('table[id$="GVResultApp_DXMainTable"]'), hd = q('tr[id*="GVResultApp_DXHeadersRow"]'); if (!g || !hd) return null;
+    const cols = Array.from(hd.cells).map(c => clean(c.textContent)), at = (n) => cols.findIndex(c => c.toLowerCase() === n); const id = at('app id'), dt = at('app date'), stt = at('appstatus'), apr = at('approvalstatus'); if (id < 0 || dt < 0) return null;
+    const key = (t) => { const m = /(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/.exec(t); return m ? m[3] + m[2].padStart(2, '0') + m[1].padStart(2, '0') : ''; };
+    const app = Array.from(g.querySelectorAll('tr[id*="DXDataRow"]')).map(tr => ({ id: clean(tr.cells[id].textContent), key: key(tr.cells[dt].textContent), off: [stt, apr].some(k => k >= 0 && /cancel|reject|withdr|closed/i.test(tr.cells[k].textContent)) }))
+      .filter(x => /^APP\d+$/i.test(x.id) && !x.off).sort((x, y) => y.key.localeCompare(x.key) || y.id.localeCompare(x.id))[0];
+    if (!app) return null;
+    const d = await getPage(APPLICATION + encodeURIComponent(app.id)), s = d && d.querySelector('[id$="_CtrlAppACA1_cboPURID"]'), o = s && s.options[s.selectedIndex];
+    const it = d && d.querySelector('[id$="_ASPxPageTabMain_lblIntakeID"]');
+    return { app: app.id, intake: it ? clean(it.textContent) : '', signerId: o && /^URID?\d+$/i.test(o.value) ? o.value : '', signer: o && o.value && !/^-/.test(o.text) ? clean(o.text) : '' };
+  }
+  async function readFamily(a) {
+    if (!/^URID?\d+$/i.test(a.urid)) return null;
+    const d = IS_STU ? document : await getPage(PROFILE + encodeURIComponent(a.urid)); if (!d) return null;
+    const t = d.querySelector('table[id$="GVResultUserFamLnk_DXMainTable"]'), hd = d.querySelector('tr[id*="GVResultUserFamLnk_DXHeadersRow"]');
+    const pref = d.querySelector('[id$="_txtPrefName"]'); const out = { preferred: pref ? clean(pref.value) : '', rows: null };
+    if (!t || !hd) return out;
+    const cols = Array.from(hd.cells).map(c => clean(c.textContent)), at = (re) => cols.findIndex(c => re.test(c));
+    const ix = { id: at(/^ID$/i), name: at(/^Full Name$/i), rel: at(/^Relationship$/i), mail: at(/^E-?Mail$/i) }; if (ix.name < 0 || ix.mail < 0) return out;
+    out.rows = Array.from(t.querySelectorAll('tr[id*="DXDataRow"]')).map(tr => { const g = (k) => ix[k] >= 0 && tr.cells[ix[k]] ? clean(tr.cells[ix[k]].textContent) : ''; return { id: g('id'), name: g('name'), rel: g('rel'), mail: g('mail') }; }).filter(x => x.name);
+    return out;
+  }
+  // Everything that belongs to one family's email. Called whenever the AIMS student, the signer or the invoices' student changes.
+  function startAfresh() {
+    [F.to, F.cc, F.subject, F.child, F.paid, F.greeting].forEach(x => { x.i.value = ''; delete x.i.dataset.own; delete x.i.dataset.aims; });
+    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.result = null; st.again = false; st.draft = ''; st.sent = ''; st.went = null;
+    if (st.family === 'ok') F.to.i.value = st.signer.mail;
+    if (st.preferred) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
+  }
+  const syncTicks = () => { const l = mails(F.cc.i.value).map(m => m.toLowerCase()); cc.querySelectorAll('input').forEach(b => { b.checked = l.includes(b.dataset.mail); }); };
+  async function openPanel() {
+    if (dlg.open) return;
+    const a = readAims(); dlg.showModal(); // closing cleared everything, so each opening reads AIMS afresh
+    st.aims = a; who.textContent = a.student + (a.app || a.urid ? ' · ' + (a.app || a.urid) : ''); st.family = 'reading'; startAfresh(); refresh();
+    let f = null, sg = null; try { f = await readFamily(a); } catch (e) { f = null; }
+    if (IS_STU) try { sg = await readSigner(); } catch (e) { sg = null; }
+    if (st.aims !== a) return;
+    const by = sg || (IS_STU ? { signerId: '', signer: '', app: '' } : a); st.app = by.app;
+    // by ID; the student profile's own list may show another kind of ID, so then by name, if exactly one person has it
+    const rows = f && f.rows, named = rows ? rows.filter(r => by.signer && sameStudent(r.name, by.signer)) : [], s = rows && (by.signerId && rows.find(r => r.id.toUpperCase() === by.signerId.toUpperCase()) || (rows.some(r => /^URID/i.test(r.id)) && by.signerId ? null : named.length === 1 ? named[0] : null)) || null;
+    st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
+    if (st.family === 'ok' && !F.to.i.dataset.own) F.to.i.value = s.mail;
+    if (st.preferred && !F.child.i.dataset.own) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
+    cc.replaceChildren(...(rows || []).filter(r => r !== s && isMail(r.mail) && (!r.rel || /mother|father|parent|guardian/i.test(r.rel))).filter((r, i, l) => l.findIndex(x => x.mail.toLowerCase() === r.mail.toLowerCase()) === i && !(s && s.mail && s.mail.toLowerCase() === r.mail.toLowerCase())).map(r => {
+      const b = h('input', { type: 'checkbox', 'data-mail': r.mail.toLowerCase(), onchange: () => { const l = mails(F.cc.i.value).filter(m => m.toLowerCase() !== r.mail.toLowerCase()); if (b.checked) l.push(r.mail); F.cc.i.value = l.join(', '); refresh(); } });
+      return h('label', { class: 'tick' }, b, h('span', {}, 'Add ' + r.name + (r.rel ? ' (' + r.rel + ')' : '') + ' to Cc')); }));
+    refresh();
+  }
+
+  // ---------- The PDFs ----------
+  async function add(files) {
+    const run = st.run = st.run || {}; st.busy++; refresh();
+    for (const f of files) {
+      const d = { file: f.name };
+      try {
+        if (f.size > MAX_BYTES) throw new Error('it is too large');
+        const b = new Uint8Array(await f.arrayBuffer()); d.b64 = b64(b); d.size = b.length;
+        if (!window.IssPdfjs && !window.IssPdfjsLoad) throw new Error('the PDF reader didn’t load with AIMS. Reload the page and add it again'); let rows; try { rows = await pdfText(b); } catch (e) { throw new Error('it can’t be read as a PDF'); }
+        d.inv = parseInvoice(rows);
+      } catch (e) { d.error = e && e.message || 'it can’t be read'; }
+      if (st.run !== run) return; // closed and cleared meanwhile
+      st.docs.push(d);
+    }
+    st.busy--; refresh();
+  }
+  function b64(u) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+
+  // ---------- Keeping the panel true to its inputs ----------
+  const allCc = () => mails(F.cc.i.value).filter((m, i, a) => a.findIndex(x => x.toLowerCase() === m.toLowerCase()) === i);
+  const setOnce = (f, v) => { if (!f.i.dataset.own) f.i.value = v; };
+  function refresh() {
+    const paidRaw = clean(F.paid.i.value).replace(/^S?\$ ?/i, ''), paidOk = !paidRaw || /^\d[\d,]*(\.\d{1,2})?$/.test(paidRaw), paid = paidRaw && paidOk ? cents(paidRaw) : 0;
+    const real = st.docs.filter(d => d.inv && !/^WAITING/.test(d.inv.adm)), adms = [...new Set(real.map(d => d.inv.adm))];
+    if (!st.busy && ((st.adm && !st.docs.length) || (adms.length === 1 && st.adm && adms[0] !== st.adm))) { st.adm = ''; startAfresh(); return refresh(); }
+    if (adms.length === 1) st.adm = adms[0];
+    syncTicks(); signer.textContent = st.family === 'ok' && F.to.i.value.trim().toLowerCase() === st.signer.mail.toLowerCase() ? st.signer.name + ', who signs the contract in AIMS' : ''; signer.hidden = !signer.textContent;
+    const base = { student: st.aims.student, intake: st.intake, accepted: st.accepted }; let plan = makePlan(st.docs, base);
+    const pays = plan.pays || []; if (!paid) st.paidDue = ''; else if (!st.paidDue && pays.length) st.paidDue = pays[0].due;
+    const lost = !!paid && !!pays.length && !pays.some(p => p.due === st.paidDue);
+    takeOff.replaceChildren(...(lost ? [h('option', { value: '' }, 'Choose')] : []), ...pays.map((p, i) => h('option', { value: p.due }, 'Payment ' + (i + 1) + ', due ' + dayMonth(p.due)))); takeOff.value = lost ? '' : st.paidDue || (pays[0] ? pays[0].due : '');
+    if (paid && !lost) plan = makePlan(st.docs, Object.assign({ paid: { amt: paid, due: st.paidDue } }, base));
+    const stops = plan.stop.slice(), checks = plan.check.slice();
+    if (lost) stops.push('The payment that “Already paid” came off isn’t here any more. Choose where to take it off.');
+    if (!paidOk) stops.push('“Already paid” needs an amount like 500.00.');
+    if (st.docs.reduce((a, d) => a + (d.size || 0), 0) > MAX_BYTES) stops.push('These PDFs are too large together for one email.');
+    const toList = mails(F.to.i.value), ccList = allCc(), badMail = toList.concat(ccList).filter(m => !isMail(m));
+    if (st.family === 'unread') checks.push('AIMS’s family list couldn’t be read, so type the address yourself.');
+    if (st.family === 'nosigner') checks.push('AIMS doesn’t show which parent signs the contract, so type the address yourself.');
+    if (st.family === 'nomail') checks.push('AIMS has no email for ' + st.signer.name + ', who signs the contract. Type the address yourself.');
+    if (st.family === 'ok' && !toList.some(m => m.toLowerCase() === st.signer.mail.toLowerCase())) checks.push('“To” isn’t the contract signer’s address in AIMS.');
+    const ready = !plan.empty && !stops.length && !st.busy;
+    if (plan.student) setOnce({ i: F.child.i.dataset.aims ? { dataset: { own: 1 } } : F.child.i }, titleCase(plan.student));
+    const f = { greeting: clean(F.greeting.i.value) || 'Parent(s)/Guardian', child: clean(F.child.i.value) || titleCase(plan.student || ''), returning: isNew.value === 'old', name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value) };
+    if (ready) setOnce(F.subject, subjectOf(plan, f)); else if (!F.subject.i.dataset.own) F.subject.i.value = '';
+    if (ready && F.subject.i.dataset.own && !(F.subject.i.value.includes(money(plan.pays[0].total)) && F.subject.i.value.includes(dayMonth(plan.pays[0].due)))) checks.push('You typed the subject yourself. Check its amount and date.');
+    if (st.draft) checks.push('You made a draft at ' + st.draft + '. If you send from here, delete that draft in Gmail.');
+    const html = ready ? render(plan, f) : ''; st.plan = plan;
+    if (html !== st.html || !view.firstChild) { st.html = html; view.replaceChildren(html ? h('iframe', { title: 'Email preview', sandbox: '', srcdoc: '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">' + forPreview(html) }) : h('p', { class: 'none' }, st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.')); }
+    docs.replaceChildren(...st.docs.map(d => h('li', {}, h('span', { class: 'n' }, d.inv ? d.inv.no : d.file), h('span', { class: 'd' }, d.inv ? 'due ' + shortDate(d.inv.due) : 'not used'), d.inv ? h('span', {}, money(d.inv.total)) : null,
+      h('button', { type: 'button', class: 'link', 'aria-label': 'Remove ' + (d.inv ? d.inv.no : d.file), onclick: () => { st.docs = st.docs.filter(x => x !== d); if (d.inv) delete st.accepted[d.inv.no]; refresh(); } }, 'Remove'))));
+    const ok = st.docs.filter(d => d.inv).length; count.textContent = st.busy ? 'Reading the PDFs…' : ok ? ok + (ok === 1 ? ' PDF' : ' PDFs') + ' read, ' + money(st.docs.reduce((a, d) => a + (d.inv ? d.inv.total : 0), 0)) + ' in total. Is that every invoice and credit note?' : ''; count.hidden = !count.textContent;
+    const fill = (el, head, list) => { const t = list.join('\n'); if (el.dataset.t === t) return; el.dataset.t = t; el.hidden = !list.length; el.replaceChildren(...(list.length ? [h('b', {}, head), h('ul', {}, list.map(x => h('li', {}, x)))] : [])); };
+    fill(stop, 'Sort this out first', stops); fill(look, 'Please check', plan.empty ? checks.filter(c => !/wasn’t checked/.test(c)) : checks);
+    waits.replaceChildren(...plan.waiting.map(i => { const b = h('input', { type: 'checkbox', onchange: () => { st.accepted[i.no] = b.checked; refresh(); } }); b.checked = !!st.accepted[i.no]; return h('label', { class: 'tick' }, b, h('span', {}, i.no + ' (' + money(i.total) + ') belongs to this student')); }));
+    if (ready && st.result && /^(already|unsure|silent)$/.test(st.result.state) && st.result.at && st.result.inv !== invoices().join()) { st.result = null; st.again = false; } // other invoices: the web app is asked again
+    const need = [!me.from && 'your Google account', !toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean);
+    st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing || !!st.wait;
+    const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = (otherBox() || !!R && !!R.at && /^(already|unsure)$/.test(R.state)) && !st.again;
+    save.disabled = !can; go.disabled = !can || isSent() || held;
+    form.inert = !!st.wait && st.wait.kind !== 'check'; // what is on its way can't be changed meanwhile
+    showFrom(); showResult(); showEnd();
+    note.textContent = st.wait ? (st.wait.kind === 'check' ? 'Checking your Google account in the small window…' : st.wait.kind === 'send' ? 'Sending in the small window…' : 'Making the draft in the small window…')
+      : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
+      : TEST ? 'Test site: goes only to ' + me.from + ', not to the family.' : 'Goes to ' + joinAnd(toList) + (ccList.length ? ', with ' + ccList.length + ' in Cc' : '') + ', from ' + me.from + '.';
+  }
+
+  // ---------- Google: which account, sending, drafts. Everything goes through a small window that answers with a message ----------
+  const timeOf = (ms) => { const d = new Date(ms), t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'at ' : 'on ' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' at ') + t; };
+  const invoices = () => st.docs.filter(d => d.inv).map(d => d.inv.no.replace(' ', '')).sort();
+  // Google keeps its record per account: after a sending that went, or may have, another account needs the tick as well
+  const otherBox = () => !!st.went && me.from !== st.went.from;
+  function resultLine(R) {
+    if (R.state === 'other') return (st.went.sure ? 'These invoices were already sent from ' : 'An earlier try may have been sent from ') + st.went.from + '. Look in its Sent folder first.';
+    if (R.state === 'sent') return '';
+    if (R.state === 'drafted') return 'The draft is in the Gmail drafts of ' + R.from + '. ' + (!st.went ? 'Nothing was sent.' : st.went.sure ? 'You already sent these invoices, so this would be a second copy.' : 'Your earlier try to send may have gone. Look in your Sent folder before you use this draft.');
+    if (R.state === 'already') return 'Nothing was sent now. These invoices were already sent ' + timeOf(R.at) + '.';
+    if (R.state === 'unsure') return 'It may have been sent ' + timeOf(R.at) + '. Look in your Sent folder in Gmail first.';
+    if (R.state === 'silent') return R.kind === 'check' ? 'Google didn’t answer. Press “Check my Google account” again.' : R.kind === 'draft' ? 'No answer came from Google. Look in your Gmail drafts, then press again if it isn’t there.' : 'No answer came from Google. Your Sent folder shows whether it went. Pressing again won’t send it twice.';
+    if (R.state === 'wrongfrom') return 'Nothing was sent. Google is signed in as ' + R.from + ', not ' + R.wanted + '.';
+    if (R.state === 'badkey') return 'Nothing was sent. Google checked your account again, so please press once more.';
+    return (R.busy ? '' : 'Nothing was sent. ') + R.why;
+  }
+  function showFrom() {
+    fromA.textContent = me.from || 'Not checked yet'; check.textContent = me.from ? 'Check again' : 'Check my Google account'; check.className = me.from ? 'link' : 'second'; check.disabled = !!st.wait;
+    const w = st.wrong, key = w ? w.from + me.from : ''; if (fromMore.dataset.k === key) return; fromMore.dataset.k = key;
+    fromMore.replaceChildren(...(w ? [h('p', {}, 'Google in this Chrome is signed in as ' + w.from + ', not ' + me.from + '. To send from ' + me.from + ', sign out of the other account in Google first.'),
+      h('button', { type: 'button', class: 'link', onclick: () => { setFrom(w.from, w.key); st.wrong = null; st.result = null; refresh(); check.focus(); } }, 'Use ' + w.from + ' instead')] : []));
+  }
+  function setFrom(from, key) { if (!clean(F.email.i.value) || clean(F.email.i.value).toLowerCase() === me.from) F.email.i.value = from; me.from = from; me.key = key; remember(); }
+  function showResult() {
+    const R = st.result || (otherBox() ? { state: 'other' } : null), on = !!R && (/^(drafted|already|unsure)$/.test(R.state) || otherBox()) && !st.wait, k = on ? R.state + R.at + otherBox() : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
+    if (!on) { done.replaceChildren(); return; }
+    done.className = 'box done' + (otherBox() || /^(already|unsure)$/.test(R.state) ? ' stop' : ''); const mailbox = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from || me.from), a = (href, t) => h('p', {}, h('a', { href, target: '_blank', rel: 'noopener' }, t));
+    const tick = h('input', { type: 'checkbox', onchange: () => { st.again = tick.checked; refresh(); } }); tick.checked = st.again;
+    done.replaceChildren(h('b', {}, { drafted: 'The draft is ready', already: 'Already sent', unsure: 'It may have been sent', other: 'Another account' }[R.state] || 'Another account'), h('p', {}, resultLine(R)), otherBox() && R.state !== 'other' ? h('p', {}, resultLine({ state: 'other' })) : '',
+      R.state === 'drafted' ? (R.link ? a(R.link, 'Open the draft in Gmail') : '') : a(mailbox + '#sent', 'Open Sent in Gmail'), otherBox() || /^(already|unsure)$/.test(R.state) ? h('label', { class: 'tick' }, tick, h('span', {}, 'Send it again anyway')) : '');
+    done.scrollIntoView({ block: 'nearest' });
+  }
+  // Sent, or saved as a draft: the form gives way to a screen that says so. Only a draft can go back to the form.
+  function showEnd() {
+    const R = st.result, on = !!R && !st.wait && (R.state === 'sent' || (R.state === 'drafted' && !st.back)), k = on ? R.state + R.at + (R.state === 'sent' ? st.draft : '') : ''; if (end.dataset.k === k) return; end.dataset.k = k;
+    end.hidden = !on; Array.from(dlg.children).forEach(e => { if (e !== end && e.tagName !== 'HEADER') e.hidden = on; }); if (!on) { end.replaceChildren(); return; }
+    const sent = R.state === 'sent', d = R.mail, n = d.files, head = h('h3', { tabindex: '-1' }, sent ? 'Invoice sent' : 'The draft is ready'), mark = h('span', { class: 'm', 'aria-hidden': 'true' });
+    mark.innerHTML = '<svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="28" fill="' + (sent ? '#2e7d46' : '#233746') + '"/><path d="' + (sent ? 'M17 29l8 8 15-17' : 'M16 20h24v17H16zM16 21l12 9 12-9') + '" fill="none" stroke="#fff" stroke-width="' + (sent ? 4 : 2.5) + '" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const link = R.link || 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(R.from) + (sent ? '#sent' : '#drafts');
+    end.replaceChildren(sent ? confetti() : '', h('div', { class: 'card' }, mark, h('div', { role: 'status' }, head, h('p', {}, sent ? 'Sent ' + timeOf(R.at) + ' from ' + R.from + '.' : resultLine(R)), sent && st.draft ? h('p', {}, 'A draft of it is also in Gmail. Delete that one.') : '',
+      TEST ? h('p', { class: 't' }, sent ? 'Test site: it went only to ' + R.from + ', not to the family.' : 'Test site: the draft is addressed only to ' + R.from + ', not to the family.') : ''),
+      h('dl', {}, h('dt', {}, 'Student'), h('dd', {}, d.child), h('dt', {}, 'To'), h('dd', {}, (TEST ? [R.from] : R.to).join(', ')), !TEST && d.cc.length ? [h('dt', {}, 'Cc'), h('dd', {}, d.cc.join(', '))] : null, h('dt', {}, 'Subject'), h('dd', {}, (TEST ? '[TEST] ' : '') + d.subject), h('dt', {}, 'Attached'), h('dd', {}, n + (n === 1 ? ' PDF' : ' PDFs'))),
+      h('div', { class: 'acts' }, sent ? null : h('button', { type: 'button', class: 'link', onclick: () => { st.back = true; refresh(); save.focus(); } }, 'Back to the email'), h('button', { type: 'button', class: 'second', onclick: clearAndClose }, 'Done'), h('a', { class: 'go', href: link, target: '_blank', rel: 'noopener' }, sent ? 'Open the email in Gmail' : 'Open the draft in Gmail'))));
+    if (ask.open) ask.close(); // its question is out of date
+    head.focus();
+  }
+  function confetti() {
+    const c = ['#8B1B3F', '#FD8204', '#233746', '#2e7d46', '#e8b4c4'], rnd = (a, b) => a + Math.random() * (b - a);
+    return h('div', { class: 'confetti', 'aria-hidden': 'true' }, Array.from({ length: 90 }, (x, i) => h('i', { style: 'left:' + rnd(0, 100).toFixed(1) + '%;background:' + c[i % c.length] + ';--d:' + rnd(1.8, 3.2).toFixed(2) + 's;--w:' + rnd(0, 0.6).toFixed(2) + 's;--x:' + rnd(-90, 90).toFixed(0) + 'px;--r:' + rnd(-720, 720).toFixed(0) + 'deg' })));
+  }
+  const newRef = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  // The window opens within the press itself, or Chrome blocks it
+  function start(kind, extra, open) {
+    if (st.wait) return;
+    const ref = newRef(), name = 'iss-invoice-' + ref, w = Object.assign({ kind, ref, t: Date.now() }, extra), size = 'popup,width=560,height=620,left=' + Math.max(0, Math.round(screenX + (outerWidth - 560) / 2)) + ',top=' + Math.max(0, Math.round(screenY + 80));
+    st.blocked = false; st.back = false; st.result = null; st.wrong = null; w.tab = open(ref, name, size); if (!w.tab) { st.blocked = true; refresh(); return; }
+    st.refs = st.refs || {}; st.refs[ref] = w; st.wait = w; // a late answer still counts, until everything is cleared
+    let shut = 0; w.timer = setInterval(() => { let gone = false; try { gone = w.tab.closed; } catch (e) { gone = false; } shut = gone ? shut + 1 : 0; if (shut < 3 && Date.now() - w.t < WAIT_MS) return; if (st.wait === w) { stopWait(w); if (kind === 'send') wentMaybe(w); st.result = { state: 'silent', kind }; refresh(); } }, 500);
+    refresh();
+  }
+  function wentMaybe(w) { w.silent = !st.went; if (!st.went || !st.went.sure) st.went = { sure: false, from: w.wanted }; }
+  function stopWait(w) { clearInterval(w.timer); if (st.wait === w) st.wait = null; }
+  function checkAccount() { start('check', {}, (ref, name, size) => window.open(WEB_APP_URL + '?check=1&ref=' + ref + '&aims=' + encodeURIComponent(location.hostname), name, size)); }
+  function submit(mode) {
+    if ((mode === 'send' ? go : save).disabled || st.wait) return;
+    const again = mode === 'send' && st.again && st.result && st.result.at ? st.result.at : 0, to = mails(F.to.i.value);
+    start(mode, { mail: { child: clean(F.child.i.value) || st.aims.student, cc: allCc(), subject: clean(F.subject.i.value), files: st.docs.filter(d => d.inv).length }, to, inv: invoices().join(), wanted: me.from }, (ref, name, size) => {
+      const tab = window.open('about:blank', name, size); if (!tab) return null;
+      const payload = { v: 2, mode, ref, key: me.key, from: me.from, again, aims: location.hostname, app: st.app || '', to, cc: allCc(), subject: clean(F.subject.i.value), html: st.html, text: plainText(st.html), invoices: invoices(), files: st.docs.filter(d => d.inv).map(d => ({ name: d.file, b64: d.b64 })) };
+      const form = h('form', { method: 'post', action: WEB_APP_URL, target: name, 'accept-charset': 'UTF-8', hidden: true }, h('input', { type: 'hidden', name: 'payload', value: JSON.stringify(payload) }));
+      document.body.append(form); form.submit(); form.remove(); return tab;
+    });
+  }
+  window.addEventListener('message', (e) => {
+    const d = e.data; if (!d || typeof d !== 'object' || d.type !== 'iss-invoice' || !GOOGLE.test(e.origin || '') || typeof d.ref !== 'string' || !st.refs || !Object.prototype.hasOwnProperty.call(st.refs, d.ref)) return;
+    const w = st.refs[d.ref], at = Number(d.at) > 0 ? Number(d.at) : 0, from = typeof d.from === 'string' ? d.from.toLowerCase() : '', key = typeof d.key === 'string' && /^[A-Za-z0-9_-]{8,200}$/.test(d.key) ? d.key : '';
+    if (!(w.kind === 'check' ? /^(ready|refused)$/ : /^(sent|drafted|already|unsure|wrongfrom|badkey|refused)$/).test(d.state)) return;
+    if (/^(ready|wrongfrom|badkey)$/.test(d.state) && (!isMail(from) || !key)) return;
+    if (/^(already|unsure)$/.test(d.state) && !at) return;
+    delete st.refs[d.ref];
+    const busy = d.state === 'refused' && d.busy === true;
+    if (d.state === 'sent') { st.sent = w.inv; st.went = { sure: true, from }; } else if (d.state === 'already') st.went = { sure: true, from: w.wanted }; else if (d.state === 'unsure' || (busy && w.kind === 'send')) wentMaybe(w);
+    else if (w.kind === 'send' && st.went && !st.went.sure && w.silent && /^(refused|wrongfrom|badkey)$/.test(d.state) && !busy) st.went = null; // the late answer to the try that went quiet: it didn't go
+    const over = !!st.result && st.result.state === 'sent';
+    if (over && d.state !== 'sent') { if (d.state === 'drafted') st.draft = timeOf(at || Date.now()).slice(3); stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ } refresh(); return; } // the sent screen stays, whatever answers late
+    if (st.wait && st.wait !== w) { if (d.state !== 'sent') { refresh(); return; } stopWait(st.wait); } // something newer is under way, but a sending that went is said at once
+    stopWait(w); try { w.tab.close(); } catch (x) { /* already closed */ }
+    st.again = false; st.wrong = null;
+    if (d.state === 'ready') { setFrom(from, key); st.result = null; refresh(); return; }
+    const R = { state: d.state, kind: w.kind, at: at || Date.now(), from, mail: w.mail, to: w.to, inv: w.inv, wanted: w.wanted, busy, why: clean(d.why).slice(0, 300) || 'Try again in a minute.', link: /^https:\/\/mail\.google\.com\/mail\/[^\s"<>]*$/.test(d.link || '') ? d.link : '' };
+    if (d.state === 'badkey') setFrom(from, key);
+    if (d.state === 'wrongfrom') st.wrong = { from, key };
+    if (d.state === 'drafted') st.draft = new Date(R.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    st.result = R; refresh();
+  });
+  } // invoicePage
+})();
+/* ==== INVOICE EMAIL, end ==== */
 (function () {
   'use strict';
   // D99: the Apps Script web app that makes an applicant's Drive folder and ARC (apps-script/drive-arc.gs). Set once, after Liang deploys it.
@@ -1147,7 +1707,7 @@ body.iris-has-nav .iris-panel,body.iris-has-nav .iris-summary{box-sizing:border-
         if (op) { e.preventDefault(); op.close(true); } else if (sh) { e.preventDefault(); sh.close(true); }
         return;
       }
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target && e.target.id === 'iss-invoice') || e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       e.preventDefault();
       if (getComputedStyle(nav).display === 'none') { document.body.classList.add('iris-nav-open'); menuBtn.setAttribute('aria-expanded', 'true'); revealCurrent(); }
@@ -1960,6 +2520,7 @@ body input.iris-joined.iris-w-s,body input.iris-joined.iris-w-m,body input.iris-
 .iris-ov2>li+li::before{content:'·';display:inline-block;width:16px;text-align:center;color:var(--text-muted)}
 .iris-nset{font-style:italic;color:var(--text-muted)}
 .iris-ov-folder.iris-link{padding:0;font-size:13px}
+:root:has(.iris-pf){--iss-inv-open:none}
 .iris-unsaved{color:var(--iss-charcoal);background:var(--tint-orange);border-radius:8px;padding:6px 10px;font-size:13px}
 body .iris-btn.iris-ar-full{width:100%!important}
 .iris-tofill{background:var(--tint-orange);color:#7a3d00;border-radius:999px;padding:2px 10px;font-weight:700}
@@ -2113,6 +2674,14 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-pf .iris-btn{height:36px;padding:0 14px;font-size:13px}
 .iris-pf .iris-btn.iris-quiet{height:32px;padding:0 8px}
 .iris-rp{position:sticky;top:calc(var(--iris-top,0px) + var(--trk) + 12px);box-sizing:border-box;width:var(--rw);max-height:calc(100vh - var(--iris-top,0px) - var(--trk) - 24px);display:flex;flex-direction:column;background:#fff;border:1px solid var(--border-subtle);border-radius:12px;z-index:20;overflow:hidden;font-family:var(--iss-font);color:var(--iss-charcoal)}
+.iris-rp.iris-rp-two{background:none;border:0;border-radius:0;gap:16px}
+/* the application's two cards scroll together in a short window; the student's list scrolls inside its card */
+.iris-rp-two:not(.iris-stu-rp){overflow-y:auto;scrollbar-width:thin}
+.iris-rp-two:not(.iris-stu-rp)>.iris-rp-card{flex:none}
+.iris-rp-card{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;box-sizing:border-box;background:#fff;border:1px solid var(--border-subtle);border-radius:12px;overflow:hidden}
+.iris-rp-card.iris-fin{flex:none;padding:16px 20px}
+.iris-fin h3{margin:8px 0 4px;font:700 12px/16px var(--iss-font);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+.iris-fin .iris-btn{margin:8px 0 0}
 .iris-rp-top{flex:none;padding:16px 20px 8px}
 .iris-rp-h{margin:0 0 4px;font:700 18px/24px var(--iss-font);color:var(--iss-navy)}
 .iris-rp-h:focus-visible{outline:2px solid var(--iss-navy);outline-offset:2px}
@@ -3502,9 +4071,17 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       if (r && r.want && Date.now() - r.t < 120000 && val(A('txtAppID')()) === r.want.app) { const w = r.want;
         driveUi.stat = { app: w.app, kind: linksIn(w) ? 'saved' : 'notsaved' }; } } catch (x) { /* ok */ }
     // the note goes at the next change Liang makes
-    ['input', 'change'].forEach(n => document.addEventListener(n, (e) => { if (e.isTrusted && driveUi.stat && !driveUi.saving && !(e.target && e.target.closest && e.target.closest('.iris-pf,.iris-rp,.iris-bar,.iris-dlg'))) { driveUi.stat = null; forceRender(); } }, true));
+    ['input', 'change'].forEach(n => document.addEventListener(n, (e) => { if (e.target && e.target.id === 'iss-invoice') return; if (e.isTrusted && driveUi.stat && !driveUi.saving && !(e.target && e.target.closest && e.target.closest('.iris-pf,.iris-rp,.iris-bar,.iris-dlg'))) { driveUi.stat = null; forceRender(); } }, true));
   }
   function jumpToOth1() { const f = oth1(); if (f) jumpToCtl(f); }
+  // D160: only where the invoice part above is switched on
+  const invoiceOn = () => typeof window.__issInvoiceOpen === 'function', INVOICE_NAME = 'Generate Invoicing Email';
+  const invoiceBlock = () => invoiceOn() ? h('section', { class: 'iris-rp-card iris-fin', 'aria-label': 'Finance' }, h('h2', { class: 'iris-rp-h' }, 'Finance'), h('h3', {}, 'Invoicing'), h('p', { class: 'iris-muted' }, 'Add SAP’s invoices, check the email, then send it.'),
+    h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', onclick: () => window.__issInvoiceOpen() }, gmailLogo(), INVOICE_NAME)) : null;
+  // Finance's work stands apart from admissions and registrar work (Liang, 23 Dec 2026): the panel becomes two cards
+  const withFinance = (rp, on) => { const f = on && invoiceBlock(); if (f) { const c = h('div', { class: 'iris-rp-card' }); c.append(...rp.childNodes); rp.append(c, f); rp.classList.add('iris-rp-two'); } return rp; };
+  const canInvoice = (m) => !m.isNew && /^approved$/i.test(m.appr);
+  const invoiceMore = () => invoiceOn() ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => window.__issInvoiceOpen() }, INVOICE_NAME) : null;
   function profileEl(m, cur) {
     const age = ageOf(m.dob); const d = parseDate(m.dob);
     const born = d ? d.d + ' ' + MONTHS[d.m - 1] + ' ' + d.y + (age !== null ? ', age ' + age : '') : '';
@@ -3754,7 +4331,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (m.dirty) foot.append(h('p', { class: 'iris-unsaved', role: 'status' }, UNSAVED_NOTE));
     if (acts.length) foot.append(h('div', { class: 'iris-rp-acts' }, acts.map(x => actBtn(x, m, true))));
     if (foot.children.length) kids.push(foot);
-    return h('aside', { class: 'iris-rp', 'aria-label': 'Next step: ' + lab }, kids);
+    return withFinance(h('aside', { class: 'iris-rp', 'aria-label': 'Next step: ' + lab }, kids), canInvoice(m));
   }
 
   // =====================================================================
@@ -3975,7 +4552,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const gb = guardEl(); if (gb) { const t0 = rp.querySelector('.iris-rp-top'); if (t0) t0.after(gb); else rp.prepend(gb); }
     // narrow: one bar at the bottom
     const acts = stepActions(m, cur.id, cur);
-    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m, true).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn()]).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
+    const more = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' }, (received ? actionItems(m, true).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => it.run() }, it.label)) : [quietBtn('Back', 'BnBackT'), quietBtn('Refresh', 'BnRefreshT'), quietBtn('Cancel', 'BnCancelT'), clearBtn(), canInvoice(m) ? invoiceMore() : null].filter(Boolean)).map(b => { b.addEventListener('click', () => { try { more.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
     if (received) {
       const list = todo(m); const first = () => { const mm = readApp(); if (!mm.missing) goTo(todo(mm)[0]); };
       const bar2 = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' }, noticeEl(m),
@@ -4345,18 +4922,18 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     const histTab = m.tabs['Application/ Enrol History'];
     const more = (m.enrols.length > STU_CAP || m.apps.length > STU_CAP) ? ' (' + (m.enrols.length + m.apps.length) + ')' : '';
     const enrolWhy = offWhy(SP('BnSaveEnrolT')());
-    const rp = h('aside', { class: 'iris-rp iris-stu-rp', 'aria-label': 'Enrolments and applications' },
+    const rp = withFinance(h('aside', { class: 'iris-rp iris-stu-rp', 'aria-label': 'Enrolments and applications' },
       h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, 'Enrolments and applications')),
       h('div', { class: 'iris-stu-body' }, ...group('Enrolments', m.enrols), ...group('Applications', m.apps),
         histTab !== undefined ? h('button', { type: 'button', class: 'iris-link iris-stu-all', onclick: () => stuTab('Application/ Enrol History') }, 'All in Application/ Enrol History' + more) : null),
-      h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: enrolWhy ? true : null, title: enrolWhy, onclick: () => stuEnrol(m) }, 'Save and create new enrolment'))));
+      h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: enrolWhy ? true : null, title: enrolWhy, onclick: () => stuEnrol(m) }, 'Save and create new enrolment')))), true);
     const ov = h('div', { class: 'iris-ov', role: 'region', 'aria-label': 'Student summary' },
       h('div', { class: 'iris-ov1' }, h('h1', {}, m.name), h('span', { class: 'iris-badge' }, latest ? latest.status || 'Enrolment' : 'No enrolment'), h('span', { class: 'iris-ov-step' }, m.sid ? 'Student ID ' + m.sid : 'No Student ID yet')),
       h('ul', { class: 'iris-ov2' }, h('li', {}, m.urid), ovFact(born ? 'Born ' + born : '', 'Date of birth not set'), ovFact(m.nat, 'Nationality not set'), ovFact(m.parent ? 'Parent: ' + m.parent : '', 'Parent not set', true),
         latest ? h('li', {}, h('button', { type: 'button', class: 'iris-link', onclick: openEnrol }, 'Enrolment ' + latest.id)) : null));
     const mm = h('div', { class: 'iris-ar-more', popover: 'auto', id: 'iris-ar-more-menu' },
       [h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: stuBack }, BACK_LABEL), ...stuItems(m).map(it => h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: it.run }, it.label)),
-        m.canEnrol ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => stuEnrol(m) }, 'Save and create new enrolment…') : null].filter(Boolean)
+        m.canEnrol ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => stuEnrol(m) }, 'Save and create new enrolment…') : null, invoiceMore()].filter(Boolean)
         .map(b => { b.addEventListener('click', () => { try { mm.hidePopover(); } catch (e) { /* ok */ } }); return b; }));
     const empty = m.sections.reduce((a, s) => a + s.empty, 0);
     const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Student actions' },
@@ -4651,7 +5228,7 @@ body.iris-sturec tr.iris-run-hr>td.iris-run-hc{padding:0!important;border:0!impo
   if (KIND === 'none') { if (MENU) warnText('ISS AIMS restyle: no layout for this page, so it has the menu and colours only.'); return; }
   if (KIND === 'student' || KIND === 'enrolFrame') { // D141, D143: unsaved edits on the student profile and the enrolment record, as on the application record
     let t3 = null, touched3 = false; const later3 = () => { clearTimeout(t3); t3 = setTimeout(safeRender, 80); };
-    ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (ev === 'input' || ev === 'change' || ev === 'keyup') touched3 = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return; later3(); }, true));
+    ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (e.target && e.target.id === 'iss-invoice') return; if (ev === 'input' || ev === 'change' || ev === 'keyup') touched3 = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return; later3(); }, true));
     setTimeout(() => { if (!touched3) { baseSnap = baseWithKept(); safeRender(); } else { try { sessionStorage.removeItem(KEPT_KEY); } catch (e) { /* ok */ } } }, 1500); // DevExpress fills some fields after load: those are not edits
     document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && /_(BnSaveT|bnSave|BnSaveEnrolT|BnSaveEnrol|BnSaveCont\d*|BnSaveContEntryReq|BnSaveOffer)$/.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar')) armBase(); }, true);
     window.addEventListener('beforeunload', (e) => { if (!isDirty() || Date.now() - leaveOk < 3000) return; if (busyUi.fieldPost()) { keepUnsaved(); return; } e.preventDefault(); e.returnValue = ''; }); // a field's own postback keeps the edits marked unsaved (as D124)
@@ -4680,7 +5257,7 @@ body.iris-sturec tr.iris-run-hr>td.iris-run-hc{padding:0!important;border:0!impo
       try { if (!INTAKE_PAGE.test(e.source.location.pathname)) return; } catch (x) { return; }
       watchIntake(e.source); });
     let touched = false, t2 = null; const later = () => { clearTimeout(t2); t2 = setTimeout(safeRender, 80); };
-    ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (ev !== 'click' && ev !== 'focusout') touched = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return;
+    ['input', 'change', 'click', 'keyup', 'focusout'].forEach(ev => document.addEventListener(ev, (e) => { if (e.target && e.target.id === 'iss-invoice') return; /* D160: typing in the invoice panel is not an AIMS edit */ if (ev !== 'click' && ev !== 'focusout') touched = true; if (e.target && e.target.closest && e.target.closest('.iris-dlg')) return;
       if ((ev === 'input' || ev === 'change') && e.target && e.target.closest && !e.target.closest('.iris-pf,.iris-rp,.iris-bar,.iris-pcard') && notice && notice.kind !== 'lost') notice = null;
       later(); }, true));
     document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('input[type=submit],input[type=button],button'); if (b && SAVE_ID.test(b.id || '') && !b.closest('.iris-ov,.iris-rp,.iris-pf,.iris-bar')) { armBase(); } }, true);
