@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.34.0
+// @version      1.34.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -339,6 +339,8 @@
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Invoice PDFs', onchange: () => { const l = Array.from(file.files); file.value = ''; add(l); } });
   const drop = h('label', { class: 'drop' }, file, h('b', {}, 'Choose the invoice PDFs'), ' or drop them here', h('span', {}, 'All of this student’s invoices and credit notes'));
   const docs = h('ul', { class: 'docs' }), count = h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }), stop = h('div', { class: 'box stop', role: 'alert', hidden: true }), waits = h('div', {}), look = h('div', { class: 'box look', hidden: true }), cc = h('div', {}), signer = h('p', { style: 'margin:4px 0 0;color:#6b6b6b', hidden: true });
+  // AIMS's own rules block pictures from other sites, so the preview borrows the same logo from AIMS's header. The email keeps the web one.
+  const forPreview = (html) => { const l = document.querySelector('img[id$="ImgSystemLogoV4"]'); return l && l.src ? html.replace(/(<img src=")[^"]*("[^>]*style=")/, (m, a, b) => a + esc(l.src) + b + 'object-fit:contain;object-position:left;') : html; };
   const view = h('div', { class: 'view' }), note = h('p', { role: 'status' }), who = h('p', {});
   const go = h('button', { type: 'button', class: 'go', disabled: true, onclick: () => submit('send') }, 'Send & Issue Invoice'), save = h('button', { type: 'button', class: 'second', disabled: true, onclick: () => submit('draft') }, 'Generate Draft in Gmail'), goTo = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { if (st.missing) { st.missing.scrollIntoView({ block: 'center' }); st.missing.focus(); } } }, 'Go to it');
   const fromA = h('span', { class: 'a' }), check = h('button', { type: 'button', class: 'second', onclick: checkAccount }), fromMore = h('div', {}), from = h('div', { class: 'from', role: 'group', 'aria-label': 'From' }, h('span', { class: 'l', 'aria-hidden': 'true' }, 'From'), h('div', { class: 'row' }, fromA, check), fromMore);
@@ -440,7 +442,7 @@
     st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
     if (st.family === 'ok' && !F.to.i.dataset.own) F.to.i.value = s.mail;
     if (st.preferred && !F.child.i.dataset.own) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
-    cc.replaceChildren(...(rows || []).filter(r => r !== s && isMail(r.mail) && (!r.rel || /mother|father|parent|guardian/i.test(r.rel))).map(r => {
+    cc.replaceChildren(...(rows || []).filter(r => r !== s && isMail(r.mail) && (!r.rel || /mother|father|parent|guardian/i.test(r.rel))).filter((r, i, l) => l.findIndex(x => x.mail.toLowerCase() === r.mail.toLowerCase()) === i && !(s && s.mail && s.mail.toLowerCase() === r.mail.toLowerCase())).map(r => {
       const b = h('input', { type: 'checkbox', 'data-mail': r.mail.toLowerCase(), onchange: () => { const l = mails(F.cc.i.value).filter(m => m.toLowerCase() !== r.mail.toLowerCase()); if (b.checked) l.push(r.mail); F.cc.i.value = l.join(', '); refresh(); } });
       return h('label', { class: 'tick' }, b, h('span', {}, 'Add ' + r.name + (r.rel ? ' (' + r.rel + ')' : '') + ' to Cc')); }));
     refresh();
@@ -494,7 +496,7 @@
     if (ready && F.subject.i.dataset.own && !(F.subject.i.value.includes(money(plan.pays[0].total)) && F.subject.i.value.includes(dayMonth(plan.pays[0].due)))) checks.push('You typed the subject yourself. Check its amount and date.');
     if (st.draft) checks.push('You made a draft at ' + st.draft + '. If you send from here, delete that draft in Gmail.');
     const html = ready ? render(plan, f) : ''; st.plan = plan;
-    if (html !== st.html || !view.firstChild) { st.html = html; view.replaceChildren(html ? h('iframe', { title: 'Email preview', sandbox: '', srcdoc: '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">' + html }) : h('p', { class: 'none' }, st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.')); }
+    if (html !== st.html || !view.firstChild) { st.html = html; view.replaceChildren(html ? h('iframe', { title: 'Email preview', sandbox: '', srcdoc: '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">' + forPreview(html) }) : h('p', { class: 'none' }, st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.')); }
     docs.replaceChildren(...st.docs.map(d => h('li', {}, h('span', { class: 'n' }, d.inv ? d.inv.no : d.file), h('span', { class: 'd' }, d.inv ? 'due ' + shortDate(d.inv.due) : 'not used'), d.inv ? h('span', {}, money(d.inv.total)) : null,
       h('button', { type: 'button', class: 'link', 'aria-label': 'Remove ' + (d.inv ? d.inv.no : d.file), onclick: () => { st.docs = st.docs.filter(x => x !== d); if (d.inv) delete st.accepted[d.inv.no]; refresh(); } }, 'Remove'))));
     const ok = st.docs.filter(d => d.inv).length; count.textContent = st.busy ? 'Reading the PDFs…' : ok ? ok + (ok === 1 ? ' PDF' : ' PDFs') + ' read, ' + money(st.docs.reduce((a, d) => a + (d.inv ? d.inv.total : 0), 0)) + ' in total. Is that every invoice and credit note?' : ''; count.hidden = !count.textContent;
@@ -2662,6 +2664,14 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-pf .iris-btn{height:36px;padding:0 14px;font-size:13px}
 .iris-pf .iris-btn.iris-quiet{height:32px;padding:0 8px}
 .iris-rp{position:sticky;top:calc(var(--iris-top,0px) + var(--trk) + 12px);box-sizing:border-box;width:var(--rw);max-height:calc(100vh - var(--iris-top,0px) - var(--trk) - 24px);display:flex;flex-direction:column;background:#fff;border:1px solid var(--border-subtle);border-radius:12px;z-index:20;overflow:hidden;font-family:var(--iss-font);color:var(--iss-charcoal)}
+.iris-rp.iris-rp-two{background:none;border:0;border-radius:0;gap:16px}
+/* the application's two cards scroll together in a short window; the student's list scrolls inside its card */
+.iris-rp-two:not(.iris-stu-rp){overflow-y:auto;scrollbar-width:thin}
+.iris-rp-two:not(.iris-stu-rp)>.iris-rp-card{flex:none}
+.iris-rp-card{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;box-sizing:border-box;background:#fff;border:1px solid var(--border-subtle);border-radius:12px;overflow:hidden}
+.iris-rp-card.iris-fin{flex:none;padding:16px 20px}
+.iris-fin h3{margin:8px 0 4px;font:700 12px/16px var(--iss-font);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+.iris-fin .iris-btn{margin:8px 0 0}
 .iris-rp-top{flex:none;padding:16px 20px 8px}
 .iris-rp-h{margin:0 0 4px;font:700 18px/24px var(--iss-font);color:var(--iss-navy)}
 .iris-rp-h:focus-visible{outline:2px solid var(--iss-navy);outline-offset:2px}
@@ -4056,8 +4066,10 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   function jumpToOth1() { const f = oth1(); if (f) jumpToCtl(f); }
   // D160: only where the invoice part above is switched on
   const invoiceOn = () => typeof window.__issInvoiceOpen === 'function', INVOICE_NAME = 'Generate Invoicing Email';
-  const invoiceBlock = () => invoiceOn() ? h('section', { class: 'iris-ci iris-inv', 'aria-label': 'Invoicing' }, h('h3', {}, 'Invoicing'), h('p', { class: 'iris-muted' }, 'Add SAP’s invoices, check the email, then send it.'),
+  const invoiceBlock = () => invoiceOn() ? h('section', { class: 'iris-rp-card iris-fin', 'aria-label': 'Finance' }, h('h2', { class: 'iris-rp-h' }, 'Finance'), h('h3', {}, 'Invoicing'), h('p', { class: 'iris-muted' }, 'Add SAP’s invoices, check the email, then send it.'),
     h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', onclick: () => window.__issInvoiceOpen() }, gmailLogo(), INVOICE_NAME)) : null;
+  // Finance's work stands apart from admissions and registrar work (Liang, 23 Dec 2026): the panel becomes two cards
+  const withFinance = (rp, on) => { const f = on && invoiceBlock(); if (f) { const c = h('div', { class: 'iris-rp-card' }); c.append(...rp.childNodes); rp.append(c, f); rp.classList.add('iris-rp-two'); } return rp; };
   const canInvoice = (m) => !m.isNew && /^approved$/i.test(m.appr);
   const invoiceMore = () => invoiceOn() ? h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: () => window.__issInvoiceOpen() }, INVOICE_NAME) : null;
   function profileEl(m, cur) {
@@ -4305,12 +4317,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       kids.push(ul);
     }
     if (SITE.contract && !m.isNew && /^approved$/i.test(m.appr)) kids.push(contractBlock(m));
-    if (canInvoice(m)) { const b = invoiceBlock(); if (b) kids.push(b); }
     const foot = h('div', { class: 'iris-rp-foot' });
     if (m.dirty) foot.append(h('p', { class: 'iris-unsaved', role: 'status' }, UNSAVED_NOTE));
     if (acts.length) foot.append(h('div', { class: 'iris-rp-acts' }, acts.map(x => actBtn(x, m, true))));
     if (foot.children.length) kids.push(foot);
-    return h('aside', { class: 'iris-rp', 'aria-label': 'Next step: ' + lab }, kids);
+    return withFinance(h('aside', { class: 'iris-rp', 'aria-label': 'Next step: ' + lab }, kids), canInvoice(m));
   }
 
   // =====================================================================
@@ -4901,11 +4912,11 @@ body.iris-form-stack .iris-ar-up table.iris-cd:has(.clsTablePhoto){table-layout:
     const histTab = m.tabs['Application/ Enrol History'];
     const more = (m.enrols.length > STU_CAP || m.apps.length > STU_CAP) ? ' (' + (m.enrols.length + m.apps.length) + ')' : '';
     const enrolWhy = offWhy(SP('BnSaveEnrolT')());
-    const rp = h('aside', { class: 'iris-rp iris-stu-rp', 'aria-label': 'Enrolments and applications' },
+    const rp = withFinance(h('aside', { class: 'iris-rp iris-stu-rp', 'aria-label': 'Enrolments and applications' },
       h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, 'Enrolments and applications')),
       h('div', { class: 'iris-stu-body' }, ...group('Enrolments', m.enrols), ...group('Applications', m.apps),
-        histTab !== undefined ? h('button', { type: 'button', class: 'iris-link iris-stu-all', onclick: () => stuTab('Application/ Enrol History') }, 'All in Application/ Enrol History' + more) : null), invoiceBlock(),
-      h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: enrolWhy ? true : null, title: enrolWhy, onclick: () => stuEnrol(m) }, 'Save and create new enrolment'))));
+        histTab !== undefined ? h('button', { type: 'button', class: 'iris-link iris-stu-all', onclick: () => stuTab('Application/ Enrol History') }, 'All in Application/ Enrol History' + more) : null),
+      h('div', { class: 'iris-rp-foot' }, h('div', { class: 'iris-rp-acts' }, h('button', { type: 'button', class: 'iris-btn iris-neu iris-ar-full', disabled: enrolWhy ? true : null, title: enrolWhy, onclick: () => stuEnrol(m) }, 'Save and create new enrolment')))), true);
     const ov = h('div', { class: 'iris-ov', role: 'region', 'aria-label': 'Student summary' },
       h('div', { class: 'iris-ov1' }, h('h1', {}, m.name), h('span', { class: 'iris-badge' }, latest ? latest.status || 'Enrolment' : 'No enrolment'), h('span', { class: 'iris-ov-step' }, m.sid ? 'Student ID ' + m.sid : 'No Student ID yet')),
       h('ul', { class: 'iris-ov2' }, h('li', {}, m.urid), ovFact(born ? 'Born ' + born : '', 'Date of birth not set'), ovFact(m.nat, 'Nationality not set'), ovFact(m.parent ? 'Parent: ' + m.parent : '', 'Parent not set', true),
