@@ -36,24 +36,32 @@ const verOf = (head) => { const v = /^\/\/ @version\s+(\d+)\.(\d+)\.(\d+)\s*$/m.
 // D122: the live header takes @run-at from the file the body comes from (beta, or the tagged live file on a rollback), so a body
 // written for document-start never runs at document-end and an older body never runs before the page exists
 const runAtOf = (head) => { const r = /^\/\/ @run-at\s+(\S+)\s*$/m.exec(head); if (!r) return 'document-end'; if (!/^document-(start|end)$/.test(r[1])) fail('unexpected @run-at ' + r[1]); return r[1]; };
+// D160: libraries the body needs (@require) go live with it, from the same file; only this repo's own raw files are allowed.
+// The beta reads them from main; the live header names the commit that last changed them, so live never gets a library that wasn't promoted, and a rollback gets its own
+const REQ = 'https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/';
+const requiresOf = (head) => [...head.matchAll(/^\/\/ @require\s+(\S+)\s*$/gm)].map(x => {
+  const r = /^(main|[0-9a-f]{40})\/([\w./-]+)$/.exec(x[1].startsWith(REQ) ? x[1].slice(REQ.length) : ''); if (!r) fail('unexpected @require ' + x[1]);
+  const sha = r[1] === 'main' ? git('log', '-1', '--format=%H', '--', r[2]) : r[1]; if (!sha) fail('@require names a file that is not committed: ' + r[2]);
+  return REQ + sha + '/' + r[2];
+});
 const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 if (git('status', '--porcelain')) fail('the working tree has uncommitted changes; commit or stash them first');
 const livePath = path.join(ROOT, LIVE);
 const cur = fs.existsSync(livePath) ? verOf(split(fs.readFileSync(livePath, 'utf8'), LIVE).head) : null;
 
-let body, ver, source, runAt, noframes;
+let body, ver, source, runAt, noframes, requires;
 if (opt['from-tag']) {
   const tag = opt['from-tag'];
   if (!/^live-v\d+\.\d+\.\d+$/.test(tag)) fail('--from-tag must name a live-vX.Y.Z tag');
   let old; try { old = git('show', tag + ':' + LIVE) + '\n'; } catch (e) { fail('tag ' + tag + ' has no ' + LIVE); }
-  const o = split(old, tag); body = o.body; runAt = runAtOf(o.head); noframes = /^\/\/ @noframes\s*$/m.test(o.head);
+  const o = split(old, tag); body = o.body; runAt = runAtOf(o.head); requires = requiresOf(o.head); noframes = /^\/\/ @noframes\s*$/m.test(o.head);
   if (!cur) fail('there is no live release to roll back from');
   ver = [cur[0], cur[1], cur[2] + 1]; source = 'rollback to ' + tag;
 } else {
   const beta = split(fs.readFileSync(path.join(ROOT, BETA), 'utf8'), BETA);
   ver = verOf(beta.head); if (!ver) fail(BETA + ' has no @version x.y.z');
-  body = beta.body; runAt = runAtOf(beta.head); noframes = /^\/\/ @noframes\s*$/m.test(beta.head); source = 'beta ' + ver.join('.') + ' at ' + git('rev-parse', '--short', 'HEAD');
+  body = beta.body; runAt = runAtOf(beta.head); requires = requiresOf(beta.head); noframes = /^\/\/ @noframes\s*$/m.test(beta.head); source = 'beta ' + ver.join('.') + ' at ' + git('rev-parse', '--short', 'HEAD');
 }
 // the live host: the one HOSTS entry in the body whose site is 'live'
 const hosts = /const HOSTS = \{([\s\S]*?)\};/.exec(body);
@@ -79,6 +87,7 @@ const head = [
   '// @description  Shows live AIMS in the ISS Design System, arranged around the next step (decisions D84, D88, D104). Released only by tools/promote.js after the same code ran on the test site.',
   '// @match        https://' + host + '/aimsweb/*',
   '// @match        https://' + host + '/AIMSWEB/*',
+  ...requires.map(r => '// @require      ' + r),
   '// @grant        none',
   '// @run-at       ' + runAt,
   ...(noframes ? ['// @noframes'] : []),

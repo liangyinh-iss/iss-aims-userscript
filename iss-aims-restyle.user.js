@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.34.2
+// @version      1.35.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -61,7 +61,7 @@
      Exception 8 (D133, Liang 15 Dec 2026): in an applicant's Folder dialog, "Upload files" (Liang's press, then a file pick) presses AIMS's
      own Save before Uploading, posts each picked file to AIMS's own upload page (same-origin GET of its form, then that form with the file),
      and calls AIMS's ReloadUpload() and Close. Nothing runs without the press.
-     Exception 9 (D160, Liang 22 Dec 2026, test site only): "Invoice email" reads the SAP invoice PDFs the person drops in, reads AIMS's own family
+     Exception 9 (D160, Liang 22 Dec 2026; live 23 Dec 2026): "Invoice email" reads the SAP invoice PDFs the person drops in, reads AIMS's own family
      list and application (same-origin GETs), and posts the finished email to the "ISS invoice email" web app on their press only. Nothing in AIMS changes.
    - Added buttons click the AIMS control they stand for, found fresh at click time.
    - Delete, Archive and contract revert-to-Pending need a second click.
@@ -75,7 +75,7 @@
 (function () {
   'use strict';
   const WEB_APP_URL = 'https://script.google.com/a/macros/iss.edu.sg/s/AKfycby-dQjb3-6rVwcmD4F14yD-Pk1eWanLYtqxyPX_DPLwxhDCfarirttKOw7WzwNDMFsWkQ/exec';
-  const INVOICE_HOSTS = { 'isstest.aimsapp.com': true }; // the one switch: live AIMS shows no button until Liang says so (then also add the @require to the live header in tools/promote.js)
+  const INVOICE_HOSTS = { 'isstest.aimsapp.com': true, 'iss.aimsapp.com': true }; // live since 23 Dec 2026 (Liang). Code.gs has its own list, SITES: both must name a host
   const PROFILE = '/AIMSWEB/admin/userdatabase/applicantV12/frmApplicantProfile.aspx?strID=', APPLICATION = '/AIMSWEB/admin/custom/ISS/app/frmAppACA.aspx?strID=';
   const MAX_BYTES = 8 * 1024 * 1024, WAIT_MS = 90000, GOOGLE = /^https:\/\/(script\.google\.com|[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com)$/, TITLE = 'Generate Invoicing Email';
   const GMAIL = '<svg viewBox="3 8 42 32" aria-hidden="true" focusable="false"><path d="M45 16.2l-5 2.75-5 4.75L35 40h7c1.657 0 3-1.343 3-3z" fill="#4caf50"/><path d="M3 16.2l3.614 1.71L13 23.7V40H6c-1.657 0-3-1.343-3-3z" fill="#1e88e5"/><path d="M35 11.2L24 19.45 13 11.2 12 17l1 6.7 11 8.25 11-8.25L36 17z" fill="#e53935"/><path d="M3 12.298V16.2l10 7.5V11.2L9.876 8.859A4.3 4.3 0 0 0 7.298 8C4.924 8 3 9.924 3 12.298z" fill="#c62828"/><path d="M45 12.298V16.2l-10 7.5V11.2l3.124-2.341A4.3 4.3 0 0 1 40.702 8C43.076 8 45 9.924 45 12.298z" fill="#fbc02d"/></svg>'; // Google's Gmail logo, unaltered
@@ -193,7 +193,7 @@
   // docs: [{file, inv | error}]; opts: {student, intake, accepted:{no:true}, paid:{amt, due}, today}
   function makePlan(docs, opts) {
     const stop = [], check = [], waiting = []; opts = opts || {};
-    docs.filter(d => d.error).forEach(d => stop.push(d.file + ' can’t be used: ' + d.error + '. Remove it, or export it again from SAP.'));
+    docs.filter(d => d.error).forEach(d => stop.push(d.file + ' can’t be used: ' + d.error + (/^the PDF reader/.test(d.error) ? '.' : '. Remove it, or export it again from SAP.')));
     const invs = docs.filter(d => d.inv).map(d => d.inv);
     if (!invs.length) return { stop, check, waiting, empty: true };
     const seen = {}; invs.forEach(i => { if (seen[i.no] === 1) stop.push(i.no + ' is here twice. Remove one.'); seen[i.no] = (seen[i.no] || 0) + 1; });
@@ -466,7 +466,7 @@
       try {
         if (f.size > MAX_BYTES) throw new Error('it is too large');
         const b = new Uint8Array(await f.arrayBuffer()); d.b64 = b64(b); d.size = b.length;
-        let rows; try { rows = await pdfText(b); } catch (e) { throw new Error('it can’t be read as a PDF'); }
+        if (!window.IssPdfjs && !window.IssPdfjsLoad) throw new Error('the PDF reader didn’t load with AIMS. Reload the page and add it again'); let rows; try { rows = await pdfText(b); } catch (e) { throw new Error('it can’t be read as a PDF'); }
         d.inv = parseInvoice(rows);
       } catch (e) { d.error = e && e.message || 'it can’t be read'; }
       if (st.run !== run) return; // closed and cleared meanwhile
@@ -545,7 +545,7 @@
     fromA.textContent = me.from || 'Not checked yet'; check.textContent = me.from ? 'Check again' : 'Check my Google account'; check.className = me.from ? 'link' : 'second'; check.disabled = !!st.wait;
     const w = st.wrong, key = w ? w.from + me.from : ''; if (fromMore.dataset.k === key) return; fromMore.dataset.k = key;
     fromMore.replaceChildren(...(w ? [h('p', {}, 'Google in this Chrome is signed in as ' + w.from + ', not ' + me.from + '. To send from ' + me.from + ', sign out of the other account in Google first.'),
-      h('button', { type: 'button', class: 'link', onclick: () => { setFrom(w.from, w.key); st.wrong = null; st.result = null; refresh(); go.focus(); } }, 'Use ' + w.from + ' instead')] : []));
+      h('button', { type: 'button', class: 'link', onclick: () => { setFrom(w.from, w.key); st.wrong = null; st.result = null; refresh(); check.focus(); } }, 'Use ' + w.from + ' instead')] : []));
   }
   function setFrom(from, key) { if (!clean(F.email.i.value) || clean(F.email.i.value).toLowerCase() === me.from) F.email.i.value = from; me.from = from; me.key = key; remember(); }
   function showResult() {

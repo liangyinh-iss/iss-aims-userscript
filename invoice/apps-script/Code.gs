@@ -10,7 +10,7 @@
  * Kept, in the person's own user properties: the key, and per invoice a hash and a time. Logs hold only an outcome.
  * Deploy: Web app, Execute as "User accessing the web app", access "Anyone within ISS".
  */
-var SITES = { 'isstest.aimsapp.com': { test: true } }; // live AIMS (iss.aimsapp.com) waits for Liang's say
+var SITES = { 'isstest.aimsapp.com': { test: true }, 'iss.aimsapp.com': { test: false } }; // test: everything goes to the signed-in person only. Live (Liang, 23 Dec 2026): the real To and Cc
 var DOMAIN_RE = /^[^\s@]+@iss\.edu\.sg$/;
 var IMG_OK = 'https://www.iss.edu.sg/';
 var MAX_B64 = 12 * 1024 * 1024;
