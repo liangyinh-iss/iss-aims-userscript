@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.35.0
+// @version      1.35.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -292,7 +292,7 @@
       + list + '<p style="margin:16px 0 0 0;font-size:12px;color:#6b6b6b">All amounts include 9% GST where it applies.</p></td></tr>' + GAP
       + CARD + H2('Please note before you pay') + note('<b>Fees are payable for the full year.</b> The year’s fees are due in full on enrolment, even if a student leaves during the year.')
       + (plan.nonRef.length ? note('<b>Some fees are non-refundable:</b> ' + esc(joinAnd(plan.nonRef)) + '.') : '') + credits
-      + note('<b>Late payment.</b> Interest of 8% per month applies to payments received after the due date, as set out on the invoices.')
+      + note('<b>Late payment.</b> Interest applies to late payments, as set out on the invoices.')
       + '<p style="margin:0;font-size:14px;line-height:1.6;color:#262626"><b>Already paid?</b> Thank you. You only need to complete the steps still outstanding.</p></td></tr>' + GAP
       + CARD + H2('How to pay') + '<p style="margin:0 0 10px 0;font-size:14px;line-height:1.6">Please quote this reference with every payment:</p>'
       + '<table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0"><tbody><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px dashed #c9a3b2;border-radius:10px;padding:10px 16px;font-family:&#39;Courier New&#39;,Courier,monospace;font-size:17px;font-weight:700;letter-spacing:0.04em;color:#182830">' + esc(plan.adm + ' ' + plan.student.toUpperCase()) + '</td></tr></tbody></table>'
