@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.34.1
+// @version      1.34.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -103,7 +103,10 @@
   // ---------- Reading one SAP PDF ----------
   async function pdfText(bytes) {
     if (!window.IssPdfjs) window.IssPdfjsLoad(); // invoice/vendor/pdfjs.lazy.js: parsed only when a PDF is dropped in
-    const task = window.IssPdfjs.getDocument({ data: bytes, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false });
+    // SAP prints a long student name past the page's right edge, and pdf.js leaves out text that is off the page: read a copy whose page is wider
+    const wide = bytes.slice(), head = Array.from('/MediaBox', c => c.charCodeAt(0));
+    for (let i = wide.indexOf(47); i >= 0; i = wide.indexOf(47, i + 1)) if (head.every((c, k) => wide[i + k] === c)) { const m = /^\/MediaBox\s*\[\s*0 0 (?=\d{3}\b)/.exec(String.fromCharCode(...wide.subarray(i, i + 40))); if (m) wide[i + m[0].length] = 57; }
+    const task = window.IssPdfjs.getDocument({ data: wide, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false });
     try {
       const doc = await task.promise; const out = [];
       for (let p = 1; p <= doc.numPages; p++) {
@@ -180,6 +183,12 @@
     return { long: FEES[i][1], short: FEES[i][2], rank: i, known: true };
   }
 
+  // SAP waives a fee one instalment at a time. “Tuition waived” would then read as all of it, so a waiver smaller than its fee is named “Part of”.
+  function namePartWaivers(items) {
+    const fee = (x) => Math.floor(x.fee.rank), part = (x) => x.fee.known && x.fee.rank < 80 && / waived$/.test(x.fee.short) && items.filter(y => y.fee.known && fee(y) === fee(x)).reduce((a, y) => a + y.amt, 0) !== 0;
+    items.filter(part).forEach(x => { const l = x.fee.long; x.fee = Object.assign({}, x.fee, { long: 'Part of ' + (/^(English|Fee P|Parent)/.test(l) ? l : l[0].toLowerCase() + l.slice(1)), short: 'part of ' + x.fee.short }); });
+  }
+
   // ---------- From invoices to payments: what stops the email, what to check ----------
   // docs: [{file, inv | error}]; opts: {student, intake, accepted:{no:true}, paid:{amt, due}, today}
   function makePlan(docs, opts) {
@@ -211,7 +220,7 @@
     // One payment per due date
     const now = opts.today || today(); const pays = [];
     [...new Set(invs.map(i => i.due))].sort().forEach(due => {
-      const g = invs.filter(i => i.due === due); const lines = [];
+      const g = invs.filter(i => i.due === due); const lines = []; namePartWaivers(g.flatMap(i => i.items));
       g.forEach(i => i.items.forEach(x => { const l = lines.find(y => y.name === x.fee.long); if (l) l.amt += x.amt; else lines.push({ name: x.fee.long, amt: x.amt, rank: x.fee.rank }); }));
       const ebs = g.filter(i => i.eb).map(i => i.eb); let eb = null;
       if (ebs.length > 1 && ebs.some(e => e.by !== ebs[0].by || e.pct !== ebs[0].pct)) stop.push('The payment due ' + longDate(due) + ' has two different early-bird offers. Send this one by hand.');
@@ -221,7 +230,7 @@
       if (paid) { p.paid = paid; check.push(money(paid) + ' already paid is taken off the payment due ' + longDate(due) + '.'); p.lines.push({ name: 'Already paid', amt: -paid, rank: 99 }); p.total -= paid; if (p.total <= 0) stop.push('“Already paid” is as much as the whole payment due ' + longDate(due) + '.'); }
       if (p.total < 0 && !paid) stop.push('The payment due ' + longDate(due) + ' comes to ' + money(p.total) + '. A credit can’t be bigger than its payment here, so send this one by hand.');
       if (p.eb && p.total - p.eb.off <= 0 && p.total > 0) stop.push('The early-bird discount is as much as the payment due ' + longDate(due) + '.');
-      if (p.total !== 0 || paid) { if (due < now) check.push('The payment due ' + longDate(due) + ' is already past its date.'); pays.push(p); }
+      if (p.total !== 0 || paid) { if (due < now) check.push('The payment due ' + longDate(due) + ' is already past its date.'); else if (due === now) check.push('The payment due ' + longDate(due) + ' is due today. If the family should have longer, change the date in SAP and export it again.'); pays.push(p); }
       else if (p.credit) check.push('The credit note cancels everything due ' + longDate(due) + ', so that isn’t shown as a payment.');
     });
     if (!pays.length) stop.push('These invoices come to zero, so there is nothing to ask the family to pay.');
