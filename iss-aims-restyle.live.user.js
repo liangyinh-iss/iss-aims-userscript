@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.35.1
+// @version      1.36.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -2700,11 +2700,39 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-ci .iris-btn{margin:8px 0 0}
 .iris-ci .iris-link{margin-left:0;padding-left:0}
 .iris-ci-reb{margin:6px 0 0;font-size:14px;line-height:20px}.iris-ci-reb-l{font-weight:600}.iris-ci .iris-ci-reb-btn{margin:0 0 0 8px;padding:0;display:inline}
-.iris-reb-dlg{max-width:min(560px,94vw);max-height:90vh;overflow:auto}.iris-reb-set{border:0;margin:0 0 14px;padding:0;min-width:0}.iris-reb-set legend,.iris-reb-leg{padding:0;margin:0 0 4px;font:600 13px/20px var(--iss-font);color:var(--text-muted,#6b6b6b)}
-.iris-reb-opt{display:flex;gap:8px;align-items:flex-start;margin:3px 0;font-size:14px;line-height:20px;cursor:pointer}.iris-reb-opt input{width:16px;height:16px;margin:2px 0 0;flex:none}.iris-reb-hint{display:block;font-size:13px;color:var(--text-muted,#6b6b6b)}
-.iris-reb-field{display:grid;gap:2px;margin:6px 0 0 24px;font-size:13px}.iris-reb-field[hidden]{display:none}.iris-reb-field input{font:400 14px/20px var(--iss-font);padding:6px 8px;border:1px solid var(--field-border,#8a7d84);border-radius:8px;max-width:340px}
-.iris-reb-err{color:#a4262c;font-weight:600}
-.iris-reb-fee{display:grid;grid-template-columns:minmax(0,200px) minmax(0,180px);gap:12px;align-items:center;margin:2px 0}.iris-reb-fee .iris-reb-opt{margin:0}.iris-reb-fee select{width:100%;font:400 14px/20px var(--iss-font);padding:4px 6px;border:1px solid var(--field-border,#8a7d84);border-radius:8px}
+.iris-dlg.iris-reb-dlg{width:min(880px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 32px);padding:0;overflow:hidden;background:#fff;box-sizing:border-box;font:400 14px/20px var(--iss-font);text-align:left}
+.iris-dlg.iris-reb-dlg[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 360px}
+.iris-reb-dlg *{box-sizing:border-box;min-width:0}.iris-reb-dlg [hidden]{display:none!important}
+.iris-reb-head{grid-column:1/-1;padding:18px 24px 14px;border-bottom:1px solid var(--border-subtle,#e9e2e5)}.iris-reb-dlg .iris-reb-head h2{margin:0;font-size:20px;line-height:26px}
+.iris-reb-body{display:contents}
+.iris-reb-q{overflow:auto;padding:18px 24px}
+.iris-reb-a{overflow:auto;padding:18px 24px;background:#faf7f5;border-left:1px solid var(--border-subtle,#e9e2e5)}
+.iris-reb-q fieldset{border:0;margin:0 0 20px;padding:0}.iris-reb-q fieldset:last-of-type{margin-bottom:0}
+.iris-reb-dlg legend,.iris-reb-dlg .iris-reb-lab,.iris-reb-dlg h3{display:block;float:none;width:auto;margin:0 0 6px;padding:0;font:600 15px/22px var(--iss-font);color:var(--iss-navy);text-align:left}
+.iris-reb-dlg select,.iris-reb-dlg input[type=text]{width:100%;height:40px;margin:0;padding:0 12px;border:1px solid var(--field-border,#8a7d84);border-radius:8px;background-color:#fff;color:var(--iss-charcoal);font:400 14px/20px var(--iss-font);text-indent:0}
+.iris-reb-dlg select.iris-reb-cat{font-weight:600}
+.iris-reb-dlg input[type=radio],.iris-reb-dlg input[type=checkbox]{width:16px;height:16px;margin:0;flex:none;accent-color:var(--iss-maroon)}
+.iris-reb-dlg .iris-reb-why{margin:6px 0 0;font-size:13px;color:var(--text-muted,#6b6b6b)}
+.iris-reb-dlg .iris-reb-und{margin:6px 0 0;font-size:13px}.iris-reb-dlg .iris-reb-und .iris-link{padding:0;font-size:13px}
+.iris-reb-dlg .iris-reb-tog,.iris-reb-dlg .iris-reb-back{display:inline-block;margin:6px 0 0;padding:4px 0}
+.iris-reb-fees{margin-top:6px}.iris-reb-fee{display:grid;grid-template-columns:minmax(0,1fr) 176px;gap:12px;align-items:center;padding:3px 0}.iris-reb-dlg .iris-reb-fee select{height:34px;padding:0 8px}
+.iris-reb-opts{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}.iris-reb-opts.iris-reb-three{grid-template-columns:auto auto auto;justify-content:space-between}
+.iris-reb-dlg label.iris-reb-opt{display:flex;gap:8px;align-items:center;min-height:28px;margin:0;cursor:pointer;font:400 14px/20px var(--iss-font);text-align:left}
+.iris-reb-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:8px;align-items:end}
+.iris-reb-dlg label.iris-reb-field{display:grid;gap:3px;margin:0;font:500 13px/18px var(--iss-font);color:var(--iss-navy);text-align:left}
+.iris-reb-dlg .iris-reb-err{margin:6px 0 0;font-size:13px;color:#a4262c;font-weight:600}.iris-reb-dlg [aria-invalid=true]{border-color:#a4262c;outline:1px solid #a4262c}
+.iris-reb-a dl{margin:0;padding:0}.iris-reb-row{display:grid;grid-template-columns:148px minmax(0,1fr);gap:12px;padding:7px 0;border-bottom:1px solid var(--border-subtle,#e9e2e5);overflow-wrap:anywhere}
+.iris-reb-row dt{margin:0;padding:0;font:400 14px/20px var(--iss-font);color:var(--iss-charcoal);text-align:left}.iris-reb-row dd{margin:0;padding:0;font:600 14px/20px var(--iss-font);color:var(--iss-navy)}
+.iris-reb-row dd span{display:block;font:400 13px/20px var(--iss-font);color:var(--text-muted,#6b6b6b)}
+.iris-reb-row.iris-reb-no dt,.iris-reb-row.iris-reb-no dd{color:var(--text-muted,#6b6b6b);font-weight:400}
+.iris-reb-kept{margin:0 0 6px;padding:0 0 10px;border-bottom:1px solid var(--border-subtle,#e9e2e5);overflow-wrap:anywhere}.iris-reb-dlg .iris-reb-kept p{margin:2px 0}
+.iris-reb-dlg .iris-reb-note{margin:12px 0 0;font-size:13px;color:var(--text-muted,#6b6b6b)}.iris-reb-dlg .iris-reb-warn{font-size:13px;color:#7a3e00}
+.iris-reb-foot,.iris-reb-ask{grid-column:1/-1;grid-row:3;margin:0;padding:12px 24px;border-top:1px solid var(--border-subtle,#e9e2e5)}
+.iris-reb-dlg .iris-reb-foot>p,.iris-reb-dlg .iris-reb-ask>p{flex:1;margin:0;font-size:13px;color:var(--text-muted,#6b6b6b)}.iris-reb-dlg .iris-reb-ask>p{color:var(--iss-charcoal);font-weight:600;font-size:14px}
+.iris-reb-dlg .iris-reb-foot .iris-btn,.iris-reb-dlg .iris-reb-ask .iris-btn{height:40px;margin:0}
+.iris-reb-dlg :focus-visible{outline:2px solid var(--iss-navy);outline-offset:2px}
+@media (max-width:760px){.iris-dlg.iris-reb-dlg[open]{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}.iris-reb-body{display:block;overflow:auto}.iris-reb-q,.iris-reb-a{overflow:visible}.iris-reb-a{border-left:0;border-top:1px solid var(--border-subtle,#e9e2e5)}.iris-reb-dlg .iris-reb-foot>p,.iris-reb-dlg .iris-reb-ask>p{flex-basis:100%}}
+@media (max-width:420px){.iris-reb-opts,.iris-reb-opts.iris-reb-three,.iris-reb-pair{grid-template-columns:1fr;justify-content:stretch}.iris-reb-q,.iris-reb-a,.iris-reb-head,.iris-reb-foot,.iris-reb-ask{padding-left:16px;padding-right:16px}.iris-reb-fee{grid-template-columns:minmax(0,1fr) 150px}.iris-reb-row{grid-template-columns:124px minmax(0,1fr)}}
 .iris-rp-foot .iris-unsaved{margin:0 0 10px}
 .iris-rp .iris-btn{height:40px}
 .iris-neu{background:#fff;color:var(--iss-navy);border-color:var(--field-border,#8a7d84)}
@@ -4133,12 +4161,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // ---- D131: approved rebates (proposals/aims-rebates.md). Picked in a dialog, kept in the application's Other 3 ("Rebates" on screen),
   // read by the web app, which turns them into the e-mail's Rebates lines from the pre-approved table (contract.gs REBATE_TABLE_: the
   // category names here must match it). Text Iris does not recognise in Other 3 is kept as written, after Iris's own parts.
-  const REB_CATS = [
-    ['K1/K2 (Direct)', 'Enrolment Fee rebate, Tuition Fee 10% off'], ['Chinese (Direct)', 'Enrolment Fee rebate'],
-    ['Non-Chinese (Direct)', 'Placement Test and Enrolment Fee rebates'], ['All Agents', 'Enrolment Fee rebate; Tuition Fee 10% off if the year is paid by 31 Aug 2026'],
-    ['Japanese', 'Placement Test, Enrolment and first-year EAL Fee rebates'], ['Open House', 'Enrolment Fee rebate'],
-    ['Embassy', 'Placement Test and Enrolment Fees waived; Development and Tuition Fees 20% off'], ['Alumni', 'Enrolment Fee rebate, Tuition Fee 10% off'],
-    ['Educator Grant (Uni & Poly)', 'Enrolment Fee rebate, Tuition Fee 6% off'], ['No table category', 'Nothing from the table']];
+  const REB_CATS = ['K1/K2 (Direct)', 'Chinese (Direct)', 'Non-Chinese (Direct)', 'All Agents', 'Japanese', 'Open House', 'Embassy', 'Alumni', 'Educator Grant (Uni & Poly)', 'No table category'];
   // Fee components (fixed order) and the values each takes; each template ticks its own (contract.gs REBATE_TABLE_, change both)
   const REB_FEES = [['Placement Test Fee', ['rebate', 'waived']], ['Enrolment Fee', ['rebate', 'waived']], ['Development Fee', ['20% off']], ['EAL Fee', ['first-year rebate']], ['Tuition Fee', ['6% off', '10% off', '20% off']]];
   const REB_TPL = {
@@ -4152,7 +4175,9 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
       const v = fe ? piece.slice(fe[0].length + 1).trim().toLowerCase() : ''; if (fe && fe[1].indexOf(v) >= 0) out[fe[0]] = v; else ok = false; });
     return ok ? out : null; };
   const rebSame = (a, b) => REB_FEES.every(f => (a[f[0]] || '') === ((b || {})[f[0]] || ''));
-  const REB_REFS = [['', 'None'], ['Refer a Friend', 'Refer a Friend (S$2,500 to both families)'], ['Alumni Referral', 'Alumni Referral'], ['ISS Community Referral', 'ISS Community Referral (paid to the referrer)']];
+  const REB_REFS = [['', 'No'], ['Refer a Friend', 'An ISS family'], ['Alumni Referral', 'An alumnus'], ['ISS Community Referral', 'ISS community member']];
+  const REB_FAMS = [['', '1st or only child'], ['2nd child', '2nd child'], ['3rd child onwards', '3rd or later']];
+  const rebShow = (v) => v === 'first-year rebate' ? 'Rebate, first year' : v.charAt(0).toUpperCase() + v.slice(1);
   const rebClean = (v) => String(v || '').replace(/[;\r\n]+/g, ',').replace(/\s+/g, ' ').trim().slice(0, 80);
   function rebParse(text) {
     const r = { cat: '', comps: {}, fam: '', ref: '', refName: '', refSid: '', what: '', who: '', kept: [] };
@@ -4198,56 +4223,151 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     return h('p', { class: 'iris-ci-reb' }, h('span', { class: 'iris-ci-reb-l' }, 'Rebates: '), t ? rebSummary(t) : h('span', { class: 'iris-muted' }, 'not chosen yet'),
       locked ? null : h('button', { type: 'button', class: 'iris-link iris-ci-reb-btn', 'aria-haspopup': 'dialog', onclick: () => openRebates(m) }, t ? 'Change' : 'Choose rebates'));
   }
+  // Why Iris suggests the group, in the officer's words (D161); follows the order of rebPreset
+  function rebWhy(preset) {
+    const f = arcFacts(); if (preset === 'All Agents') return 'they applied through ' + f.agent;
+    if (preset === 'Japanese') return 'the nationality is Japan';
+    if (preset === 'K1/K2 (Direct)') return 'the child is joining ' + txt(T('lblIntakeID')()).trim().slice(-2).toUpperCase();
+    const nat = String(f.nationality || '').trim().toLowerCase().replace(/(^|[\s(-])[a-z]/g, c => c.toUpperCase());
+    return 'they applied directly' + (nat ? ' and the nationality is ' + nat : '');
+  }
+  // D161: questions on the left, what the family gets on the right (proposals/aims-rebates-screen.md). Only the screen: the line written
+  // to Other 3 and the save are D131's.
   function openRebates(m) {
     const f = oth3(); if (!f || f.disabled || f.readOnly) return;
-    const cur = rebParse(val(f)); const preset = rebPreset(); const cat = cur.cat || preset;
-    const radio = (name, value, label, checked, hint) => { const id = 'iris-reb-' + name.slice(9) + '-' + (value || 'none').replace(/[^A-Za-z0-9]+/g, '-');
-      const i = h('input', { type: 'radio', name: name, value: value, id: id }); i.checked = !!checked;
-      return h('label', { for: id, class: 'iris-reb-opt' }, i, h('span', {}, label, hint ? h('span', { class: 'iris-reb-hint' }, hint) : null)); };
-    const field = (name, label, value) => { const id = 'iris-reb-f-' + name.slice(9); const i = h('input', { type: 'text', name: name, id: id, maxlength: '80', autocomplete: 'off' }); i.value = value || '';
-      return h('label', { for: id, class: 'iris-reb-field' }, h('span', {}, label), i); };
-    const err = h('p', { class: 'iris-reb-err', role: 'alert', hidden: true });
-    const catSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Template (Pre-approved Rebate Table, 21 Sep 2026)'),
-      ...REB_CATS.map(c => radio('iris-reb-cat', c[0], c[0] + (c[0] === preset && !cur.cat ? ' (suggested)' : ''), c[0] === cat, c[1])));
-    const feeRows = REB_FEES.map(fe => { const id = 'iris-reb-fee-' + fe[0].replace(/\W+/g, '-');
-      const cb = h('input', { type: 'checkbox', name: 'iris-reb-fee', value: fe[0], id: id });
-      const sel = h('select', { name: 'iris-reb-feeval', 'data-fee': fe[0], 'aria-label': fe[0] + ' rebate' }, fe[1].map(v => h('option', { value: v }, v)));
-      return { fee: fe[0], cb: cb, sel: sel, el: h('div', { class: 'iris-reb-fee' }, h('label', { for: id, class: 'iris-reb-opt' }, cb, h('span', {}, fe[0])), sel) }; });
-    const setRows = (comps) => feeRows.forEach(x => { const v = comps[x.fee]; x.cb.checked = !!v; if (v) x.sel.value = v; });
-    setRows(cur.cat ? cur.comps : REB_TPL[cat] || {});
-    const feeSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Fees with a rebate (a template ticks its own; change any)'), ...feeRows.map(x => x.el));
-    catSet.addEventListener('change', (e) => { if (e.target && e.target.name === 'iris-reb-cat') setRows(REB_TPL[e.target.value] || {}); });
-    const famSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Family Fee Programme'),
-      ...[['', 'None'], ['2nd child', '2nd child (Tuition Fee 10% off)'], ['3rd child onwards', '3rd child onwards (Tuition Fee 15% off, Enrolment Fee rebate)']].map(x => radio('iris-reb-fam', x[0], x[1], cur.fam === x[0])));
-    const refName = field('iris-reb-refname', 'Referrer’s name', cur.refName), refSid = field('iris-reb-refsid', 'Referrer’s Student ID (Refer a Friend)', cur.refSid);
-    const refSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Referral'), ...REB_REFS.map(x => radio('iris-reb-ref', x[0], x[1], cur.ref === x[0])), refName, refSid);
-    const oth = h('input', { type: 'checkbox', name: 'iris-reb-other', id: 'iris-reb-other' }); oth.checked = !!cur.what;
-    const what = field('iris-reb-what', 'What (e.g. Term 1 tuition waived)', cur.what), who = field('iris-reb-who', 'Approved by', cur.who);
-    const othSet = h('fieldset', { class: 'iris-reb-set' }, h('legend', {}, 'Other approved rebate'), h('label', { for: 'iris-reb-other', class: 'iris-reb-opt' }, oth, h('span', {}, 'Add one, with who approved it')), what, who);
-    const kept = cur.kept.length ? h('div', { class: 'iris-reb-set' }, h('p', { class: 'iris-reb-leg' }, 'Kept as written'), h('ul', {}, cur.kept.map(k => h('li', {}, k)))) : null;
-    const sync = () => { const rf = (d.querySelector('input[name="iris-reb-ref"]:checked') || {}).value || ''; refName.hidden = !rf; refSid.hidden = rf !== 'Refer a Friend'; what.hidden = who.hidden = !oth.checked; };
+    const cur = rebParse(val(f)); const preset = rebPreset(); const suggested = cur.cat ? '' : preset; const reason = suggested ? rebWhy(preset) : '';
+    const first = cur.cat || preset; const tplOf = (c) => Object.assign({}, REB_TPL[c]);
+    const st = { cat: first, comps: Object.assign({}, cur.cat ? cur.comps : REB_TPL[first]), fam: cur.fam, ref: cur.ref, refName: cur.refName, refSid: cur.refSid, oth: !!cur.what, what: cur.what, who: cur.who };
+    const snap = () => JSON.stringify([st.cat, REB_FEES.map(x => st.comps[x[0]] || ''), st.fam, st.ref, st.refName, st.refSid, st.oth, st.what, st.who]); const start = snap();
+    let open = !rebSame(st.comps, REB_TPL[st.cat]); let walking = false;
+    const name = m.name || m.appId;
+
+    // the group
+    const opt = (c) => h('option', { value: c }, c === 'No table category' ? 'None of these' : c);
+    const catSel = h('select', { name: 'iris-reb-cat', id: 'iris-reb-cat', class: 'iris-reb-cat', 'aria-describedby': 'iris-reb-why' },
+      h('optgroup', { label: 'Most families' }, REB_CATS.slice(0, 5).map(opt)), h('optgroup', { label: 'Special groups' }, REB_CATS.slice(5, 9).map(opt)), h('optgroup', { label: 'Neither' }, REB_CATS.slice(9).map(opt)));
+    catSel.value = st.cat;
+    const why = h('p', { class: 'iris-reb-why', id: 'iris-reb-why' });
+    const und = h('p', { class: 'iris-reb-und', role: 'status', hidden: true });
+    // Arrowing through a closed list changes it step by step; keep the one Undo for the whole walk
+    catSel.addEventListener('keydown', (e) => { if (e.key !== 'Tab' && e.key !== 'Escape') walking = true; });
+    ['blur', 'mousedown'].forEach(n => catSel.addEventListener(n, () => { walking = false; }));
+    catSel.addEventListener('change', () => {
+      const before = { cat: st.cat, comps: st.comps }; const lost = REB_FEES.filter(x => (before.comps[x[0]] || '') !== (REB_TPL[before.cat][x[0]] || '')).map(x => x[0]);
+      st.cat = catSel.value; st.comps = tplOf(st.cat);
+      if (lost.length) {
+        und.hidden = false;
+        und.replaceChildren('Your ' + lost.join(' and ') + ' change was removed. ', h('button', { type: 'button', class: 'iris-link', onclick: () => {
+          st.cat = catSel.value = before.cat; st.comps = before.comps; und.hidden = true; open = true; draw(); catSel.focus(); } }, 'Undo'));
+      } else if (!(walking && !und.hidden)) und.hidden = true;
+      draw();
+    });
+
+    // single fees
+    const feeSels = REB_FEES.map(x => h('select', { name: 'iris-reb-feeval', 'data-fee': x[0], 'aria-label': x[0] }, h('option', { value: '' }, 'No rebate'), x[1].map(v => h('option', { value: v }, rebShow(v)))));
+    feeSels.forEach(sel => sel.addEventListener('change', () => { const c = Object.assign({}, st.comps); const k = sel.getAttribute('data-fee'); if (sel.value) c[k] = sel.value; else delete c[k]; st.comps = c; und.hidden = true; draw(); }));
+    const back = h('button', { type: 'button', class: 'iris-link iris-reb-back', onclick: () => { st.comps = tplOf(st.cat); und.hidden = true; draw(); tog.focus(); } });
+    const fees = h('div', { class: 'iris-reb-fees', id: 'iris-reb-fees', role: 'group', 'aria-label': 'Each fee' }, REB_FEES.map((x, i) => h('div', { class: 'iris-reb-fee' }, h('span', {}, x[0]), feeSels[i])), back);
+    const tog = h('button', { type: 'button', class: 'iris-link iris-reb-tog', 'aria-controls': 'iris-reb-fees', onclick: () => { open = !open; draw(); } });
+
+    // sibling, referral, anything else
+    const radios = (nm, list, key, after) => list.map(x => { const i = h('input', { type: 'radio', name: nm, value: x[0] }); i.checked = st[key] === x[0];
+      i.addEventListener('change', () => { st[key] = x[0]; if (after) after(); draw(); }); return h('label', { class: 'iris-reb-opt' }, i, h('span', {}, x[1])); });
+    const unflag = (i) => { const id = i.getAttribute('aria-describedby'); if (!id) return; const msg = d.querySelector('#' + id); if (msg) msg.hidden = true;
+      d.querySelectorAll('[aria-describedby="' + id + '"]').forEach(x => { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); }); };
+    const field = (nm, label, key, more) => { const i = h('input', Object.assign({ type: 'text', name: nm, maxlength: '80', autocomplete: 'off' }, more)); i.value = st[key] || '';
+      i.addEventListener('input', () => { st[key] = i.value; unflag(i); answer(); }); return { i: i, el: h('label', { class: 'iris-reb-field' }, h('span', {}, label), i) }; };
+    const rn = field('iris-reb-refname', 'Referrer’s name', 'refName'), rs = field('iris-reb-refsid', 'Their Student ID, if you have it', 'refSid', { inputmode: 'numeric' });
+    const refPair = h('div', { class: 'iris-reb-pair' }, rn.el, rs.el);
+    const refErr = h('p', { class: 'iris-reb-err', id: 'iris-reb-referr', role: 'alert', hidden: true });
+    const wh = field('iris-reb-what', 'What is it?', 'what', { placeholder: 'e.g. Term 1 tuition waived' }), by = field('iris-reb-who', 'Who approved it?', 'who');
+    const othPair = h('div', { class: 'iris-reb-pair' }, wh.el, by.el);
+    const othErr = h('p', { class: 'iris-reb-err', id: 'iris-reb-otherr', role: 'alert', hidden: true });
+    const oth = h('input', { type: 'checkbox', name: 'iris-reb-other' }); oth.checked = st.oth;
+    oth.addEventListener('change', () => { st.oth = oth.checked; if (!st.oth) { unflag(wh.i); unflag(by.i); } draw(); if (st.oth) wh.i.focus(); });
+    const q = h('div', { class: 'iris-reb-q' },
+      h('fieldset', {}, h('label', { class: 'iris-reb-lab', for: 'iris-reb-cat' }, 'Which rebate group is this family in?'), catSel, why, und, tog, fees),
+      h('fieldset', {}, h('legend', {}, 'Which of the family’s children at ISS is this?'), h('div', { class: 'iris-reb-opts iris-reb-three' }, radios('iris-reb-fam', REB_FAMS, 'fam'))),
+      h('fieldset', {}, h('legend', {}, 'Did someone refer them?'), h('div', { class: 'iris-reb-opts' }, radios('iris-reb-ref', REB_REFS, 'ref', () => { unflag(rn.i); unflag(rs.i); })), refPair, refErr),
+      h('fieldset', {}, h('legend', {}, 'Was anything else approved?'), h('label', { class: 'iris-reb-opt' }, oth, h('span', {}, 'Yes, add it')), othPair, othErr));
+
+    // the result
+    const list = h('dl'); const notes = h('div');
+    const kept = cur.kept.length ? h('div', { class: 'iris-reb-kept' }, h('b', {}, 'Already typed in AIMS'), cur.kept.map(k => h('p', {}, '“' + k + '”')), h('p', { class: 'iris-reb-warn' }, 'Kept and sent to Finance too. Check that it agrees with the list below.')) : null;
+    const a = h('section', { class: 'iris-reb-a', 'aria-label': 'What this family gets' }, h('h3', {}, 'What this family gets'), kept, list, notes);
+    const row = (key, label, parts, none) => h('div', { class: 'iris-reb-row' + (none ? ' iris-reb-no' : ''), 'data-row': key }, h('dt', {}, label), h('dd', {}, parts));
+    const line = (v, from) => h('div', {}, v, from ? h('span', {}, from) : null);
+    function answer() {
+      const tpl = REB_TPL[st.cat]; const twice = []; const values = [];
+      const rows = REB_FEES.map(x => {
+        const fee = x[0]; const v = st.comps[fee]; const got = []; const changed = st.cat !== 'No table category' && (v || '') !== (tpl[fee] || '');
+        const note = changed ? 'changed, ' + st.cat + ' normally gives ' + (tpl[fee] ? rebShow(tpl[fee]).toLowerCase() : 'none') : '';
+        if (v) got.push([rebShow(v) + (st.cat === 'All Agents' && fee === 'Tuition Fee' && v === '10% off' ? ' if the year was paid by 31 Aug 2026' : ''), st.cat === 'No table category' ? 'added by you' : note || st.cat]);
+        if (st.fam === '2nd child' && fee === 'Tuition Fee') got.push(['10% off', 'Family Fee, 2nd child']);
+        if (st.fam === '3rd child onwards' && (fee === 'Tuition Fee' || fee === 'Enrolment Fee')) got.push([fee === 'Tuition Fee' ? '15% off' : 'Rebate', 'Family Fee, 3rd child or later']);
+        if (got.length > 1) twice.push(fee); got.forEach(g => values.push(g[0]));
+        const parts = got.length ? got.map(g => line(g[0], g[1])) : ['No rebate'];
+        if (!v && note) parts.push(h('span', {}, note));
+        return row(fee, fee, parts, !got.length);
+      });
+      rows.push(row('Family Fee Programme', 'Family Fee Programme', [st.fam === '2nd child' ? '2nd child' : st.fam ? '3rd child or later' : 'Not used'], !st.fam));
+      const who = String(st.refName || '').trim();
+      if (!st.ref) rows.push(row('Referral', 'Referral', ['None'], true));
+      else rows.push(row('Referral', st.ref, [line(st.ref === 'ISS Community Referral' ? 'Nothing for this family' : 'S$2,500 credit', st.ref === 'Refer a Friend'
+        ? 'and S$2,500 credit to ' + (who ? who + '’s family' : 'the referring family') : 'S$2,500 paid to ' + (who || (st.ref === 'Alumni Referral' ? 'the alumnus' : 'the referrer')) + ' after one semester’s fees')]));
+      if (st.oth) rows.push(row('Other', 'Also approved', [line(String(st.what || '').trim() || 'Not filled in yet', String(st.who || '').trim() ? 'approved by ' + String(st.who).trim() : 'who approved it?')]));
+      list.replaceChildren(...rows);
+      const n = [];
+      if (twice.length) n.push(h('p', { class: 'iris-reb-note iris-reb-warn' }, (twice.length > 1 ? twice.join(' and ') + ' each have' : twice[0] + ' has') + ' two rebates. Finance decides whether both apply.'));
+      if (values.some(v => /^Rebate/.test(v))) n.push(h('p', { class: 'iris-reb-note' }, 'Rebate: billed now, credited on the next school fees invoice.'));
+      if (values.indexOf('Waived') >= 0) n.push(h('p', { class: 'iris-reb-note' }, 'Waived: not billed.'));
+      notes.replaceChildren(...n);
+    }
+    function draw() {
+      why.textContent = suggested ? (st.cat === suggested ? 'Suggested because ' + reason + '.' : 'Suggested was ' + suggested + ', because ' + reason + '.') : ''; why.hidden = !suggested;
+      fees.hidden = !open; tog.textContent = open ? 'Hide the fees' : 'Change a single fee'; tog.setAttribute('aria-expanded', String(open));
+      REB_FEES.forEach((x, i) => { feeSels[i].value = st.comps[x[0]] || ''; });
+      back.hidden = rebSame(st.comps, REB_TPL[st.cat]); back.textContent = st.cat === 'No table category' ? 'Clear these fees' : 'Put back the ' + st.cat + ' rebates';
+      refPair.hidden = !st.ref; rs.el.hidden = st.ref !== 'Refer a Friend'; othPair.hidden = !st.oth;
+      answer();
+    }
+
+    // leaving and saving
+    const close = () => { document.removeEventListener('keydown', onKey, true); d.close(); d.remove(); };
     const save = () => {
-      const pick = (n) => (d.querySelector('input[name="' + n + '"]:checked') || {}).value || '';
-      const comps = {}; feeRows.forEach(x => { if (x.cb.checked) comps[x.fee] = x.sel.value; });
-      const r = { cat: pick('iris-reb-cat'), comps: comps, fam: pick('iris-reb-fam'), ref: pick('iris-reb-ref'), refName: '', refSid: '', what: '', who: '', kept: cur.kept };
-      if (r.ref) { r.refName = rebClean(refName.querySelector('input').value); if (r.ref === 'Refer a Friend') r.refSid = rebClean(refSid.querySelector('input').value).replace(/\D/g, ''); }
-      if (oth.checked) { r.what = rebClean(what.querySelector('input').value); r.who = rebClean(who.querySelector('input').value); }
-      const bad = !r.cat ? 'Choose a template (or No table category).' : r.ref && !r.refName ? 'Add the referrer’s name.' : r.refSid && !/^\d{4,10}$/.test(r.refSid) ? 'The referrer’s Student ID needs 4 to 10 digits, or leave it empty.' : oth.checked && (!r.what || !r.who) ? 'Add what the other rebate is and who approved it.' : '';
-      if (bad) { err.textContent = bad; err.hidden = false; return; }
-      const fNow = oth3(); if (!fNow || fNow.disabled || fNow.readOnly) { d.close(); d.remove(); return; }
+      [rn.i, rs.i, wh.i, by.i].forEach(unflag); let bad = null;
+      const flag = (msg, text, i) => { msg.textContent = text; msg.hidden = false; i.setAttribute('aria-invalid', 'true'); i.setAttribute('aria-describedby', msg.id); bad = bad || i; };
+      const r = { cat: st.cat, comps: st.comps, fam: st.fam, ref: st.ref, refName: '', refSid: '', what: '', who: '', kept: cur.kept };
+      if (r.ref) { r.refName = rebClean(st.refName); if (r.ref === 'Refer a Friend') r.refSid = rebClean(st.refSid).replace(/\D/g, ''); }
+      if (st.oth) { r.what = rebClean(st.what); r.who = rebClean(st.who); }
+      if (r.ref && !r.refName) flag(refErr, 'Add the referrer’s name.', rn.i);
+      else if (r.refSid && !/^\d{4,10}$/.test(r.refSid)) flag(refErr, 'A Student ID has 4 to 10 digits. Leave it empty if you don’t have it.', rs.i);
+      if (st.oth && !r.what) flag(othErr, r.who ? 'Add what was approved.' : 'Add what was approved and who approved it.', wh.i);
+      if (st.oth && !r.who) flag(othErr, r.what ? 'Add who approved it.' : 'Add what was approved and who approved it.', by.i);
+      if (bad) { bad.focus(); bad.scrollIntoView({ block: 'nearest' }); return; }
+      const fNow = oth3(); if (!fNow || fNow.disabled || fNow.readOnly) { close(); return; }
       const wasDirty = isDirty();
       fNow.value = rebFormat(r); ['input', 'change'].forEach(n => fNow.dispatchEvent(new Event(n, { bubbles: true })));
-      d.close(); d.remove();
+      close();
       if (!wasDirty && !guardWhy()) doSave(false); else forceRender(); // as D102: save only when nothing else of Liang's is unsaved
     };
-    const d = h('dialog', { class: 'iris-dlg iris-reb-dlg', 'aria-label': 'Rebates for ' + (m.name || m.appId) },
-      h('h2', {}, 'Rebates for ' + (m.name || m.appId)),
-      h('p', { class: 'iris-muted' }, 'Saved in AIMS (Rebates, on the Others tab). The e-mail to Finance lists them from the table.'),
-      catSet, feeSet, famSet, refSet, othSet, kept, err,
-      h('div', { class: 'iris-row iris-dlg-btns' }, h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { d.close(); d.remove(); } }, 'Cancel'),
-        h('button', { type: 'button', class: 'iris-btn iris-navy', onclick: save }, 'Save rebates')));
-    d.addEventListener('change', sync); d.addEventListener('close', () => { if (d.isConnected) d.remove(); });
-    document.body.append(d); sync(); d.showModal(); const c0 = d.querySelector('input[name="iris-reb-cat"]:checked'); if (c0) c0.focus();
+    const foot = h('div', { class: 'iris-reb-foot iris-row iris-dlg-btns' }, h('p', {}, 'Saved on this application in AIMS, for Finance.'),
+      h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => close() }, 'Cancel'), h('button', { type: 'button', class: 'iris-btn iris-navy', onclick: save }, 'Save rebates'));
+    const keep = () => { ask.hidden = true; foot.hidden = false; catSel.focus(); };
+    const stay = h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: keep }, 'Keep editing');
+    const ask = h('div', { class: 'iris-reb-ask iris-row iris-dlg-btns', role: 'alert', hidden: true }, h('p', {}, 'Leave without saving your changes?'), stay,
+      h('button', { type: 'button', class: 'iris-btn iris-navy', onclick: () => close() }, 'Leave'));
+    const d = h('dialog', { class: 'iris-dlg iris-reb-dlg', 'aria-labelledby': 'iris-reb-title' },
+      h('div', { class: 'iris-reb-head' }, h('h2', { id: 'iris-reb-title' }, 'Rebates for ' + name)), h('div', { class: 'iris-reb-body' }, q, a), foot, ask);
+    // Escape is taken at the key: Chrome closes a dialog on a repeated Escape even when its cancel event is stopped
+    function onKey(e) {
+      if (!d.isConnected) { document.removeEventListener('keydown', onKey, true); return; }
+      if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return;
+      if (!ask.hidden) keep(); else if (snap() === start) close(); else { foot.hidden = true; ask.hidden = false; stay.focus(); }
+    }
+    d.addEventListener('cancel', (e) => e.preventDefault()); d.addEventListener('close', () => { if (d.isConnected) close(); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(d); draw(); d.showModal(); catSel.focus();
   }
   // The family list on the applicant profile (Applicant ID page), read by header name. Signed out or changed markup: an empty list and why.
   async function readFamilyList(urid) {
