@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.36.0
+// @version      1.37.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -97,6 +97,18 @@
   const mails = (s) => String(s || '').split(/[,;\s]+/).filter(Boolean);
   const words = (s) => clean(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').sort().join(' ');
   const sameStudent = (a, b) => !!words(a) && words(a) === words(b);
+  // SAP's "BILL TO": the name has its own row, which also holds SAP's right-hand labels. A credit note prints no "BILL TO", only the name beside its date.
+  function billName(rows) {
+    const bare = (x) => clean(x.replace(/(?:^|\s)(?:DATE|DUE DATE|INVOICE NO\.?|CREDIT NOTE NO\.?|ADMISSION NO\.?|STUDENT NAME) ?:.*$/, '').replace(/^(?:(?:MR|MRS|MS|MDM|MISS|DR)\b\.? ?)+/i, ''));
+    const i = rows.findIndex(x => /^BILL TO ?:/.test(x)); if (i >= 0) return bare(rows[i + 1] || '');
+    const c = rows.findIndex(x => x === 'CREDIT NOTE'); return c >= 0 && /\sDATE ?:/.test(rows[c + 1] || '') ? bare(rows[c + 1]) : '';
+  }
+  // The one person in AIMS's family list whom SAP's name fits: the same words, or all the words of the shorter name. Never a near miss, never one of two.
+  function billedRow(name, rows) {
+    const same = rows.filter(x => sameStudent(x.name, name)); if (same.length) return same.length === 1 ? same[0] : null;
+    const a = words(name).split(' '), part = rows.filter(x => { const b = words(x.name).split(' '), short = a.length < b.length ? a : b, long = (short === a ? b : a).slice(); return short.length > 1 && short.every(w => { const i = long.indexOf(w); if (i >= 0) long.splice(i, 1); return i >= 0; }); }); // each word counts once: LI LI isn't LI WEI
+    return part.length === 1 ? part[0] : null;
+  }
   const noSuffix = (s) => clean(s).replace(/\s*-\s*\d+\s*(?:ST|ND|RD|TH)\s+C(?:HILD)?\.?$/i, '');
   const titleCase = (s) => clean(s).toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 
@@ -148,7 +160,7 @@
       eb = { by, pct: e[4], off: cents(e[5]) };
       if (!(eb.off > 0 && eb.off < total) || eb.by > dueIso) throw new Error('its early-bird discount doesn’t make sense');
     }
-    return { no: no[1] + ' ' + no[2], cn: no[1] === 'CN', adm: clean(adm[1]).toUpperCase(), student: noSuffix(stu[1]), due: dueIso, items, total, eb };
+    return { no: no[1] + ' ' + no[2], cn: no[1] === 'CN', bill: billName(rows), adm: clean(adm[1]).toUpperCase(), student: noSuffix(stu[1]), due: dueIso, items, total, eb };
   }
 
   // ---------- Plain fee names (long for the fee lines, short for the invoice list) ----------
@@ -310,7 +322,7 @@
     const d = new DOMParser().parseFromString(html.replace(/<br>/g, '\n').replace(/<\/(p|tr|table)>/g, '\n</$1>'), 'text/html');
     return (d.body.textContent || '').replace(/\u00a0/g, ' ').split('\n').map(clean).filter((l, i, a) => l || a[i - 1]).join('\n').trim();
   }
-  if (typeof module === 'object' && module && module.exports) { module.exports = { parseInvoice, makePlan, render, subjectOf, sameStudent, money }; return; }
+  if (typeof module === 'object' && module && module.exports) { module.exports = { parseInvoice, billedRow, makePlan, render, subjectOf, sameStudent, money }; return; }
 
   // ---------- The page: an application record or a student profile, on a host switched on above ----------
   const IS_APP = /\/frmAppACA\.aspx$/i.test(location.pathname), IS_STU = /\/frmCustProfile\.aspx$/i.test(location.pathname);
@@ -333,6 +345,7 @@
     + 'footer{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:20px;padding:14px 24px;border-top:1px solid #e9e2e5}footer p{margin:0;flex:1;color:#233746}h3{margin:24px 0 10px;font-size:15px;line-height:22px;color:#233746}h3:first-child,[hidden]+h3:nth-child(2){margin-top:0}.drop{display:block;border:1.5px dashed #cdbfc6;border-radius:12px;padding:18px;text-align:center;cursor:pointer;background:#faf7f5}.drop.over,.drop:focus-within{border-color:#8B1B3F;background:#f7edf1}.drop b{color:#8B1B3F;text-decoration:underline}.drop input{position:absolute;width:1px;height:1px;opacity:0}.drop span{display:block;color:#6b6b6b;font-size:13px}'
     + 'ul{list-style:none;margin:10px 0 0;padding:0}.docs li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid #f0eaec;font-variant-numeric:tabular-nums}.docs .n{font-weight:600}.docs .d{flex:1;color:#6b6b6b;font-size:13px}.link{border:0;background:none;padding:4px 0;color:#8B1B3F;font-weight:600;text-decoration:underline;cursor:pointer}.link:disabled{color:#a39ba0;text-decoration:none;cursor:default}'
     + '.box{border-radius:10px;padding:12px 14px;margin-top:14px}.box p,.box li{margin:0;padding:3px 0}.box ul{margin:4px 0 0}.stop{background:#fdecec;color:#8a1c1c}.look{background:#fef0e5;color:#7a3e00}.box b{font-weight:700}label.f{display:block;margin-top:12px;font-weight:600;font-size:13px;color:#233746}label.f input,label.f select{display:block;width:100%;height:40px;margin-top:4px;padding:0 12px;border:1px solid #cdbfc6;border-radius:8px;background:#fff;font-weight:400;font-size:14px;color:#262626}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.tick{display:flex;gap:8px;align-items:flex-start;margin-top:8px}.tick input{width:16px;height:16px;margin:2px 0 0;accent-color:#8B1B3F}'
+    + '.tick small{display:block;color:#6b6b6b;font-size:13px}.bill{margin-top:12px;padding:12px 14px;border:1px solid #fef0e5;border-radius:10px;background:#fef0e5;color:#7a3e00}.bill p{margin:0;overflow-wrap:anywhere}.bill .tick{color:#262626;margin-top:10px}.bill .link{display:block;margin:6px 0 0 24px;text-align:left}.bill.ok{background:#faf7f5;border-color:#e9e2e5;color:#262626}.look .link{padding:0}'
     + '.gm{display:inline-flex;margin-right:8px;padding:3px;background:#fff;border-radius:4px;vertical-align:middle}.gm svg{width:18px;height:14px}'
     + '.second{border:1.5px solid #8B1B3F;border-radius:999px;background:#fff;color:#8B1B3F;font-weight:600;padding:9.5px 20px;cursor:pointer;white-space:nowrap}.second:hover:enabled{background:#f7edf1}.second:disabled{border-color:#e9e2e5;background:#faf7f5;color:#6b6b6b;cursor:default}.from{margin:0;padding:12px 14px;border:1px solid #e9e2e5;border-radius:10px;background:#faf7f5}.from .l{display:block;font-weight:600;font-size:13px;color:#233746}.from .row{display:flex;align-items:center;gap:12px;margin-top:4px}.from .a{flex:1;overflow-wrap:anywhere}.from p{margin:8px 0 0}.done{margin-top:0}.done:not(.stop){background:#e9f4ec;color:#1d4d2b}.done a{color:inherit;font-weight:600}'
     + '.end{grid-column:1/-1;grid-row:2/-1;position:relative;overflow:auto;display:grid;place-items:center;padding:24px;background:#faf7f5}.end .card{position:relative;width:min(520px,100%);background:#fff;border:1px solid #e9e2e5;border-radius:16px;padding:32px;text-align:center}.end h3{margin:16px 0 4px;font-size:24px;line-height:32px;color:#233746}.end h3:focus{outline:0}.end p{margin:0}.end .t{margin-top:12px;padding:10px 14px;border-radius:10px;background:#fef0e5;color:#7a3e00}.end .m{width:56px;height:56px;display:block;margin:0 auto}'
@@ -348,7 +361,7 @@
   const takeOff = h('select', { onchange: () => { if (takeOff.value) st.paidDue = takeOff.value; refresh(); } });
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Invoice PDFs', onchange: () => { const l = Array.from(file.files); file.value = ''; add(l); } });
   const drop = h('label', { class: 'drop' }, file, h('b', {}, 'Choose the invoice PDFs'), ' or drop them here', h('span', {}, 'All of this student’s invoices and credit notes'));
-  const docs = h('ul', { class: 'docs' }), count = h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }), stop = h('div', { class: 'box stop', role: 'alert', hidden: true }), waits = h('div', {}), look = h('div', { class: 'box look', hidden: true }), cc = h('div', {}), signer = h('p', { style: 'margin:4px 0 0;color:#6b6b6b', hidden: true });
+  const docs = h('ul', { class: 'docs' }), count = h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }), stop = h('div', { class: 'box stop', role: 'alert', hidden: true }), waits = h('div', {}), look = h('div', { class: 'box look', hidden: true }), billed = h('div', { class: 'bill', role: 'group', 'aria-label': 'Who is billed', hidden: true }), swap = h('button', { type: 'button', class: 'link', onclick: swapTo }), cc = h('div', {}), signer = h('p', { style: 'margin:4px 0 0;color:#6b6b6b', hidden: true });
   // AIMS's own rules block pictures from other sites, so the preview borrows the same logo from AIMS's header. The email keeps the web one.
   const forPreview = (html) => { const l = document.querySelector('img[id$="ImgSystemLogoV4"]'); return l && l.src ? html.replace(/(<img src=")[^"]*("[^>]*style=")/, (m, a, b) => a + esc(l.src) + b + 'object-fit:contain;object-position:left;') : html; };
   const view = h('div', { class: 'view' }), note = h('p', { role: 'status' }), who = h('p', {});
@@ -356,7 +369,7 @@
   const fromA = h('span', { class: 'a' }), check = h('button', { type: 'button', class: 'second', onclick: checkAccount }), fromMore = h('div', {}), from = h('div', { class: 'from', role: 'group', 'aria-label': 'From' }, h('span', { class: 'l', 'aria-hidden': 'true' }, 'From'), h('div', { class: 'row' }, fromA, check), fromMore);
   const done = h('div', { class: 'box done', hidden: true });
   const end = h('div', { class: 'end', hidden: true });
-  const form = h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, cc, F.cc.el,
+  const form = h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, billed, cc, F.cc.el,
       h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
       h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.'));
   const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
@@ -383,7 +396,7 @@
   function clearAndClose() {
     leaving = true; ask.close(); dlg.close(); leaving = false;
     if (st.wait) { clearInterval(st.wait.timer); st.wait = null; }
-    st.run = {}; st.refs = {}; st.busy = 0; st.docs = []; st.adm = ''; st.aims = {}; st.family = 'none'; st.signer = null; st.preferred = ''; st.wrong = null; cc.replaceChildren(); startAfresh(); refresh();
+    st.run = {}; st.refs = {}; st.busy = 0; st.docs = []; st.adm = ''; st.had = false; st.aims = {}; st.family = 'none'; st.signer = null; st.rows = null; ticks.clear(); st.preferred = ''; st.wrong = null; startAfresh(); refresh();
   }
   // Chrome closes a dialog on a second Escape whatever a page says, so the key is taken here; if it is closed some other way, it asks all the same
   dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(); } });
@@ -434,28 +447,80 @@
   // Everything that belongs to one family's email. Called whenever the AIMS student, the signer or the invoices' student changes.
   function startAfresh() {
     [F.to, F.cc, F.subject, F.child, F.paid, F.greeting].forEach(x => { x.i.value = ''; delete x.i.dataset.own; delete x.i.dataset.aims; });
-    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.result = null; st.again = false; st.draft = ''; st.sent = ''; st.went = null;
+    F.cc.i.value = CC; F.greeting.i.value = 'Parent(s)/Guardian'; isNew.value = 'new'; st.accepted = {}; st.paidDue = ''; st.result = null; st.again = false; st.draft = ''; st.sent = ''; st.went = null; st.wasCc = true;
     if (st.family === 'ok') F.to.i.value = st.signer.mail;
     if (st.preferred) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
   }
-  const syncTicks = () => { const l = mails(F.cc.i.value).map(m => m.toLowerCase()); cc.querySelectorAll('input').forEach(b => { b.checked = l.includes(b.dataset.mail); }); };
   async function openPanel() {
     if (dlg.open) return;
     const a = readAims(); dlg.showModal(); // closing cleared everything, so each opening reads AIMS afresh
-    st.aims = a; who.textContent = a.student + (a.app || a.urid ? ' · ' + (a.app || a.urid) : ''); st.family = 'reading'; startAfresh(); refresh();
+    st.aims = a; who.textContent = a.student + (a.app || a.urid ? ' · ' + (a.app || a.urid) : ''); st.family = 'reading'; st.rows = null; ticks.clear(); startAfresh(); refresh();
     let f = null, sg = null; try { f = await readFamily(a); } catch (e) { f = null; }
     if (IS_STU) try { sg = await readSigner(); } catch (e) { sg = null; }
     if (st.aims !== a) return;
     const by = sg || (IS_STU ? { signerId: '', signer: '', app: '' } : a); st.app = by.app;
     // by ID; the student profile's own list may show another kind of ID, so then by name, if exactly one person has it
     const rows = f && f.rows, named = rows ? rows.filter(r => by.signer && sameStudent(r.name, by.signer)) : [], s = rows && (by.signerId && rows.find(r => r.id.toUpperCase() === by.signerId.toUpperCase()) || (rows.some(r => /^URID/i.test(r.id)) && by.signerId ? null : named.length === 1 ? named[0] : null)) || null;
-    st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
+    st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.rows = rows && rows.length ? rows : null; st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
     if (st.family === 'ok' && !F.to.i.dataset.own) F.to.i.value = s.mail;
     if (st.preferred && !F.child.i.dataset.own) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
-    cc.replaceChildren(...(rows || []).filter(r => r !== s && isMail(r.mail) && (!r.rel || /mother|father|parent|guardian/i.test(r.rel))).filter((r, i, l) => l.findIndex(x => x.mail.toLowerCase() === r.mail.toLowerCase()) === i && !(s && s.mail && s.mail.toLowerCase() === r.mail.toLowerCase())).map(r => {
-      const b = h('input', { type: 'checkbox', 'data-mail': r.mail.toLowerCase(), onchange: () => { const l = mails(F.cc.i.value).filter(m => m.toLowerCase() !== r.mail.toLowerCase()); if (b.checked) l.push(r.mail); F.cc.i.value = l.join(', '); refresh(); } });
-      return h('label', { class: 'tick' }, b, h('span', {}, 'Add ' + r.name + (r.rel ? ' (' + r.rel + ')' : '') + ' to Cc')); }));
     refresh();
+  }
+
+  // ---------- Who is billed, and who gets it. To starts as the contract signer; only Finance ticks or swaps ----------
+  const nameOf = (r) => r.name + (r.rel ? ' (' + r.rel + ')' : ''), has = (list, m) => !!m && list.some(x => x.toLowerCase() === m.toLowerCase()), without = (list, ...ms) => list.filter(x => !has(ms, x));
+  const ticks = new Map(); // one per address, kept so that the focus stays on it
+  function tickOf(r) {
+    const k = r.mail.toLowerCase(), was = ticks.get(k); if (was) { was.r = r; was.name.textContent = 'Add ' + nameOf(r) + ' to Cc'; return was; } // two people can share an address: it names the one it stands for now
+    const id = 'cc-' + ticks.size, box = h('input', { type: 'checkbox', 'aria-labelledby': id, 'aria-describedby': id + '-d', onchange: () => { const l = without(mails(F.cc.i.value), r.mail); F.cc.i.value = (box.checked ? [r.mail].concat(l) : l).join(', '); refresh(); } });
+    const sub = h('small', { id: id + '-d' }), name = h('span', { id }, 'Add ' + nameOf(r) + ' to Cc'), t = { r, box, name, sub, el: h('label', { class: 'tick' }, box, h('span', {}, name, sub)) }; ticks.set(k, t); return t;
+  }
+  // null until AIMS and the invoices are read. people: whom SAP bills; late: those of them who aren't on the email yet
+  function readBilled(to, ccl) {
+    if (st.family === 'reading') return null;
+    const people = [], rows = st.rows || [], on = to.concat(ccl), known = rows.map(r => r.mail).filter(isMail), s = st.signer;
+    st.docs.filter(d => d.inv && d.inv.bill).forEach(d => {
+      const row = billedRow(d.inv.bill, rows), key = row || words(d.inv.bill); let g = people.find(x => x.key === key);
+      if (!g) people.push(g = { key, row, mail: row && isMail(row.mail) ? row.mail : '', name: row ? nameOf(row) : d.inv.bill, nos: [] }); g.nos.push(d.inv.no);
+    });
+    if (!people.length) return null;
+    // someone without an address in AIMS counts as on the email once an address stands for them: each address for one person, none that belongs to someone else billed, or to ISS
+    const spare = [...new Set(without(on, s ? s.mail : '', ...people.map(g => g.mail)).filter(m => isMail(m) && !/@iss\.edu\.sg$/i.test(m)).map(m => m.toLowerCase()))], take = (ok) => { const i = spare.findIndex(ok); if (i >= 0) spare.splice(i, 1); return i >= 0; };
+    people.filter(g => g.row && !g.mail).concat(people.filter(g => !g.row)).forEach(g => { g.on = take(m => !has(known, m)) || (!g.row && take(() => true)); }); people.forEach(g => { if (g.mail) g.on = has(on, g.mail); });
+    const others = people.filter(g => !g.row || g.row !== s || (g.mail && !g.on)), late = st.rows ? others.filter(g => !g.on) : []; // the signer counts only when missing; without an address, the check on “To” says so
+    return { people, others, late, known, only: people.length === 1 ? people[0] : null };
+  }
+  const billedLate = (B) => joinAnd(B.late.map(g => g.name)) + (B.late.length > 1 ? ', who are billed, aren’t' : B.late[0].row ? ', who is billed, isn’t' : ', the name SAP bills, isn’t') + ' on this email.';
+  function swapTo() {
+    const g = st.billed.only, s = st.signer && isMail(st.signer.mail) ? st.signer.mail : '', to = mails(F.to.i.value), l = without(mails(F.cc.i.value), g.mail, s), rest = without(to, g.mail, s), back = has(to, g.mail);
+    F.to.i.value = [back ? s : g.mail].concat(rest).join(', ');
+    if (!back) st.wasCc = has(mails(F.cc.i.value), g.mail);
+    F.cc.i.value = (back ? (st.wasCc ? [g.mail] : []) : s ? [s] : []).concat(l).join(', '); if (back) st.wasCc = true;
+    F.to.i.dataset.own = F.cc.i.dataset.own = '1'; refresh(); if (!swap.isConnected) F.to.i.focus();
+  }
+  function showBilled(B, to, ccl) {
+    const s = st.signer, sMail = s && isMail(s.mail) ? s.mail : '', one = st.docs.filter(d => d.inv).length === 1, are = one ? 'The invoice is billed to ' : 'The invoices are billed to ', on = one ? 'on the invoice' : 'on the invoices', rows = st.rows || [], g = B && B.only;
+    // the line under To says who that address is
+    const at = to.length === 1 && isMail(to[0]) ? to[0] : '', r = at && (has([sMail], at) ? s : B && (B.people.find(x => has([x.mail], at)) || {}).row || rows.find(x => has([x.mail], at)));
+    signer.textContent = !at || !st.rows ? '' : !r ? 'Not an address in AIMS’s family list' : r === s ? nameOf(s) + ', who signs the contract in AIMS' + (g && g.row === s ? ' and is billed ' + on : '') : B && B.people.some(x => x.row === r) ? nameOf(r) + ', billed ' + on : nameOf(r) + ', in AIMS’s family list'; signer.hidden = !signer.textContent;
+    const inTo = !!g && has(to, g.mail), both = inTo && has(to, sMail) && !has([sMail], g.mail), canSwap = !!g && !!g.mail && !has([sMail], g.mail) && !both, note = !!B && B.others.length > 0 && !(inTo && (!sMail || both)), quiet = note && !B.late.length;
+    const inBox = !note ? [] : inTo ? (canSwap ? [s] : []) : B.people.filter(x => x.mail && !has(to, x.mail)).map(x => x.row), mine = inBox.filter((x, i, l) => l.findIndex(y => has([y.mail], x.mail)) === i).map(tickOf);
+    const rest = rows.filter(x => isMail(x.mail) && !has(to.concat(mine.map(t => t.r.mail)), x.mail) && (x === s || !x.rel || /mother|father|parent|guardian/i.test(x.rel))).filter((x, i, l) => l.findIndex(y => has([y.mail], x.mail)) === i).map(tickOf);
+    ticks.forEach(t => { t.box.checked = has(ccl, t.r.mail); t.sub.replaceChildren(...(mine.includes(t) && !quiet && !t.box.checked && !inTo ? [h('b', {}, 'Suggested,'), ' so the person billed gets the invoices', h('br')] : []), t.r.mail); });
+    const had = root.activeElement, put = (el, kids) => { if (kids.length !== el.childNodes.length || kids.some((k, i) => k !== el.childNodes[i])) el.replaceChildren(...kids); };
+    let kids = [];
+    if (note) {
+      const typeIt = ' so type their address in Cc.', notTo = to.some(m => has(B.known, m)) ? ', not to the parent in To.' : '.'; let bold = are + (g ? g.name : { 2: 'two', 3: 'three' }[B.people.length] || B.people.length) + (g ? '' : ' people:'), text;
+      if (g && inTo && canSwap) { bold = ''; text = nameOf(s) + ' signs the contract in AIMS.'; }
+      else if (g) text = quiet ? '.' : !g.row ? ', a name we can’t match to a parent in AIMS.' + (rest.length ? ' If it is a parent below, tick them. If not, type the right address in Cc.' : ' Type their address in Cc.') : notTo + (g.mail ? '' : ' AIMS has no email for them,' + typeIt);
+      else text = ' ' + B.people.map((x, i) => (i && i === B.people.length - 1 ? 'and ' : '') + x.name + ' on ' + joinAnd(x.nos)).join(', ') + '.' + B.late.filter(x => !x.mail).map(x => (x.row ? ' AIMS has no email for ' + x.name + ',' : ' We can’t match ' + x.name + ' to a parent in AIMS,') + typeIt).join('');
+      const rel = (x, y) => x.rel && !(y && y.rel === x.rel) && (!y || y.rel) ? x.rel : x.name;
+      if (canSwap) swap.textContent = inTo ? 'Put ' + rel(s, g.row) + ' back in To' : sMail ? 'Swap: ' + rel(g.row, s) + ' in To, ' + rel(s, g.row) + ' in Cc' : 'Put ' + g.row[g.row.rel ? 'rel' : 'name'] + ' in To';
+      const k = bold + '|' + text + quiet, p = billed.dataset.k === k && billed.firstChild ? billed.firstChild : h('p', {}, quiet || !bold ? bold : h('b', {}, bold), text); billed.dataset.k = k;
+      kids = [p].concat(mine.map(t => t.el), canSwap ? [swap] : []);
+    }
+    billed.hidden = !note; billed.className = quiet ? 'bill ok' : 'bill'; put(billed, kids); put(cc, rest.map(t => t.el));
+    if (had && had.isConnected && root.activeElement !== had) had.focus({ preventScroll: true }); // moving a tick box drops the focus
   }
 
   // ---------- The PDFs ----------
@@ -482,9 +547,9 @@
   function refresh() {
     const paidRaw = clean(F.paid.i.value).replace(/^S?\$ ?/i, ''), paidOk = !paidRaw || /^\d[\d,]*(\.\d{1,2})?$/.test(paidRaw), paid = paidRaw && paidOk ? cents(paidRaw) : 0;
     const real = st.docs.filter(d => d.inv && !/^WAITING/.test(d.inv.adm)), adms = [...new Set(real.map(d => d.inv.adm))];
-    if (!st.busy && ((st.adm && !st.docs.length) || (adms.length === 1 && st.adm && adms[0] !== st.adm))) { st.adm = ''; startAfresh(); return refresh(); }
+    if (!st.busy && (((st.adm || st.had) && !st.docs.length) || (adms.length === 1 && st.adm && adms[0] !== st.adm))) { st.adm = ''; st.had = false; startAfresh(); return refresh(); }
+    if (st.docs.some(d => d.inv)) st.had = true; // a credit note under WAITING gives no admission number
     if (adms.length === 1) st.adm = adms[0];
-    syncTicks(); signer.textContent = st.family === 'ok' && F.to.i.value.trim().toLowerCase() === st.signer.mail.toLowerCase() ? st.signer.name + ', who signs the contract in AIMS' : ''; signer.hidden = !signer.textContent;
     const base = { student: st.aims.student, intake: st.intake, accepted: st.accepted }; let plan = makePlan(st.docs, base);
     const pays = plan.pays || []; if (!paid) st.paidDue = ''; else if (!st.paidDue && pays.length) st.paidDue = pays[0].due;
     const lost = !!paid && !!pays.length && !pays.some(p => p.due === st.paidDue);
@@ -495,10 +560,13 @@
     if (!paidOk) stops.push('“Already paid” needs an amount like 500.00.');
     if (st.docs.reduce((a, d) => a + (d.size || 0), 0) > MAX_BYTES) stops.push('These PDFs are too large together for one email.');
     const toList = mails(F.to.i.value), ccList = allCc(), badMail = toList.concat(ccList).filter(m => !isMail(m));
+    const B = st.billed = st.docs.every(d => !d.inv || !st.aims.student || sameStudent(d.inv.student, noSuffix(st.aims.student))) ? readBilled(toList, ccList) : null; showBilled(B, toList, ccList);
+    if (B && B.late.length) checks.unshift({ t: billedLate(B), act: 'Choose who gets it', go: () => { const x = billed.querySelector('input') || F.cc.i; x.scrollIntoView({ block: 'center' }); x.focus(); } });
+    if (!plan.empty && st.docs.some(d => d.inv && !d.inv.bill)) checks.push('SAP’s “Bill to” name couldn’t be read, so check who is billed.');
     if (st.family === 'unread') checks.push('AIMS’s family list couldn’t be read, so type the address yourself.');
     if (st.family === 'nosigner') checks.push('AIMS doesn’t show which parent signs the contract, so type the address yourself.');
-    if (st.family === 'nomail') checks.push('AIMS has no email for ' + st.signer.name + ', who signs the contract. Type the address yourself.');
-    if (st.family === 'ok' && !toList.some(m => m.toLowerCase() === st.signer.mail.toLowerCase())) checks.push('“To” isn’t the contract signer’s address in AIMS.');
+    if (st.family === 'nomail') checks.push('AIMS has no email for ' + st.signer.name + ', who signs the contract' + (B && B.people.some(g => g.row === st.signer) ? ' and is billed' : '') + '. Type the address yourself.');
+    if (st.family === 'ok' && !toList.some(m => m.toLowerCase() === st.signer.mail.toLowerCase()) && !(B && has(ccList, st.signer.mail) && B.others.some(g => has(toList, g.mail)))) checks.push('“To” isn’t the contract signer’s address in AIMS.');
     const ready = !plan.empty && !stops.length && !st.busy;
     if (plan.student) setOnce({ i: F.child.i.dataset.aims ? { dataset: { own: 1 } } : F.child.i }, titleCase(plan.student));
     const f = { greeting: clean(F.greeting.i.value) || 'Parent(s)/Guardian', child: clean(F.child.i.value) || titleCase(plan.student || ''), returning: isNew.value === 'old', name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value) };
@@ -510,8 +578,8 @@
     docs.replaceChildren(...st.docs.map(d => h('li', {}, h('span', { class: 'n' }, d.inv ? d.inv.no : d.file), h('span', { class: 'd' }, d.inv ? 'due ' + shortDate(d.inv.due) : 'not used'), d.inv ? h('span', {}, money(d.inv.total)) : null,
       h('button', { type: 'button', class: 'link', 'aria-label': 'Remove ' + (d.inv ? d.inv.no : d.file), onclick: () => { st.docs = st.docs.filter(x => x !== d); if (d.inv) delete st.accepted[d.inv.no]; refresh(); } }, 'Remove'))));
     const ok = st.docs.filter(d => d.inv).length; count.textContent = st.busy ? 'Reading the PDFs…' : ok ? ok + (ok === 1 ? ' PDF' : ' PDFs') + ' read, ' + money(st.docs.reduce((a, d) => a + (d.inv ? d.inv.total : 0), 0)) + ' in total. Is that every invoice and credit note?' : ''; count.hidden = !count.textContent;
-    const fill = (el, head, list) => { const t = list.join('\n'); if (el.dataset.t === t) return; el.dataset.t = t; el.hidden = !list.length; el.replaceChildren(...(list.length ? [h('b', {}, head), h('ul', {}, list.map(x => h('li', {}, x)))] : [])); };
-    fill(stop, 'Sort this out first', stops); fill(look, 'Please check', plan.empty ? checks.filter(c => !/wasn’t checked/.test(c)) : checks);
+    const fill = (el, head, list) => { const t = list.map(x => x.t || x).join('\n'); if (el.dataset.t === t) return; el.dataset.t = t; el.hidden = !list.length; el.replaceChildren(...(list.length ? [h('b', {}, head), h('ul', {}, list.map(x => x.t ? h('li', {}, x.t + ' ', h('button', { type: 'button', class: 'link', onclick: x.go }, x.act)) : h('li', {}, x)))] : [])); };
+    fill(stop, 'Sort this out first', stops); fill(look, 'Please check', plan.empty ? checks.filter(c => c.t || !/wasn’t checked/.test(c)) : checks);
     waits.replaceChildren(...plan.waiting.map(i => { const b = h('input', { type: 'checkbox', onchange: () => { st.accepted[i.no] = b.checked; refresh(); } }); b.checked = !!st.accepted[i.no]; return h('label', { class: 'tick' }, b, h('span', {}, i.no + ' (' + money(i.total) + ') belongs to this student')); }));
     if (ready && st.result && /^(already|unsure|silent)$/.test(st.result.state) && st.result.at && st.result.inv !== invoices().join()) { st.result = null; st.again = false; } // other invoices: the web app is asked again
     const need = [!me.from && 'your Google account', !toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean);
@@ -521,8 +589,8 @@
     form.inert = !!st.wait && st.wait.kind !== 'check'; // what is on its way can't be changed meanwhile
     showFrom(); showResult(); showEnd();
     note.textContent = st.wait ? (st.wait.kind === 'check' ? 'Checking your Google account in the small window…' : st.wait.kind === 'send' ? 'Sending in the small window…' : 'Making the draft in the small window…')
-      : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : need.length ? 'Still needed: ' + joinAnd(need) + '.'
-      : TEST ? 'Test site: goes only to ' + me.from + ', not to the family.' : 'Goes to ' + joinAnd(toList) + (ccList.length ? ', with ' + ccList.length + ' in Cc' : '') + ', from ' + me.from + '.';
+      : st.blocked ? 'Chrome blocked the small Google window. Allow pop-ups for AIMS, then press again.' : R ? resultLine(R) : !ready ? '' : st.family === 'reading' ? 'Reading the family list in AIMS…' : (need.length ? 'Still needed: ' + joinAnd(need) + '.'
+      : TEST ? 'Test site: goes only to ' + me.from + ', not to the family.' : 'Goes to ' + joinAnd(toList) + (ccList.length ? ', with ' + ccList.length + ' in Cc' : '') + ', from ' + me.from + '.') + (B && B.late.length ? ' ' + billedLate(B) : '');
   }
 
   // ---------- Google: which account, sending, drafts. Everything goes through a small window that answers with a message ----------

@@ -32,3 +32,4 @@ One line per promotion to live AIMS (tools/promote.js, D104). Roll back: `node t
 - live-v1.35.1, 2026-12-23: checked on test 2026-12-23, web app version 18, beta 1.35.1 at 27507a6.
   - "ISS invoice email" stays at version 3. One line of wording changed since 1.35.0.
 - live-v1.36.0, 2026-12-23: checked on test 2026-12-23, web app version 18, beta 1.36.0 at 5caa8b1.
+- live-v1.37.0, 2026-12-23: checked on test 2026-12-23, web app version 18, beta 1.37.0 at a1d1efc.
