@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.37.2
+// @version      1.38.0
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -271,7 +271,9 @@
       + '<p style="margin:0;font-size:24px;line-height:1.15;font-weight:700;color:' + (i ? '#262626' : '#700830') + '">' + money(p.total) + '</p><p style="margin:4px 0 0 0;font-size:14px;color:#182830">due <b>' + longDate(p.due) + '</b></p>'
       + (p.eb ? '<p style="margin:8px 0 0 0;font-size:13px;line-height:1.5;color:#a33f00;font-weight:700">or ' + money(p.total - p.eb.off) + ' if paid by ' + dayMonth(p.eb.by) + ', saving ' + money(p.eb.off) + '</p>' : '') + '</td>';
   }
-  // f: {greeting, child, returning, name, email, phone}
+  // The closing contacts: shared team addresses as published on iss.edu.sg/contact-us, never a person's (Liang, 28 Dec 2026).
+  const TEAMS = [['E-CONTRACT AND JOINING ISS', 'Admissions Team', 'admissions@iss.edu.sg'], ['FEES AND PAYMENTS', 'Finance Team', 'finance_share@iss.edu.sg'], ['STUDENT RECORDS AND STUDENT’S PASS', 'Registrar’s Office', 'registrar@iss.edu.sg']];
+  // f: {greeting, child, returning}
   function render(plan, f) {
     const P = plan.pays, n = P.length, steps = NUM[n + 1] || String(n + 1), g = gradeWords(plan.grade), child = esc(f.child);
     const full = P.reduce((a, p) => a + p.total, 0), off = P.reduce((a, p) => a + (p.eb ? p.eb.off : 0), 0);
@@ -313,9 +315,7 @@
       + box('1px solid #ead9e0;border-radius:14px;padding:14px 16px', '<p style="margin:0 0 8px 0;font-size:15px;font-weight:700;color:#262626">Bank transfer, including from overseas</p><p style="margin:0;font-size:13px;line-height:1.8;color:#555555">Account name: <span style="color:#262626">ISS International School Pte. Ltd.</span><br>Bank: <span style="color:#262626">DBS Bank</span><br>Account number: <span style="color:#262626">003-922508-3</span><br>Bank code: <span style="color:#262626">7171</span>&nbsp; |&nbsp; Branch code: <span style="color:#262626">003</span><br>SWIFT: <span style="color:#262626">DBSSSGSG</span></p>') + '</td></tr>' + GAP
       + '<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #ead9e0;border-radius:20px;padding:20px 22px"><p style="margin:0 0 10px 0;font-size:11px;letter-spacing:0.1em;font-weight:700;color:#6b6b6b">YOUR INVOICES (ATTACHED)</p><p style="margin:0;font-size:13px;line-height:1.9;color:#555555">' + invs + '</p>'
       + '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;border-top:2px solid #700830"><tbody><tr><td style="padding:16px 0 4px 0"><p style="margin:0;font-size:17px;font-weight:700;color:#700830">Questions?</p><p style="margin:2px 0 0 0;font-size:14px;line-height:1.6;color:#555555">Reply to this email, or contact the right team directly.</p></td></tr></tbody></table>'
-      + '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody>' + (f.name || f.email || f.phone ? '<tr><td ' + LAB + 'border-bottom:1px solid #ead9e0;' + LAB2 + '>FEES AND PAYMENTS</td><td valign="top" style="padding:14px 0;border-bottom:1px solid #ead9e0;font-size:14px;line-height:22px;color:#262626">'
-        + [f.name ? '<b>Finance, ' + esc(f.name) + '</b>' : '<b>Finance</b>', f.email ? '<a href="mailto:' + esc(f.email) + '" style="color:#700830;text-decoration:none;font-weight:600" target="_blank">' + esc(f.email) + '</a>' : '', f.phone ? '<span style="color:#700830;font-weight:600">' + esc(f.phone) + '</span>' : ''].filter(Boolean).join('<br>') + '</td></tr>' : '')
-      + '<tr><td ' + LAB + LAB2 + '>E-CONTRACT AND JOINING ISS</td><td valign="top" style="padding:14px 0;font-size:14px;line-height:22px;color:#262626"><b>Admissions Team</b><br><a href="mailto:admissions@iss.edu.sg" style="color:#700830;text-decoration:none;font-weight:600" target="_blank">admissions@iss.edu.sg</a></td></tr></tbody></table></td></tr>' + GAP
+      + '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody>' + TEAMS.map(([what, who, mail], i) => { const line = i < TEAMS.length - 1 ? 'border-bottom:1px solid #ead9e0;' : ''; return '<tr><td ' + LAB + line + LAB2 + '><p style="margin:0">' + what + '</p></td><td valign="top" style="padding:14px 0;' + line + 'font-size:14px;line-height:22px;color:#262626"><b>' + who + '</b><br><a href="mailto:' + mail + '" style="color:#700830;text-decoration:none;font-weight:600" target="_blank">' + mail + '</a></td></tr>'; }).join('') + '</tbody></table></td></tr>' + GAP
       + '<tr><td style="padding:4px 12px 8px 12px;font-size:11px;line-height:1.6;color:#6b6b6b"><p style="margin:0 0 2px 0;font-weight:700;font-style:italic;color:#700830">Educating to Make a Difference</p><p style="margin:0">ISS International School, 21 Preston Road, Singapore 109355&nbsp; |&nbsp; <a href="tel:+6564754188" style="color:#6b6b6b" target="_blank">+65 6475 4188</a></p></td></tr></tbody></table></td></tr></tbody></table></div>';
   }
   function plainText(html) {
@@ -336,7 +336,7 @@
   if (!field('txtFullname')) return;
 
   const h = (tag, at, ...kids) => { const e = document.createElement(tag); Object.keys(at || {}).forEach(k => { const v = at[k]; if (v == null || v === false) return; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }); e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
-  const ME = 'iss-invoice-sender', TEST = location.hostname === 'isstest.aimsapp.com'; let me = {}; try { me = JSON.parse(localStorage.getItem(ME) || '{}') || {}; } catch (e) { me = {}; }
+  const ME = 'iss-invoice-sender', TEST = location.hostname === 'isstest.aimsapp.com'; let me = {};
   const st = { docs: [], accepted: {}, busy: 0, plan: null, html: '', family: 'none', preferred: '', paidDue: '', adm: '', aims: {}, wait: null, result: null, went: null, again: false, wrong: null, draft: '', last: {} };
   const host = h('div', { id: 'iss-invoice' }); const root = host.attachShadow({ mode: 'open' });
   const CSS = ':host{all:initial}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit}.open{display:var(--iss-inv-open,block);position:fixed;right:24px;bottom:24px;z-index:2147483000;background:#8B1B3F;color:#fff;border:0;border-radius:999px;padding:12px 22px;font:600 14px/20px Montserrat,"Segoe UI",sans-serif;box-shadow:0 4px 14px rgba(35,55,70,.28);cursor:pointer}.open:hover,.go:hover:enabled{background:#721634}'
@@ -355,8 +355,7 @@
     + '.go{white-space:nowrap;border:0;border-radius:999px;background:#8B1B3F;color:#fff;font-weight:600;padding:11px 22px;cursor:pointer}.go:disabled{background:#e9e2e5;color:#6b6b6b;cursor:default}:focus-visible{outline:2px solid #233746;outline-offset:2px}[hidden]{display:none!important}@media(max-width:900px){dialog[open]{grid-template:auto auto minmax(300px,1fr) auto/1fr;overflow:auto}.form{border:0}}';
   const CC = 'meiso@iss.edu.sg, admissions@iss.edu.sg'; // Liang, 22 Dec 2026: in every new email; Finance can remove them
   const inp = (label, at) => { const i = h('input', Object.assign({ type: 'text', autocomplete: 'off', oninput: () => { i.dataset.own = '1'; refresh(); } }, at)); return { el: h('label', { class: 'f' }, label, i), i }; };
-  const F = { to: inp('To'), cc: inp('Cc', { value: CC }), subject: inp('Subject'), greeting: inp('Greeting', { value: 'Parent(s)/Guardian' }), child: inp('Child’s name in the email'), paid: inp('Already paid (S$)', { inputmode: 'decimal', placeholder: '0.00' }),
-    name: inp('Your name', { value: me.name || '' }), email: inp('Your email', { value: me.email || '', type: 'email' }), phone: inp('Your phone', { value: me.phone || '' }) };
+  const F = { to: inp('To'), cc: inp('Cc', { value: CC }), subject: inp('Subject'), greeting: inp('Greeting', { value: 'Parent(s)/Guardian' }), child: inp('Child’s name in the email'), paid: inp('Already paid (S$)', { inputmode: 'decimal', placeholder: '0.00' }) };
   const isNew = h('select', { onchange: () => refresh() }, h('option', { value: 'new' }, 'New to ISS'), h('option', { value: 'old' }, 'Returning'));
   const takeOff = h('select', { onchange: () => { if (takeOff.value) st.paidDue = takeOff.value; refresh(); } });
   const file = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, 'aria-label': 'Invoice PDFs', onchange: () => { const l = Array.from(file.files); file.value = ''; add(l); } });
@@ -370,8 +369,7 @@
   const done = h('div', { class: 'box done', hidden: true });
   const end = h('div', { class: 'end', hidden: true });
   const form = h('div', { class: 'form' }, done, h('h3', {}, 'Invoices from SAP'), drop, docs, count, stop, waits, look, h('h3', {}, 'Who it goes to'), from, F.to.el, signer, billed, cc, F.cc.el,
-      h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)),
-      h('h3', {}, 'Your details, for the family’s questions'), F.name.el, h('div', { class: 'two' }, F.email.el, F.phone.el), h('p', { style: 'margin:8px 0 0;color:#6b6b6b' }, 'Remembered in this browser.'));
+    h('h3', {}, 'What it says'), F.subject.el, F.greeting.el, h('div', { class: 'two' }, F.child.el, h('label', { class: 'f' }, 'Student is', isNew), F.paid.el, h('label', { class: 'f' }, 'Take it off', takeOff)));
   const dlg = h('dialog', { 'aria-label': TITLE }, h('header', {}, h('h2', {}, TITLE), who, h('button', { type: 'button', class: 'link', onclick: askClose }, 'Close')),
     form,
     view, h('footer', {}, note, goTo, save, go), end);
@@ -407,9 +405,9 @@
   ['dragover', 'dragenter'].forEach(n => dlg.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
   dlg.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
   dlg.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(Array.from(e.dataTransfer.files || [])); });
-  function remember() { me = { name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value), from: me.from || '', key: me.key || '' }; try { localStorage.setItem(ME, JSON.stringify(me)); } catch (e) { /* private window: typed again next time */ } }
-  if (!isMail(me.from || '') || !me.key) { me.from = ''; me.key = ''; }
-  ['name', 'email', 'phone'].forEach(k => F[k].i.addEventListener('change', remember));
+  function remember() { try { localStorage.setItem(ME, JSON.stringify(me)); } catch (e) { /* private window: checked again next time */ } }
+  // Read at each opening, so an account checked in another AIMS tab counts here too. Only these two are kept: older versions also stored a name, an e-mail and a phone.
+  function recall() { let s = null; try { s = JSON.parse(localStorage.getItem(ME)); } catch (e) { /* unreadable or blocked */ } if (s && isMail(s.from || '') && s.key) me = { from: s.from, key: s.key }; remember(); }
 
   // ---------- What AIMS knows ----------
   function readAims() {
@@ -453,7 +451,7 @@
   }
   async function openPanel() {
     if (dlg.open) return;
-    const a = readAims(); dlg.showModal(); // closing cleared everything, so each opening reads AIMS afresh
+    const a = readAims(); recall(); dlg.showModal(); // closing cleared everything, so each opening reads AIMS afresh
     st.aims = a; who.textContent = a.student + (a.app || a.urid ? ' · ' + (a.app || a.urid) : ''); st.family = 'reading'; st.rows = null; ticks.clear(); startAfresh(); refresh();
     let f = null, sg = null; try { f = await readFamily(a); } catch (e) { f = null; }
     if (IS_STU) try { sg = await readSigner(); } catch (e) { sg = null; }
@@ -569,7 +567,7 @@
     if (st.family === 'ok' && !toList.some(m => m.toLowerCase() === st.signer.mail.toLowerCase()) && !(B && has(ccList, st.signer.mail) && B.others.some(g => has(toList, g.mail)))) checks.push('“To” isn’t the contract signer’s address in AIMS.');
     const ready = !plan.empty && !stops.length && !st.busy;
     if (plan.student) setOnce({ i: F.child.i.dataset.aims ? { dataset: { own: 1 } } : F.child.i }, titleCase(plan.student));
-    const f = { greeting: clean(F.greeting.i.value) || 'Parent(s)/Guardian', child: clean(F.child.i.value) || titleCase(plan.student || ''), returning: isNew.value === 'old', name: clean(F.name.i.value), email: clean(F.email.i.value), phone: clean(F.phone.i.value) };
+    const f = { greeting: clean(F.greeting.i.value) || 'Parent(s)/Guardian', child: clean(F.child.i.value) || titleCase(plan.student || ''), returning: isNew.value === 'old' };
     if (ready) setOnce(F.subject, subjectOf(plan, f)); else if (!F.subject.i.dataset.own) F.subject.i.value = '';
     if (ready && F.subject.i.dataset.own && !(F.subject.i.value.includes(money(plan.pays[0].total)) && F.subject.i.value.includes(dayMonth(plan.pays[0].due)))) checks.push('You typed the subject yourself. Check its amount and date.');
     if (st.draft) checks.push('You made a draft at ' + st.draft + '. If you send from here, delete that draft in Gmail.');
@@ -583,8 +581,8 @@
     fill(stop, 'Sort this out first', stops); fill(look, 'Please check', plan.empty ? checks.filter(c => c.t || !/wasn’t checked/.test(c)) : checks);
     waits.replaceChildren(...plan.waiting.map(i => { const b = h('input', { type: 'checkbox', onchange: () => { st.accepted[i.no] = b.checked; refresh(); } }); b.checked = !!st.accepted[i.no]; return h('label', { class: 'tick' }, b, h('span', {}, i.no + ' (' + money(i.total) + ') belongs to this student')); }));
     if (ready && st.result && /^(already|unsure|silent)$/.test(st.result.state) && st.result.at && st.result.inv !== invoices().join()) { st.result = null; st.again = false; } // other invoices: the web app is asked again
-    const need = [!me.from && 'your Google account', !toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0], !f.name && 'your name', !isMail(f.email) && 'your email', !f.phone && 'your phone'].filter(Boolean);
-    st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : !f.name ? F.name.i : !isMail(f.email) ? F.email.i : !f.phone ? F.phone.i : null; goTo.hidden = !ready || !st.missing || !!st.wait;
+    const need = [!me.from && 'your Google account', !toList.length && 'a To address', badMail.length && 'a valid address instead of ' + badMail[0]].filter(Boolean);
+    st.missing = !me.from ? check : !toList.length || badMail.length ? (toList.some(m => !isMail(m)) || !toList.length ? F.to.i : F.cc.i) : null; goTo.hidden = !ready || !st.missing || !!st.wait;
     const can = ready && !need.length && st.family !== 'reading' && !st.wait, R = st.result, held = (otherBox() || !!R && !!R.at && /^(already|unsure)$/.test(R.state)) && !st.again;
     save.disabled = !can; go.disabled = !can || isSent() || held;
     form.inert = !!st.wait && st.wait.kind !== 'check'; // what is on its way can't be changed meanwhile
@@ -616,7 +614,7 @@
     fromMore.replaceChildren(...(w ? [h('p', {}, 'Google in this Chrome is signed in as ' + w.from + ', not ' + me.from + '. To send from ' + me.from + ', sign out of the other account in Google first.'),
       h('button', { type: 'button', class: 'link', onclick: () => { setFrom(w.from, w.key); st.wrong = null; st.result = null; refresh(); check.focus(); } }, 'Use ' + w.from + ' instead')] : []));
   }
-  function setFrom(from, key) { if (!clean(F.email.i.value) || clean(F.email.i.value).toLowerCase() === me.from) F.email.i.value = from; me.from = from; me.key = key; remember(); }
+  function setFrom(from, key) { me = { from, key }; remember(); }
   function showResult() {
     const R = st.result || (otherBox() ? { state: 'other' } : null), on = !!R && (/^(drafted|already|unsure)$/.test(R.state) || otherBox()) && !st.wait, k = on ? R.state + R.at + otherBox() : ''; done.hidden = !on; if (done.dataset.k === k) return; done.dataset.k = k;
     if (!on) { done.replaceChildren(); return; }
