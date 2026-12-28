@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.37.1
+// @version      1.37.2
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -574,7 +574,8 @@
     if (ready && F.subject.i.dataset.own && !(F.subject.i.value.includes(money(plan.pays[0].total)) && F.subject.i.value.includes(dayMonth(plan.pays[0].due)))) checks.push('You typed the subject yourself. Check its amount and date.');
     if (st.draft) checks.push('You made a draft at ' + st.draft + '. If you send from here, delete that draft in Gmail.');
     const html = ready ? render(plan, f) : ''; st.plan = plan;
-    if (html !== st.html || !view.firstChild) { st.html = html; view.replaceChildren(html ? h('iframe', { title: 'Email preview', sandbox: '', srcdoc: '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">' + forPreview(html) }) : h('p', { class: 'none' }, st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.')); }
+    const none = html ? '' : st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.';
+    if (html !== st.html || none !== st.none || !view.firstChild) { st.html = html; st.none = none; view.replaceChildren(html ? h('iframe', { title: 'Email preview', sandbox: '', srcdoc: '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">' + forPreview(html) }) : h('p', { class: 'none' }, none)); }
     docs.replaceChildren(...st.docs.map(d => h('li', {}, h('span', { class: 'n' }, d.inv ? d.inv.no : d.file), h('span', { class: 'd' }, d.inv ? 'due ' + shortDate(d.inv.due) : 'not used'), d.inv ? h('span', {}, money(d.inv.total)) : null,
       h('button', { type: 'button', class: 'link', 'aria-label': 'Remove ' + (d.inv ? d.inv.no : d.file), onclick: () => { st.docs = st.docs.filter(x => x !== d); if (d.inv) delete st.accepted[d.inv.no]; refresh(); } }, 'Remove'))));
     const ok = st.docs.filter(d => d.inv).length; count.textContent = st.busy ? 'Reading the PDFs…' : ok ? ok + (ok === 1 ? ' PDF' : ' PDFs') + ' read, ' + money(st.docs.reduce((a, d) => a + (d.inv ? d.inv.total : 0), 0)) + ' in total. Is that every invoice and credit note?' : ''; count.hidden = !count.textContent;
@@ -2771,7 +2772,7 @@ body.iris-apprec td.legacy-grid-mobile-host>.iris-rp{grid-column:3;grid-row:2}
 .iris-dlg.iris-reb-dlg{width:min(880px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 32px);padding:0;overflow:hidden;background:#fff;box-sizing:border-box;font:400 14px/20px var(--iss-font);text-align:left}
 .iris-dlg.iris-reb-dlg[open]{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 360px}
 .iris-reb-dlg *{box-sizing:border-box;min-width:0}.iris-reb-dlg [hidden]{display:none!important}
-.iris-reb-head{grid-column:1/-1;padding:18px 24px 14px;border-bottom:1px solid var(--border-subtle,#e9e2e5)}.iris-reb-dlg .iris-reb-head h2{margin:0;font-size:20px;line-height:26px}
+.iris-reb-head{grid-column:1/-1;padding:18px 24px 14px;border-bottom:1px solid var(--border-subtle,#e9e2e5)}.iris-reb-dlg .iris-reb-head h2{margin:0;font-family:inherit;font-size:20px;line-height:26px}
 .iris-reb-body{display:contents}
 .iris-reb-q{overflow:auto;padding:18px 24px}
 .iris-reb-a{overflow:auto;padding:18px 24px;background:#faf7f5;border-left:1px solid var(--border-subtle,#e9e2e5)}
