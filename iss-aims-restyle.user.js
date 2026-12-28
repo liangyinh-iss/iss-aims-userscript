@@ -175,6 +175,7 @@
     [/^TECHNOLOGY( FEE)?$/, 'Technology', 'technology'],
     [/^(SALE OF )?YEARBOOK( FEE)?$/, 'Yearbook', 'yearbook'],
     [/^(PTA|PARENT TEACHER ASSOCIATION)( MEMBERSHIP)?( ANNUAL)?( SUBSCRIPTION)?( FEE)?( PER STUDENT)?$/, 'Parent Teacher Association membership', 'PTA']];
+  const MISC = ['EAL', 'technology', 'yearbook', 'PTA'];
   const DATE = /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g, YEAR = /(?<![\d\/])(?:20)?(\d\d)\/(?:20)?(\d\d)(?![\d\/])/g;
   const bareFee = (t) => clean(t.toUpperCase().replace(DATE, ' DATE ').replace(YEAR, ' ').replace(/NON-REFUNDABLE/g, ' ').replace(/\b[GK] ?\d{1,2}\b/g, ' ')
     .replace(/\b(1ST|2ND) INSTALMENT\b/g, ' ').replace(/\(?\bTERM \d\b\)?/g, ' ').replace(/\bACAD\.? YEAR\b|\bAY\b|\bYR\b/g, ' ').replace(/[^A-Z0-9%]+/g, ' '));
@@ -249,9 +250,13 @@
     if (!pays.length) stop.push('These invoices come to zero, so there is nothing to ask the family to pay.');
     const half = (n) => invs.filter(i => !i.cn).flatMap(i => i.items).filter(x => x.amt > 0 && x.fee.short === 'tuition' && x.fee.known && new RegExp(n + ' INSTALMENT', 'i').test(x.text)).map(x => { YEAR.lastIndex = 0; const m = YEAR.exec(x.text); return m ? m[1] : ''; });
     const fullYear = half('1ST').some(y => half('2ND').includes(y));
-    const nonRef = []; invs.forEach(i => { if (!i.cn) i.items.forEach(x => { if (/NON-REFUNDABLE/i.test(x.text) && x.amt > 0 && !nonRef.some(n => n.s === x.fee.short)) nonRef.push({ s: x.fee.short, r: x.fee.rank }); }); });
+    // Never refunded: what SAP marks so, the Fee Protection Scheme, and the miscellaneous fees of the student contract's Schedule C (Liang, 28 Dec 2026)
+    const billed = invs.filter(i => !i.cn).flatMap(i => i.items), left = (x) => !x.fee.known || billed.filter(y => y.fee.known && Math.floor(y.fee.rank) === Math.floor(x.fee.rank)).reduce((a, y) => a + y.amt, 0) > 0; // a fee waived in full isn't charged
+    const charged = billed.filter(x => x.amt > 0 && left(x)).sort((a, b) => a.fee.rank - b.fee.rank), named = (l) => [...new Set(l.map(x => x.fee.short))], isFps = (x) => x.fee.short === 'FPS', isMisc = (x) => x.fee.known && MISC.includes(x.fee.short);
+    const nonRef = named(charged.filter(x => /NON-REFUNDABLE/i.test(x.text) && !isFps(x) && !isMisc(x))), misc = named(charged.filter(isMisc));
+    if (charged.some(isFps)) nonRef.push('Fee Protection Scheme'); if (misc.length) nonRef.push('miscellaneous fees (' + joinAnd(misc) + ')');
     return { stop, check, waiting, ay, grade, pays, invs: invs.slice().sort((a, b) => (a.cn - b.cn) || (a.no < b.no ? -1 : 1)), student: main.student, adm: main.adm,
-      nonRef: nonRef.sort((a, b) => a.r - b.r).map(n => n.s), fullYear, paid: pays.some(p => p.paid) };
+      nonRef, fullYear, paid: pays.some(p => p.paid) };
   }
 
   // ---------- The approved email ----------
@@ -261,7 +266,8 @@
   const CARD = '<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #ead9e0;border-radius:20px;padding:24px 22px">';
   const H2 = (t) => '<p style="margin:0 0 16px 0;font-size:19px;line-height:1.2;font-weight:700;color:#700830">' + t + '</p>';
   const cal = (label, name, date) => '<a href="https://calendar.google.com/calendar/render?action=TEMPLATE&amp;text=' + encodeURIComponent('ISS school fees: ' + name) + '&amp;dates=' + calendar(date) + '" style="color:#700830;font-weight:600" target="_blank">' + label + '</a>';
-  const subjectOf = (plan, f) => { const p = plan.pays[0]; return f.child + '’s fees' + (plan.ay ? ' for ' + plan.ay : '') + ': ' + money(p.total) + ' due ' + dayMonth(p.due); };
+  // The words that tell this email from others come first; a phone shows about 40 characters. No amounts, because a subject shows on a locked phone (Liang, 28 Dec 2026).
+  const subjectOf = (plan, f) => 'School fees' + (plan.ay ? ' AY' + plan.ay : '') + ': ' + f.child + (plan.grade ? ', ' + gradeWords(plan.grade) : '') + (/^\d+$/.test(plan.adm) ? ' (ID ' + plan.adm + ')' : '');
   function step(n, last, title, body) {
     return '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody><tr><td width="42" valign="top" style="padding-top:1px"><table cellpadding="0" cellspacing="0" border="0"><tbody><tr><td width="28" height="28" align="center" valign="middle" bgcolor="#700830" style="background-color:#700830;width:28px;height:28px;border-radius:14px;color:#ffffff;font-size:14px;font-weight:700;line-height:28px;text-align:center">' + n + '</td></tr></tbody></table></td>'
       + '<td valign="top" style="padding-bottom:' + (last ? '0' : '22px') + '"><p style="margin:3px 0 6px 0;font-size:16px;font-weight:700;color:#262626">' + title + '</p>' + body + '</td></tr></tbody></table>';
@@ -271,8 +277,8 @@
       + '<p style="margin:0;font-size:24px;line-height:1.15;font-weight:700;color:' + (i ? '#262626' : '#700830') + '">' + money(p.total) + '</p><p style="margin:4px 0 0 0;font-size:14px;color:#182830">due <b>' + longDate(p.due) + '</b></p>'
       + (p.eb ? '<p style="margin:8px 0 0 0;font-size:13px;line-height:1.5;color:#a33f00;font-weight:700">or ' + money(p.total - p.eb.off) + ' if paid by ' + dayMonth(p.eb.by) + ', saving ' + money(p.eb.off) + '</p>' : '') + '</td>';
   }
-  // The closing contacts: shared team addresses as published on iss.edu.sg/contact-us, never a person's (Liang, 28 Dec 2026).
-  const TEAMS = [['E-CONTRACT AND JOINING ISS', 'Admissions Team', 'admissions@iss.edu.sg'], ['FEES AND PAYMENTS', 'Finance Team', 'finance_share@iss.edu.sg'], ['STUDENT RECORDS AND STUDENT’S PASS', 'Registrar’s Office', 'registrar@iss.edu.sg']];
+  // The closing contacts, the same whoever sends it. Finance's is Phek Ling's address, as in the approved template (Liang, 28 Dec 2026).
+  const TEAMS = [['E-CONTRACT AND JOINING ISS', 'Admissions Team', 'admissions@iss.edu.sg'], ['FEES AND PAYMENTS', 'Finance', 'yapphekling@iss.edu.sg'], ['STUDENT RECORDS AND STUDENT’S PASS', 'Registrar’s Office', 'registrar@iss.edu.sg']];
   // f: {greeting, child, returning}
   function render(plan, f) {
     const P = plan.pays, n = P.length, steps = NUM[n + 1] || String(n + 1), g = gradeWords(plan.grade), child = esc(f.child);
@@ -296,8 +302,8 @@
     const LAB = 'width="170" valign="top" style="width:170px;box-sizing:border-box;padding:14px 20px 14px 0;', LAB2 = 'font-size:11px;letter-spacing:0.08em;font-weight:700;color:#6b6b6b;line-height:22px"';
     return '<div dir="ltr"><table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#faf7f5" style="background-color:#faf7f5"><tbody><tr><td align="center" style="padding:20px 8px"><table width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#262626"><tbody>'
       + '<tr><td style="padding:4px 8px 16px 8px"><img src="https://www.iss.edu.sg/wp-content/uploads/2024/07/iss-logo.png" width="170" height="80" alt="ISS International School, Singapore Campus" style="display:block;width:170px;height:80px;border:0"></td></tr>'
-      + CARD + '<p style="margin:0 0 10px 0;font-size:12px;letter-spacing:0.1em;font-weight:600;color:#6b6b6b">' + (plan.ay ? 'AY' + plan.ay + ' ' : '') + 'SCHOOL FEES' + (g ? '&nbsp; |&nbsp; ' + g.toUpperCase() : '') + '</p>'
-      + '<p style="margin:0 0 12px 0;font-size:24px;line-height:1.25;font-weight:700;color:#700830">' + child + '’s fees' + (plan.ay ? ' for ' + plan.ay : '') + ', in ' + steps + ' simple steps</p>'
+      + CARD + (plan.ay || g ? '<p style="margin:0 0 10px 0;font-size:12px;letter-spacing:0.1em;font-weight:600;color:#6b6b6b">' + [plan.ay && 'AY' + plan.ay, g.toUpperCase()].filter(Boolean).join('&nbsp; |&nbsp; ') + '</p>' : '')
+      + '<p style="margin:0 0 12px 0;font-size:24px;line-height:1.25;font-weight:700;color:#700830">' + child + '’s school fees</p>'
       + '<p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#262626">Dear ' + esc(f.greeting) + ', we are delighted that ' + child + (f.returning ? ' is continuing with us' : ' is joining us') + (g ? ' in ' + g : '') + (plan.ay ? ' for the ' + plan.ay + ' academic year' : '') + '.</p>'
       + '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:2px solid #700830"><tbody>' + cards + '</tbody></table>'
       + ('<p style="margin:16px 0 0 0;font-size:13px;color:#6b6b6b">' + (plan.paid ? 'Still to pay' : plan.fullYear ? 'Total for the year' : 'Total of these invoices') + ': ' + money(full) + (off ? '&nbsp; (or ' + money(full - off) + ' with the early-bird saving)' : '') + '</p>') + '</td></tr>' + GAP
@@ -312,7 +318,7 @@
       + '<table cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0"><tbody><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px dashed #c9a3b2;border-radius:10px;padding:10px 16px;font-family:&#39;Courier New&#39;,Courier,monospace;font-size:17px;font-weight:700;letter-spacing:0.04em;color:#182830">' + esc(plan.adm + ' ' + plan.student.toUpperCase()) + '</td></tr></tbody></table>'
       + box('2px solid #700830;border-radius:14px;padding:16px', '<p style="margin:0 0 2px 0;font-size:11px;letter-spacing:0.1em;font-weight:700;color:#700830">RECOMMENDED&nbsp; |&nbsp; INSTANT, FROM A SINGAPORE BANK</p><p style="margin:0 0 14px 0;font-size:17px;font-weight:700;color:#262626">PayNow</p><p style="margin:0;font-size:13px;line-height:1.6">In your banking app, choose PayNow, then UEN. Pay to UEN <b>201316975E</b> and enter the reference above.' + (later ? ' ' + later : '') + '</p>') + space
       + box('1px solid #ead9e0;border-radius:14px;padding:14px 16px', '<p style="margin:0 0 4px 0;font-size:15px;font-weight:700;color:#262626">Credit card</p><p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:#555555">Through our partner CardUp. Any CardUp fee is shown before you confirm.</p><table cellpadding="0" cellspacing="0" border="0"><tbody><tr><td style="border:2px solid #700830;border-radius:999px"><a href="https://www.cardup.co/personal/discover/make/iss" style="display:inline-block;padding:8px 18px;font-size:13px;font-weight:700;color:#700830;text-decoration:none" target="_blank">Pay by card with CardUp</a></td></tr></tbody></table>') + space
-      + box('1px solid #ead9e0;border-radius:14px;padding:14px 16px', '<p style="margin:0 0 8px 0;font-size:15px;font-weight:700;color:#262626">Bank transfer, including from overseas</p><p style="margin:0;font-size:13px;line-height:1.8;color:#555555">Account name: <span style="color:#262626">ISS International School Pte. Ltd.</span><br>Bank: <span style="color:#262626">DBS Bank</span><br>Account number: <span style="color:#262626">003-922508-3</span><br>Bank code: <span style="color:#262626">7171</span>&nbsp; |&nbsp; Branch code: <span style="color:#262626">003</span><br>SWIFT: <span style="color:#262626">DBSSSGSG</span></p>') + '</td></tr>' + GAP
+      + box('1px solid #ead9e0;border-radius:14px;padding:14px 16px', '<p style="margin:0 0 8px 0;font-size:15px;font-weight:700;color:#262626">Bank transfer, including from overseas</p><p style="margin:0;font-size:13px;line-height:1.8;color:#555555">Account name: <span style="color:#262626">ISS International School Pte. Ltd.</span><br>Bank: <span style="color:#262626">DBS Bank Ltd</span><br>Account number: <span style="color:#262626">003-922508-3</span><br>Bank code: <span style="color:#262626">7171</span>&nbsp; |&nbsp; Branch code: <span style="color:#262626">003</span><br>SWIFT: <span style="color:#262626">DBSSSGSG</span></p>') + '</td></tr>' + GAP
       + '<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #ead9e0;border-radius:20px;padding:20px 22px"><p style="margin:0 0 10px 0;font-size:11px;letter-spacing:0.1em;font-weight:700;color:#6b6b6b">YOUR INVOICES (ATTACHED)</p><p style="margin:0;font-size:13px;line-height:1.9;color:#555555">' + invs + '</p>'
       + '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;border-top:2px solid #700830"><tbody><tr><td style="padding:16px 0 4px 0"><p style="margin:0;font-size:17px;font-weight:700;color:#700830">Questions?</p><p style="margin:2px 0 0 0;font-size:14px;line-height:1.6;color:#555555">Reply to this email, or contact the right team directly.</p></td></tr></tbody></table>'
       + '<table width="100%" cellpadding="0" cellspacing="0" border="0"><tbody>' + TEAMS.map(([what, who, mail], i) => { const line = i < TEAMS.length - 1 ? 'border-bottom:1px solid #ead9e0;' : ''; return '<tr><td ' + LAB + line + LAB2 + '><p style="margin:0">' + what + '</p></td><td valign="top" style="padding:14px 0;' + line + 'font-size:14px;line-height:22px;color:#262626"><b>' + who + '</b><br><a href="mailto:' + mail + '" style="color:#700830;text-decoration:none;font-weight:600" target="_blank">' + mail + '</a></td></tr>'; }).join('') + '</tbody></table></td></tr>' + GAP
@@ -569,7 +575,8 @@
     if (plan.student) setOnce({ i: F.child.i.dataset.aims ? { dataset: { own: 1 } } : F.child.i }, titleCase(plan.student));
     const f = { greeting: clean(F.greeting.i.value) || 'Parent(s)/Guardian', child: clean(F.child.i.value) || titleCase(plan.student || ''), returning: isNew.value === 'old' };
     if (ready) setOnce(F.subject, subjectOf(plan, f)); else if (!F.subject.i.dataset.own) F.subject.i.value = '';
-    if (ready && F.subject.i.dataset.own && !(F.subject.i.value.includes(money(plan.pays[0].total)) && F.subject.i.value.includes(dayMonth(plan.pays[0].due)))) checks.push('You typed the subject yourself. Check its amount and date.');
+    const sj = F.subject.i.value, first = ready && plan.pays[0], money1 = (x) => cents(/\./.test(x) ? x : x + '.00') === first.total, date1 = (d) => { const w = dayMonth(first.due).split(' '), m = d.split(/\s+/); return Number(m[0]) === Number(w[0]) && m[1].slice(0, 3).toLowerCase() === w[1].slice(0, 3).toLowerCase(); };
+    if (ready && F.subject.i.dataset.own && ((sj.match(/\$ ?[\d,]*\d(\.\d\d)?/g) || []).some(x => !money1(x.replace(/[$ ]/g, ''))) || (sj.match(/\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/gi) || []).some(d => !date1(d)))) checks.push('You typed the subject yourself. Check its amount and date.');
     if (st.draft) checks.push('You made a draft at ' + st.draft + '. If you send from here, delete that draft in Gmail.');
     const html = ready ? render(plan, f) : ''; st.plan = plan;
     const none = html ? '' : st.busy ? 'Reading the PDFs…' : plan.empty && !stops.length ? 'The email appears here once you add the invoices.' : 'The email appears here once the points in red are sorted.';
