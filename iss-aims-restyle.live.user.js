@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (live)
 // @namespace    iss-iris
-// @version      1.37.0
+// @version      1.37.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.live.user.js
@@ -461,7 +461,7 @@
     const by = sg || (IS_STU ? { signerId: '', signer: '', app: '' } : a); st.app = by.app;
     // by ID; the student profile's own list may show another kind of ID, so then by name, if exactly one person has it
     const rows = f && f.rows, named = rows ? rows.filter(r => by.signer && sameStudent(r.name, by.signer)) : [], s = rows && (by.signerId && rows.find(r => r.id.toUpperCase() === by.signerId.toUpperCase()) || (rows.some(r => /^URID/i.test(r.id)) && by.signerId ? null : named.length === 1 ? named[0] : null)) || null;
-    st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.rows = rows && rows.length ? rows : null; st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
+    st.family = !rows || !rows.length ? 'unread' : !s ? 'nosigner' : isMail(s.mail) ? 'ok' : 'nomail'; st.signer = s; st.rows = rows && rows.length ? rows.filter((r, i) => r === s || !rows.some((x, j) => (x === s || j < i) && x !== r && sameStudent(x.name, r.name) && x.mail.toLowerCase() === r.mail.toLowerCase())) : null; /* AIMS can list one person twice: the signer's own row stays, else the first */ st.preferred = f && f.preferred || ''; st.intake = sg ? sg.intake : a.intake;
     if (st.family === 'ok' && !F.to.i.dataset.own) F.to.i.value = s.mail;
     if (st.preferred && !F.child.i.dataset.own) { F.child.i.value = st.preferred; F.child.i.dataset.aims = '1'; }
     refresh();
