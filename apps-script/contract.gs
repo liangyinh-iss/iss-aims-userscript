@@ -15,6 +15,8 @@
  *   3. adds the row (AIMS ID as a link to the application, Student ID, name, grade, gender, nationality, pass, start date, "Requested",
  *      offer conditions) and reads it back;
  *   4. makes one Gmail draft to Finance and the Registrar in the signed-in user's mailbox. Never sends.
+ * Google may run this as another account than the one Liang expects (several signed in), and that account may have allowed the Sheet
+ * but not Gmail. So Gmail's permission is checked before anything is written, and the pages name the mailbox (29 Dec 2026).
  * The test site writes only to a copy of the Sheet and drafts only to the signed-in user (CONTRACT_SITES). Live writes the real Sheet (Liang's card, 14 Dec 2026).
  * Logs carry the App ID and an outcome only, never a name, e-mail or Sheet value.
  */
@@ -49,7 +51,7 @@ function contractParams_(e) {
   var fam = []; try { var raw = JSON.parse(String(q.family || '[]')); if (Array.isArray(raw)) fam = raw.slice(0, 8); } catch (x) { fam = []; }
   fam = fam.filter(function (r) { return r && typeof r === 'object'; }).map(function (r) {
     var t = function (v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 80); };
-    return { name: t(r.name), rel: t(r.rel, 40), mobile: t(r.mobile, 40), tel: t(r.tel, 40), email: mail(r.email), email2: mail(r.email2), urid: /^URID\d{3,12}$/i.test(t(r.urid)) ? t(r.urid).toUpperCase() : '', guar: /^y/i.test(t(r.guar, 5)) };
+    return { name: t(r.name), rel: t(r.rel, 40), mobile: t(r.mobile, 40), tel: t(r.tel, 40), email: mail(r.email), email2: mail(r.email2), urid: /^URID\d{3,12}$/i.test(t(r.urid)) ? t(r.urid).toUpperCase() : '', guar: /^(y|true)/i.test(t(r.guar, 5)) };
   }).filter(function (r) { return r.name; });
   var src = s('source', 2);
   return {
@@ -62,13 +64,33 @@ function contractParams_(e) {
     aimsSid: /^\d{4,10}$/.test(s('aimsSid')) ? s('aimsSid') : '', parentUrid: /^URID\d{3,12}$/i.test(s('parentUrid')) ? s('parentUrid').toUpperCase() : '',
     parentName: s('parentName', 80), priEmail: mail(s('priEmail', 200)), priTel: s('priTel', 40), address: lines('address', 300), family: fam, familyRaw: JSON.stringify(fam),
     source: /^[1-9]$/.test(src) ? Number(src) : 0, mail: s('mail', 2) === '1', nameOk: s('nameok', 2) === '1',
-    rebates: s('rebates', 2000), rebatesCut: q.rebates != null && String(q.rebates).replace(/\s+/g, ' ').trim().length > 2000, token: s('token', 80), ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref', 80)) ? s('ref', 80) : ''
+    rebates: s('rebates', 2000), rebatesCut: q.rebatesCut === '1' || q.rebates != null && String(q.rebates).replace(/\s+/g, ' ').trim().length > 2000, token: s('token', 80), ref: /^[A-Za-z0-9_-]{16,64}$/.test(s('ref', 80)) ? s('ref', 80) : ''
   };
 }
 function contractCode_(p) { return 'contract|' + p.appId + '|' + p.aims; }
 function mailCode_(p) { return 'contractmail|' + p.appId + '|' + p.aims; }
 function clog_(p, what, err) { console.log('contract ' + (p.appId || '-') + ' ' + what + (err ? ' (' + (err.kind || err.name || 'Error') + ')' : '')); }
 function contractErr_(kind) { var e = new Error('contract ' + kind); e.kind = kind; return e; }
+
+// ============================== Gmail permission ==============================
+var GMAIL_SCOPE_ = 'https://mail.google.com/'; // what GmailApp.createDraft needs
+// { url } when the account running this has not allowed Gmail; null when it has, or when Google can't say (the press then goes on)
+function gmailMissing_(p) {
+  try {
+    var a = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL, [GMAIL_SCOPE_]);
+    if (a.getAuthorizationStatus() !== ScriptApp.AuthorizationStatus.REQUIRED) return null;
+    var u = String(a.getAuthorizationUrl() || ''); return { url: /^https:\/\//.test(u) ? u : '' };
+  } catch (x) { clog_(p, 'gmail-check-failed', x); return null; }
+}
+// Why Gmail refused a draft: 'permission' (another try can't help), 'nouser' or 'other' with Google's words, any address taken out
+function refusal_(err) {
+  var m = String(err && err.message || '');
+  if (err && err.kind === 'nouser') return { kind: 'nouser', text: 'Iris couldn’t tell who is signed in.' };
+  if (/permission|authori[sz]/i.test(m)) return { kind: 'permission', text: 'This Google account hasn’t allowed Iris to use Gmail.' };
+  m = m.replace(/[^\s@<>]+@[^\s@<>]+/g, '(an address)').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return { kind: 'other', text: m ? 'Google said: “' + m + '”' : 'Google gave no reason.' };
+}
+function mailbox_(user) { return user ? user + '’s Gmail' : 'the Gmail of the Google account running this page'; }
 
 // ============================== facts from AIMS, in the Sheet's words ==============================
 // Grade: from the intake only (one grade feeds the Sheet, the subject and the e-mail). K1 = -1, K2 = 0.
@@ -373,6 +395,7 @@ function hidden_(p, extra) {
   var f = '';
   ['appId', 'urid', 'fullName', 'intake', 'startDate', 'dob', 'gender', 'nationality', 'residentStatus', 'agent', 'sponsor', 'media', 'approval', 'conditions', 'template', 'aimsSid', 'parentUrid', 'parentName', 'priEmail', 'priTel', 'address', 'rebates', 'aims', 'ref']
     .forEach(function (k) { f += '<input type="hidden" name="' + k + '" value="' + esc_(p[k]) + '">'; });
+  if (p.rebatesCut) f += '<input type="hidden" name="rebatesCut" value="1">';
   f += '<input type="hidden" name="family" value="' + esc_(p.familyRaw) + '"><input type="hidden" name="step" value="contract">';
   return f + (extra || '');
 }
@@ -383,11 +406,27 @@ function mailForm_(p, label, primary) {
   return '<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="Drafting the e-mail…" data-steps="' + esc_(JSON.stringify(steps)) + '">' + hidden_(p) +
     '<input type="hidden" name="mail" value="1"><input type="hidden" name="token" value="' + esc_(tokenFor_(mailCode_(p), 0)) + '"><button type="submit" class="' + (primary ? 'btn' : 'link') + '">' + esc_(label) + '</button></form>';
 }
+// Gmail isn't allowed: nothing is written or drafted. "I've allowed it" posts the same facts again. dup: the row already in the Sheet.
+function allowPage_(p, url, dup) {
+  clog_(p, 'no:gmail-permission');
+  var user = activeUser_(), who = user || 'your Google account', rec = dup ? readRec_(p) : null;
+  var body = [para_('Google is running this page as ' + who + ', which hasn’t allowed Iris to use its Gmail.'),
+    para_(dup ? 'Row ' + dup.row + ' and Student ID ' + dup.sid + ' are already saved in the Sheet. ' + (rec && rec.draft ? 'Iris already drafted the e-mail on ' + longDate_(rec.day) + (rec.user ? ', in ' + mailbox_(rec.user) : '') + '. Going on makes a second draft.' : 'The e-mail isn’t drafted yet.') : 'Nothing was written and no Student ID was used.'),
+    para_(url ? 'Press Allow Gmail' + (user ? ', choose ' + user : '') + ' and tick Gmail. Then come back to this tab and press I’ve allowed it.' :
+      'Google gave Iris no link to allow it. Press Open Google permissions, switch to ' + who + ' and open Iris-AIMS to see whether Gmail is listed. If it is, press Try again.'),
+    para_('The draft will be in ' + mailbox_(user) + '.')];
+  var steps = dup ? [{ t: 'Draft the e-mail to Finance and the Registrar' }] : [{ t: 'Check the Sheet for this AIMS ID' }, { t: 'Show the Student ID and the e-mail' }];
+  var extra = (p.source ? '<input type="hidden" name="source" value="' + p.source + '">' : '') +
+    (dup ? '<input type="hidden" name="mail" value="1"><input type="hidden" name="token" value="' + esc_(tokenFor_(mailCode_(p), 0)) + '">' : '');
+  var go = '<form method="post" action="' + esc_(execUrl_()) + '" target="_top" data-busy="' + (dup ? 'Drafting the e-mail…' : 'Checking the Sheet…') + '" data-steps="' + esc_(JSON.stringify(steps)) + '">' + hidden_(p, extra) +
+    '<button type="submit" class="link">' + (url ? 'I’ve allowed it' : 'Try again') + '</button></form>';
+  return contractPage_('Allow Gmail first', p, body, [linkBtn_(url || 'https://myaccount.google.com/connections', url ? 'Allow Gmail' : 'Open Google permissions', true), go, closeTabC_]);
+}
 function alreadyPage_(p, st) {
   var site = p.site, d = st.dup, rec = readRec_(p);
   clog_(p, 'already');
   var body = [para_(p.appId + ' is already in ' + site.label + ', row ' + d.row + (d.sid ? ', Student ID ' + d.sid : '') + '. Nothing was written and no Student ID was used.')];
-  if (rec && rec.draft) body.push(para_('Iris drafted the e-mail on ' + longDate_(rec.day) + '. Look in Gmail’s Drafts, or draft it again below.'));
+  if (rec && rec.draft) body.push(para_('Iris drafted the e-mail on ' + longDate_(rec.day) + '. Look in the Drafts of ' + (rec.user ? mailbox_(rec.user) : 'the Gmail account you used') + ', or draft it again below.'));
   else body.push(para_('If the e-mail to Finance and the Registrar was never drafted, draft it now with this Student ID.'));
   return contractPage_('Already in the Sheet', p, body, [d.sid ? mailForm_(p, 'Draft the e-mail again', !(rec && rec.draft)) : '', linkBtn_(rowUrl_(site, st, d.row), 'Open the Sheet row', false), closeTabC_].filter(Boolean),
     tellC_(p, 'already', { sid: d.sid, row: d.row }));
@@ -409,7 +448,7 @@ function confirmContract_(p, st, plan) {
   var to = site.test ? 'You only (test site)' : CONTRACT_TO.join(', ') + '; Cc ' + CONTRACT_CC.join(', ');
   var bill = toBill_(plan).join(', ') || 'Nothing';
   var reb = plan.reb.lines.length ? plan.reb.lines.join('; ') : 'None recorded in AIMS';
-  var mail = [item_('Draft to', to, 'A Gmail draft only. Nothing is sent.'), item_('To bill', bill, 'EAL from the conditions; Placement Test Fee from the Letter of Offer template. Edit the draft if needed.'),
+  var mail = [item_('Draft to', to, 'A Gmail draft only. Nothing is sent.'), item_('Draft saved in', mailbox_(activeUser_()), 'The Google account running this page. Open that mailbox to send it.'), item_('To bill', bill, 'EAL from the conditions; Placement Test Fee from the Letter of Offer template. Edit the draft if needed.'),
     item_('Rebates', reb, (String(p.rebates || '').trim() ? 'From Rebates (Other 3) on the AIMS application. ' : 'Choose them in AIMS under Contract and invoice, then press again. ') + plan.reb.notes.join(' ')),
     item_('Signer', plan.signer ? plan.signer.name + (plan.signer.email ? ' · ' + plan.signer.email : '') : 'None', plan.signer && plan.signer.email ? 'The Parent/ Guardian on the application.' : 'AIMS has no Parent/ Guardian e-mail: the draft says so.')];
   var guar = p.family.filter(function (r) { return r.guar && (!plan.signer || r.name !== plan.signer.name); });
@@ -443,6 +482,7 @@ function contract_(e) {
     if (plan.why === 'norange' || plan.why === 'badrange') return noWrite_(p, plan.why, 'The named range ' + plan.group.name + ' should hold x and digits (like x26711) but holds “' + (plan.raw || 'nothing') + '”. Fix it in the Sheet, then press again. Nothing was written.');
     if (plan.why === 'inuse') return noWrite_(p, 'inuse', 'Student ID ' + plan.sid + ' is already in row ' + plan.row + ', but ' + plan.group.name + ' says it is next. Fix the range in the Sheet, then press again. Nothing was written.');
     if (plan.why) return noWrite_(p, plan.why, 'Nothing was written.');
+    var gm = gmailMissing_(p); if (gm) return allowPage_(p, gm.url, null); // before any ID is taken or row written
     if (!tokenOk_(p.token, contractCode_(p))) return confirmContract_(p, st, plan);
     if (st.same && !p.nameOk) return confirmContract_(p, st, plan);
     var lock = lockOr_(10000); if (!lock) return noWrite_(p, 'busy', 'Iris is busy with another job, so nothing was written. Wait a few seconds, then press Request Contract & Invoice in AIMS again.');
@@ -484,8 +524,11 @@ function press_(p) {
   else done.push('Row ' + row + ' added and read back: ' + p.appId + ', ' + sid + ', ' + p.fullName + ', ' + plan.g.cell);
   var rec = { sid: sid, row: row, day: today_(), draft: '' }; writeRec_(p, rec);
   var user = activeUser_(), draft = null;
-  try { draft = makeDraft_(p, plan, sid, user); rec.draft = draft.id; writeRec_(p, rec); done.push('E-mail drafted in Gmail' + (site.test ? ' (to you only: test site)' : ' to Finance and the Registrar') + '. Not sent.'); }
-  catch (err) { clog_(p, 'draft', err); bad.push('The e-mail wasn’t drafted (' + (err && err.kind === 'nouser' ? 'Iris couldn’t tell who is signed in' : (/permission|authori[sz]/i.test(String(err && err.message)) ? 'Gmail permission missing' : 'Gmail didn’t answer')) + '). Press Draft the e-mail below; the Student ID stays ' + sid + '.'); }
+  try { draft = makeDraft_(p, plan, sid, user); rec.draft = draft.id; rec.user = user; writeRec_(p, rec); done.push('E-mail drafted in Gmail' + (site.test ? ' (to you only: test site)' : ' to Finance and the Registrar') + ', in ' + mailbox_(user) + '. Not sent.'); }
+  catch (err) {
+    var why = refusal_(err); clog_(p, 'draft:' + why.kind, err);
+    bad.push('The e-mail wasn’t drafted. ' + why.text + ' Row ' + row + ' and Student ID ' + sid + ' are saved in the Sheet. ' + (why.kind === 'permission' ? 'Allow Gmail first: press Draft the e-mail below and Iris shows how.' : 'Press Draft the e-mail below to try again; the Student ID stays ' + sid + '.'));
+  }
   clog_(p, bad.length ? 'done:partly' : 'done');
   var acts = [draft ? linkBtn_(draftUrl_(user, draft.msg), 'Open the draft in Gmail', true) : mailForm_(p, 'Draft the e-mail', true), linkBtn_(rowUrl_(site, st, row), 'Open the Sheet row', false), closeTabC_];
   return contractPage_(bad.length ? 'Requested, with a gap' : 'Contract & invoice requested', p, [para_('Student ID ' + sid + '.'), steps_(done, bad)], acts,
@@ -512,6 +555,7 @@ function makeDraft_(p, plan, sid, user) {
 function mailOnly_(p, st) {
   if (!st.dup || !st.dup.sid) return noWrite_(p, 'mailnorow', p.appId + ' isn’t in the Sheet yet, so there is no Student ID to put in the e-mail. Press Request Contract & Invoice in AIMS.');
   if (!tokenOk_(p.token, mailCode_(p))) return alreadyPage_(p, st);
+  var gm = gmailMissing_(p); if (gm) return allowPage_(p, gm.url, st.dup);
   var plan = contractPlan_(p, st); var user = activeUser_();
   if (plan.why === 'grade') return noWrite_(p, 'grade', 'Nothing was drafted.');
   if (!plan.g) plan = { g: contractGrade_(p.intake), pass: passOf_(p.residentStatus), conds: conditionsOf_(p.conditions), term: p.startDate ? termOf_(p.startDate) : null, signer: signerOf_(p), parents: parentsOf_(p),
@@ -520,8 +564,12 @@ function mailOnly_(p, st) {
   var lock = lockOr_(10000); if (!lock) return noWrite_(p, 'busy', 'Iris is busy with another job. Wait a few seconds, then press Draft the e-mail again.');
   try {
     var d = makeDraft_(p, plan, st.dup.sid, user);
-    var rec = readRec_(p) || { sid: st.dup.sid, row: st.dup.row, day: today_() }; rec.draft = d.id; writeRec_(p, rec);
+    var rec = readRec_(p) || { sid: st.dup.sid, row: st.dup.row, day: today_() }; rec.draft = d.id; rec.user = user; rec.day = today_(); writeRec_(p, rec);
     clog_(p, 'mail');
-    return contractPage_('E-mail drafted', p, [para_('Drafted with Student ID ' + st.dup.sid + '. Nothing in the Sheet changed. Not sent.')], [linkBtn_(draftUrl_(user, d.msg), 'Open the draft in Gmail', true), closeTabC_], tellC_(p, 'done', { sid: st.dup.sid, row: st.dup.row, draft: draftUrl_(user, d.msg) }));
-  } catch (err) { clog_(p, 'mail', err); return contractPage_('E-mail not drafted', p, [para_('Gmail didn’t take the draft. Nothing in the Sheet changed. Try again in a minute.')], [mailForm_(p, 'Draft the e-mail', true), closeTabC_]); }
+    return contractPage_('E-mail drafted', p, [para_('Drafted with Student ID ' + st.dup.sid + ', in ' + mailbox_(user) + '. Nothing in the Sheet changed. Not sent.')], [linkBtn_(draftUrl_(user, d.msg), 'Open the draft in Gmail', true), closeTabC_], tellC_(p, 'done', { sid: st.dup.sid, row: st.dup.row, draft: draftUrl_(user, d.msg) }));
+  } catch (err) {
+    var why = refusal_(err); clog_(p, 'mail:' + why.kind, err);
+    if (why.kind === 'permission') return allowPage_(p, '', st.dup);
+    return contractPage_('E-mail not drafted', p, [para_('Gmail didn’t take the draft. ' + why.text), para_('Row ' + st.dup.row + ' and Student ID ' + st.dup.sid + ' are saved in the Sheet. Wait a minute, then try again.')], [mailForm_(p, 'Draft the e-mail', true), closeTabC_]);
+  }
 }
