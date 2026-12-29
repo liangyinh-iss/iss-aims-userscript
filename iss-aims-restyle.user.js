@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ISS AIMS restyle (test site)
 // @namespace    iss-iris
-// @version      1.38.0
+// @version      1.38.1
 // @homepageURL  https://github.com/liangyinh-iss/iss-aims-userscript
 // @updateURL    https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
 // @downloadURL  https://raw.githubusercontent.com/liangyinh-iss/iss-aims-userscript/main/iss-aims-restyle.user.js
@@ -3387,7 +3387,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const up = need['form area']; const runs = readRuns(up); const panes = readPanes(m);
     m._runs = runs; m._panes = panes; m._docs = docs;
     m.hasProg = !!A('BnAppProg')() && (isNew || /^(pending submission)?$/i.test(m.appr));
-    m.progGap = m.hasProg && !m.intake;
+    m.progGap = (m.hasProg || (!isNew && /^pending submission$/i.test(m.appr) && isOff(A('BnSubmitApproval')()))) && !m.intake; // AIMS can drop its Apply for Programme button (live APP100006): a missing intake still counts
     m._gapList = readGaps(m); m.gaps = m._gapList.map(x => x.label + '|' + x.section + '|' + x.note);
     m.sections = runs.map(r => ({ name: r.name, empty: isNew ? m._gapList.filter(x => x.section === r.name).length : r.req.filter(x => x.empty).length, total: r.req.length }));
     m.records = isNew ? [] : Object.keys(tabs).map(n => ({ name: n, empty: panes[n].req.filter(x => x.empty).length, total: panes[n].req.length }));
@@ -3410,7 +3410,11 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const step = currentByApproval(a, c, m);
     return stop ? { id: step.id, bad: true, badLabel: stop } : step;
   }
+  const submitClosed = () => { const s = A('BnSubmitApproval')(), y = A('BnApproveApp')(); return isOff(s) && !!y && !isOff(y); };
   function currentByApproval(a, c, m) {
+    // D166: AIMS can leave a record at Pending Submission with its own Submit off for good and Approve on (D115, D118). With nothing left
+    // to fill, the only way on is AIMS's Approve or Reject, so the record is at Decide; with a gap it stays here and names the gap. Only while the application itself is Pending (never Closed, Rejected...).
+    if (a === 'pending submission' && /^(pending)?$/i.test(m.status) && submitClosed() && !todo(m).length) return { id: 'decide', unsent: true };
     if (a === 'pending submission' || (a === '' && c === '')) return { id: 'received' };
     if (a.includes('reject')) return { id: 'decide', bad: true };
     if (a === 'pending approval') return { id: 'decide' };
@@ -4506,6 +4510,8 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const list = (step === 'decide' || step === 'received') ? m._emptyList : []; const CAP = 6;
     const top = h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, lab), h('p', { class: 'iris-rp-count' + (m.empties.length ? ' iris-ar-has' : '') }, countLine(m)));
     if (step === 'decide' && cur.bad) top.append(h('p', {}, 'AIMS shows this application as ' + (cur.badLabel || 'rejected').toLowerCase() + '.'));
+    if (cur.unsent) { const nb = noticeEl(m); if (nb) top.append(nb); }
+    if (cur.unsent) top.append(h('p', { class: 'iris-muted' }, 'AIMS still shows Pending Submission and has switched its Submit button off. You can approve or reject it from here.'));
     if (step === 'received') top.append(h('p', { class: 'iris-muted' }, 'Send it for approval when the form is complete.'));
     if (step === 'letter') top.append(h('p', { class: 'iris-muted' }, 'Reference ' + (m.loo || 'not set') + (m.issue ? ' · letter dated ' + niceDate(m.issue) : '') + ' · reply due ' + (m.replyDue ? niceDate(m.replyDue) : 'not set') + (m.template ? ' · ' + m.template : '')));
     if (step === 'answer') top.append(h('p', { class: 'iris-muted' }, 'Record the family’s reply. Confirmation: ' + (m.conf || 'not set') + (m.replyDue ? ' · reply due ' + niceDate(m.replyDue) : '') + '.'));
@@ -4560,7 +4566,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   // what stands between this application and "Submit for Approval": the save fields, then the programme
   const todo = (m) => [...m._gapList.map(x => ({ label: x.label, section: x.section, note: x.note, ctl: x.ctl })), ...(m.progGap ? [{ label: 'Programme', section: 'choose the intake', note: '', prog: true }] : [])];
   const goTo = (x) => { if (x && x.prog) jumpToProg(); else if (x) jumpToCtl(x.ctl); };
-  function jumpToProg() { const pc = $('.iris-pcard'); if (!pc) return; reveal(pc, pc); focusEl($('button', pc)); }
+  function jumpToProg() { const pc = $('.iris-pcard'); if (!pc) { jumpToTab('General'); return; } reveal(pc, pc); focusEl($('button', pc)); }
 
   // ---- grade by age (ISS Age Eligibility Charts: born September to August) ----
   const gradeIn = (dob, ay) => { const sb = dob.m >= 9 ? dob.y : dob.y - 1; const n = ay - sb - 6; return n >= -1 && n <= 12 ? n : null; };
@@ -4600,7 +4606,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     return lines;
   }
   // Save (footer, bar, dialog) and "Save and choose programme": a new form is checked first, so AIMS is not clicked while fields are missing
-  const canNotice = (m) => { const c = currentStep(m); return c.id === 'received' && !c.bad; }; // only the Received panel and bar can show a notice; elsewhere AIMS's own alert is left alone
+  const canNotice = (m) => { const c = currentStep(m); return (c.id === 'received' && !c.bad) || !!c.unsent; }; // only the Received panel and bar (and D166's Decide) can show a notice; elsewhere AIMS's own alert is left alone
   function doSave(viaProgramme) {
     if (guardWhy()) { forceRender(); return; } // D119: the intake window is open or the page is being reloaded from AIMS
     const m = readApp(); if (m.missing) return;
@@ -4626,7 +4632,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (!notice) return null;
     const goFirst = () => h('button', { type: 'button', class: 'iris-link iris-rp-go', onclick: () => { const mm = readApp(); if (!mm.missing) goTo(todo(mm)[0]); } }, 'Go to the first');
     if (notice.kind === 'gaps') return h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, 'Not saved. AIMS needs the fields marked below.'), goFirst());
-    if (notice.kind === 'aims') return h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, notice.head || 'Not saved. AIMS refused the save:'), h('ul', {}, notice.lines.map(l => h('li', {}, l))), goFirst());
+    if (notice.kind === 'aims') return h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, notice.head || 'Not saved. AIMS refused the save:'), h('ul', {}, notice.lines.map(l => h('li', {}, l))), todo(m).length ? goFirst() : null);
     if (notice.kind === 'unsaved') return h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, 'Not submitted. Save the application first (bottom of the left panel).'), todo(m).length ? goFirst() : null);
     if (notice.kind === 'dirty') return h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, 'Not submitted. Save your changes first (bottom of the left panel).'));
     if (notice.kind === 'items') return h('div', { class: 'iris-rp-box', role: 'alert' }, h('p', {}, 'Not submitted. Finish the items below first.'), goFirst());
@@ -4715,7 +4721,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     const list = todo(m); const CAP = 6; const n = list.length; const off = offWhy(A('BnSubmitApproval')());
     const top = h('div', { class: 'iris-rp-top' }, h('h2', { class: 'iris-rp-h', tabindex: '-1' }, 'Submit for approval'));
     if (m.isNew) top.append(h('p', { class: 'iris-muted' }, 'Not saved yet. Save is at the bottom of the left panel.'));
-    top.append(h('p', { class: 'iris-rp-count' + (n ? ' iris-ar-has' : '') }, n ? plur(n, 'item') + ' before you can submit' : 'Nothing is missing. This application is ready to submit.'));
+    top.append(h('p', { class: 'iris-rp-count' + (n ? ' iris-ar-has' : '') }, n ? plur(n, 'item') + ' before you can submit' : off && !m.isNew ? 'Nothing is missing, but AIMS has switched its Submit button off.' : 'Nothing is missing. This application is ready to submit.'));
     const kids = [top]; const nb = noticeEl(m); if (nb) kids.push(nb); if (showAimsMsg(m)) kids.push(aimsMsgEl(m));
     if (n) {
       const ul = h('ul', { class: 'iris-rp-list' }, list.slice(0, CAP).map(x => h('li', {}, h('button', { type: 'button', class: 'iris-ef', onclick: () => goTo(x) }, h('span', { class: 'iris-ef-n' }, x.label), h('span', { class: 'iris-ef-s' }, x.section)), x.note ? h('span', { class: 'iris-ef-note' }, x.note) : null)));
@@ -4750,15 +4756,15 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     if (received) {
       const list = todo(m); const first = () => { const mm = readApp(); if (!mm.missing) goTo(todo(mm)[0]); };
       const bar2 = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' }, noticeEl(m),
-        list.length ? h('span', { class: 'iris-bar-count' }, list.length + ' before submitting') : h('span', { class: 'iris-bar-count' }, 'Ready to submit'),
+        list.length ? h('span', { class: 'iris-bar-count' }, list.length + ' before submitting') : h('span', { class: 'iris-bar-count' }, isOff(A('BnSubmitApproval')()) ? 'AIMS has switched Submit off' : 'Ready to submit'),
         m.dirty ? h('span', { class: 'iris-unsaved' }, 'Not saved. Save before you submit.') : null,
         h('button', { type: 'button', class: 'iris-btn iris-quiet', onclick: guardedDiscard(A('BnBackT'), 'Back') }, '\u2039 Back'),
         h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { try { more.showPopover(); } catch (e) { more.hidden = false; } } }, 'More'),
         guardLine('bar'), saveBtn(m), list.length ? h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: first }, 'Go to the first') : null,
-        h('button', { type: 'button', class: 'iris-btn iris-pri', disabled: guardWhy() ? true : null, title: guardWhy(), onclick: submitClick }, 'Submit for Approval'), more);
+        h('button', { type: 'button', class: 'iris-btn iris-pri', disabled: guardWhy() || (!m.isNew && offWhy(A('BnSubmitApproval')())) ? true : null, title: guardWhy() || (m.isNew ? null : offWhy(A('BnSubmitApproval')())), onclick: submitClick }, 'Submit for Approval'), more);
       return { ov, trk, pf, rp, bar: bar2, pc: m.hasProg ? progCardEl(m) : null, rc: m.isNew ? recCardEl() : null };
     }
-    const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' },
+    const bar = h('div', { class: 'iris-bar', role: 'region', 'aria-label': 'Application actions' }, cur.unsent ? noticeEl(m) : null,
       m.empties.length ? h('button', { type: 'button', class: 'iris-link iris-bar-count', onclick: () => { const mm = readApp(); if (!mm.missing && mm._emptyList[0]) jumpToCtl(mm._emptyList[0].ctl); } }, countLine(m)) : h('span', { class: 'iris-bar-count' }, countLine(m)),
       m.dirty ? h('span', { class: 'iris-unsaved' }, UNSAVED_BAR) : null,
       h('button', { type: 'button', class: 'iris-btn iris-neu', onclick: () => { try { more.showPopover(); } catch (e) { more.hidden = false; } } }, 'More'),
