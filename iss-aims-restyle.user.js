@@ -3412,7 +3412,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
   }
   const submitClosed = () => { const s = A('BnSubmitApproval')(), y = A('BnApproveApp')(); return isOff(s) && !!y && !isOff(y); };
   function currentByApproval(a, c, m) {
-    // D166: AIMS can leave a record at Pending Submission with its own Submit off for good and Approve on (D115, D118). With nothing left
+    // D168: AIMS can leave a record at Pending Submission with its own Submit off for good and Approve on (D115, D118). With nothing left
     // to fill, the only way on is AIMS's Approve or Reject, so the record is at Decide; with a gap it stays here and names the gap. Only while the application itself is Pending (never Closed, Rejected...).
     if (a === 'pending submission' && /^(pending)?$/i.test(m.status) && submitClosed() && !todo(m).length) return { id: 'decide', unsent: true };
     if (a === 'pending submission' || (a === '' && c === '')) return { id: 'received' };
@@ -4606,7 +4606,7 @@ body:not(.iris-show-grid) select[id$="_CtrlAppSearch1_cboNewProgTypeTop"],body:n
     return lines;
   }
   // Save (footer, bar, dialog) and "Save and choose programme": a new form is checked first, so AIMS is not clicked while fields are missing
-  const canNotice = (m) => { const c = currentStep(m); return (c.id === 'received' && !c.bad) || !!c.unsent; }; // only the Received panel and bar (and D166's Decide) can show a notice; elsewhere AIMS's own alert is left alone
+  const canNotice = (m) => { const c = currentStep(m); return (c.id === 'received' && !c.bad) || !!c.unsent; }; // only the Received panel and bar (and D168's Decide) can show a notice; elsewhere AIMS's own alert is left alone
   function doSave(viaProgramme) {
     if (guardWhy()) { forceRender(); return; } // D119: the intake window is open or the page is being reloaded from AIMS
     const m = readApp(); if (m.missing) return;
