@@ -79,7 +79,8 @@ function gmailMissing_(p) {
   try {
     var a = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL, [GMAIL_SCOPE_]);
     if (a.getAuthorizationStatus() !== ScriptApp.AuthorizationStatus.REQUIRED) return null;
-    var u = String(a.getAuthorizationUrl() || ''); return { url: /^https:\/\//.test(u) ? u : '' };
+    var u = String(a.getAuthorizationUrl() || ''); // Google's link names no account, so with several signed in it opens as the wrong one ("Page not found"): choose the account first
+    return { url: /^https:\/\//.test(u) ? 'https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(u) : '' };
   } catch (x) { clog_(p, 'gmail-check-failed', x); return null; }
 }
 // Why Gmail refused a draft: 'permission' (another try can't help), 'nouser' or 'other' with Google's words, any address taken out
